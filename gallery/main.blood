@@ -107,7 +107,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if !s.command.is_open { bloodyui.command_shortcut(mut v, .Command(.Open)) }
         bloodyui.sidebar_shortcut(mut v, .Nav(.Toggle))
         if s.invoices.has_menu() { bloodyui.click_away(mut v, "table-away", .Invoices(.CloseMenu)) }
-        if s.inputs.phone.is_open() { bloodyui.click_away(mut v, "phone-away", .Inputs(.Phone(.Pick(.Close)))) }
+        if s.inputs.has_menu() { bloodyui.click_away(mut v, "input-away", .Inputs(.CloseMenus)) }
         if s.is_select_open { bloodyui.click_away(mut v, "away", .ToggleSelect) }
         bloodyui.sidebar_layout(mut v, t, "layout", s.nav, { event => .Nav(event) }, { mut v, look => draw_sidebar(s, mut v, t, look) }, { mut v =>
             bloodyui.scroll_area(mut v, t, "content-${s.page.title()}", CONTENT) { mut v =>
@@ -164,7 +164,7 @@ fn page_column(page: Page) -> ui.Id {
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
-        .ShowPage(page) => { s.page = page; s.is_select_open = false; s.invoices.menu = .None }
+        .ShowPage(page) => { s.page = page; s.is_select_open = false; s.inputs.close_menus(); s.invoices.menu = .None }
         .ToggleTheme => s.is_dark = !s.is_dark
         .Press => s.presses += 1
         .ToggleCheckbox => s.is_checked = !s.is_checked
@@ -242,6 +242,7 @@ pub fn main() -> u8 {
         let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, ui.SurfaceMode.Standard {})
         if !window.is_open() { return 2 }
         defer window.close()
+        state.inputs.start_on(bloodyui.today())
         state.logos = upload_logos(mut window)
         let scene = ui.Scene.new<Msg>(1120.0, 880.0)
         bloodyui.run(mut window, mut scene, mut state, draw, on)

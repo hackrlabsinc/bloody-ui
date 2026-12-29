@@ -1,0 +1,57 @@
+namespace bloodyui
+
+priv fn day(year: i32, month: std.time.Month, day: std.time.Day) -> std.time.Date { std.time.Date { year, month, day } }
+
+test "a typed date gets its dashes and zeros" {
+    assert clean_date("20261229") == "2026-12-29"
+    // It could still be the 30th.
+    assert clean_date("2026-5-3") == "2026-05-3"
+    assert read_date("2026-05-3") == .Some(day(2026, 5, 3))
+    assert read_date("2026-02-30") is .None
+    assert clean_date("2026/12/29") == "2026-12-29"
+    assert clean_date("2026-1-2") == "2026-01-2"
+    assert clean_date("2026-") == "2026-"
+    assert clean_date("202") == "202"
+    assert clean_date("2026-12-291") == "2026-12-29"
+}
+
+test "weeks start on the chosen day" {
+    // A Tuesday.
+    let date = day(2026, 12, 29)
+    assert week_column(date, .Mon) == 1
+    assert week_column(date, .Sun) == 2
+    assert week_column(day(1969, 12, 28), .Mon) == 6
+}
+
+test "presets end today, or with last month" {
+    let today = day(2026, 3, 30)
+    assert DatePreset.LastDays(7).range(today) == (day(2026, 3, 24), today)
+    assert DatePreset.LastMonth.range(today) == (day(2026, 2, 1), day(2026, 2, 28))
+    assert DatePreset.ThisYear.range(today) == (day(2026, 1, 1), today)
+}
+
+test "a range can be picked from either end" {
+    let s = DateRangeState.new(day(2026, 12, 15), CalendarOptions {})
+    s.update(.Toggle)
+    s.update(.Calendar(.Pick(day(2026, 12, 20))))
+    assert s.range is .None && s.is_open()
+    s.update(.Calendar(.Pick(day(2026, 12, 3))))
+    assert s.range == .Some((day(2026, 12, 3), day(2026, 12, 20)))
+    assert !s.is_open()
+}
+
+test "stepping a date stays within its limits" {
+    let s = DateState.new(day(2026, 1, 31), CalendarOptions { max: .Some(day(2026, 3, 1)) })
+    s.update(.Step(1))
+    assert s.date == .Some(day(2026, 1, 31))
+    s.update(.StepMonths(1))
+    assert s.date == .Some(day(2026, 2, 28))
+    s.update(.StepMonths(1))
+    assert s.date == .Some(day(2026, 3, 1))
+}
+
+test "ranges name a year once when they can" {
+    assert format_range(day(2026, 12, 1), day(2026, 12, 29)) == "Dec 1 – Dec 29, 2026"
+    assert format_range(day(2025, 12, 1), day(2026, 1, 2)) == "Dec 1, 2025 – Jan 2, 2026"
+    assert format_range(day(2026, 1, 2), day(2026, 1, 2)) == "Jan 2, 2026"
+}

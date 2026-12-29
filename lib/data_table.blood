@@ -32,7 +32,7 @@ priv const TITLE_ACTIVE: Class = TABLE_TITLE.with("text-foreground")
 priv const NOTE: Class = css("text-xs text-muted-foreground")
 priv const EMPTY: Class = css("w-full h-32 gap-3 items-center justify-center")
 priv const TABLE_MENU: Class = css("w-56 p-2 gap-1 rounded-lg border bg-popover/90 backdrop-blur shadow-lg")
-priv const MENU_ITEM: Class = css("w-full h-7 px-2 gap-2 items-center rounded-md hover:bg-accent")
+priv const MENU_ITEM: Class = css("w-full h-7 px-2 gap-2 items-center rounded-md hover:bg-popover-accent")
 priv const MENU_LABEL: Class = css("text-[13px] text-popover-foreground")
 priv const MENU_FIELD: Class = css("w-full h-8 rounded-md border border-input bg-background text-[13px]")
 priv const BAR: Class = css("w-full h-8 gap-2 items-center")
@@ -589,6 +589,7 @@ priv fn draw_menu<Msg: std.Storable>(
                     }
                 }
             }
+            keep_clicks(mut v)
         }
         .PageSize => v.col("sizes", ui.Box { justify: .End, ..layer }) { mut v =>
             v.col("panel", panel) { mut v =>
@@ -597,6 +598,7 @@ priv fn draw_menu<Msg: std.Storable>(
                     draw_menu_choice(mut v, t, i, page_size_label(size), size == s.options.page_size, send(.SetPageSize(size)))
                 }
             }
+            keep_clicks(mut v)
             v.spacer("below", .Fixed { pt: 1.0 }, .Fixed { pt: BAR_HEIGHT + MENU_GAP })
         }
         .Filter(open) => v.col("filter", hanging) { mut v =>
@@ -606,7 +608,10 @@ priv fn draw_menu<Msg: std.Storable>(
                 for _ in 0..tool_count(s) { v.space() }
                 for column in look.columns {
                     v.row_ix(column, ui.Box { justify: if s.columns[column].is_right { .End } else { .Start } }) { mut v =>
-                        if column == open { v.col("panel", panel) { mut v => draw_filter(mut v, t, s, column, send) } }
+                        if column == open {
+                            v.col("panel", panel) { mut v => draw_filter(mut v, t, s, column, send) }
+                            keep_clicks(mut v)
+                        }
                     }
                 }
             }

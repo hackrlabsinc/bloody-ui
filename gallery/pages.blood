@@ -87,6 +87,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .Input => draw_input_page(s.inputs, mut v, t)
         .NumberInput => draw_number_page(s.inputs, mut v, t)
         .PhoneInput => draw_phone_page(s.inputs, mut v, t)
+        .DateInput => draw_date_page(s.inputs, mut v, t)
         .CodeInput => draw_code_page(s.inputs, mut v, t)
         .RadioGroup => example(mut v, t, "Default") { mut v =>
             bloodyui.radio_group(mut v, t, "radio", ["Everyone", "Workspace members", "Only me"], s.radio, { i => .PickRadio(i) })
@@ -172,7 +173,7 @@ fn draw_swatches(mut v: ui.View<Msg>, t: bloodyui.Theme, title: str, names: [str
 }
 
 fn draw_colors(mut v: ui.View<Msg>, t: bloodyui.Theme) {
-    draw_swatches(mut v, t, "Surfaces", ["background", "card", "popover", "sidebar", "muted", "secondary", "accent", "sidebar-accent"])
+    draw_swatches(mut v, t, "Surfaces", ["background", "card", "popover", "sidebar", "muted", "secondary", "accent", "popover-accent", "sidebar-accent"])
     draw_swatches(mut v, t, "Text and controls", ["foreground", "muted-foreground", "primary", "primary-foreground", "border", "input", "ring", "brand"])
     draw_swatches(mut v, t, "Status", ["success", "warning", "info", "destructive", "destructive-text"])
 }

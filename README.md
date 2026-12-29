@@ -47,8 +47,14 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 
 - `PasswordState` has the password in `value`. The field shows dots until someone reveals it.
 - `NumberState` has the number in `amount`, counted in its last decimal, so with `decimals: 2` an amount of 1250 is 12.50. `NumberOptions` sets the limits, the step and the decimals. The field groups digits while you type, and goes back within its limits when you leave it. The buttons at its ends and the Up and Down keys step it, and Shift makes a step ten times as big.
-- `PhoneState` has the two-letter code of its `country`, and `number()` returns the number like `+14155550123`. A number typed or pasted with a `+` picks its country. While `is_open()`, put a `click_away` behind the page as for a `select`. `is_possible()` only checks the length, so confirm important numbers with a message.
+- `PhoneState` has the two-letter code of its `country`, and `number()` returns the number like `+14155550123`. A number typed or pasted with a `+` picks its country. `is_possible()` only checks the length, so confirm important numbers with a message.
 - `CodeState` has the digits of a `code_input` for one-time codes, and its `update` returns `true` once the code is complete. Pasting a code fills every box.
+- `DateState` has the `date` of a `date_input`, which people can type, step with the arrow and Page keys, or pick from a calendar.
+- `DateRangeState` has the first and last date of a `date_range_input`, which offers common ranges next to its calendar.
+
+Phone and date inputs open a menu. While their `is_open()` is true, draw a `click_away` that closes it, as for a `select`.
+
+Start both date states with `bloodyui.today()`, and use `CalendarOptions` for the first and last date to allow and for the day a week starts on.
 
 ## Menus and overlays
 

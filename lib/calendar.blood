@@ -1,0 +1,169 @@
+/// A month of days to pick from, which the date inputs share.
+namespace bloodyui
+
+/// Which dates someone can pick.
+@derive(Copy)
+pub struct CalendarOptions {
+    pub min: Option<std.time.Date> = .None
+    pub max: Option<std.time.Date> = .None
+    /// The first column.
+    pub week_start: std.time.Weekday = .Mon
+}
+
+@derive(Copy)
+pub enum CalendarEvent {
+    /// Shows a month this many months later.
+    Turn(i64)
+    Pick(std.time.Date)
+    /// The pointer moved onto this date.
+    Point(std.time.Date)
+}
+
+/// What a calendar shows. `start` and `end` are the same for a single date.
+struct CalendarLook {
+    /// Any day in the month.
+    month: std.time.Date
+    today: std.time.Date
+    range: Option<(std.time.Date, std.time.Date)>
+    options: CalendarOptions
+    /// Whether to report the date under the pointer.
+    follows_pointer: bool = false
+}
+
+/// The date now, in the computer's time zone.
+pub fn today() -> std.time.Date needs { std.sys.Clock } {
+    let now = std.time.Timestamp { ns: std.time.wall_ns() }
+    (try { std.time.local(now)? } catch { std.sys.IoError { .. } => std.time.utc(now) }).date
+}
+
+fn CalendarOptions.allows(o: CalendarOptions, date: std.time.Date) -> bool {
+    if o.min is .Some(min) && date < min { return false }
+    if o.max is .Some(max) && date > max { return false }
+    true
+}
+
+/// The closest date that someone can pick.
+fn CalendarOptions.nearest(o: CalendarOptions, date: std.time.Date) -> std.time.Date {
+    if o.min is .Some(min) && date < min { return min }
+    if o.max is .Some(max) && date > max { return max }
+    date
+}
+
+fn month_start(date: std.time.Date) -> std.time.Date { std.time.add_days(date, 1 - date.day.to_i64()) }
+
+/// How many days `date` is after the first column of its week.
+fn week_column(date: std.time.Date, week_start: std.time.Weekday) -> i64 {
+    // 1970-01-01 was a Thursday, the fourth day from Monday.
+    let from_monday = (std.time.days_from_civil(date) % 7 + 10) % 7
+    (from_monday - weekday_index(week_start) + 7) % 7
+}
+
+priv fn weekday_index(day: std.time.Weekday) -> i64 {
+    match day { .Mon => 0, .Tue => 1, .Wed => 2, .Thu => 3, .Fri => 4, .Sat => 5, .Sun => 6 }
+}
+
+priv const WEEKDAY_NAMES: [str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+priv const DAY_SIZE: f32 = 32.0
+priv const CALENDAR: Class = css("w-fit gap-2")
+priv const CALENDAR_HEADER: Class = css("w-full h-6 pl-2 gap-1 items-center")
+priv const CALENDAR_TITLE: Class = css("text-[13px] font-medium text-popover-foreground")
+priv const CALENDAR_WEEKDAY: Class = css("text-xs text-muted-foreground")
+priv const CALENDAR_CELL: Class = css("size-8 items-center justify-center")
+priv const CALENDAR_DAY: Class = css("size-8 items-center justify-center rounded-md hover:bg-popover-accent active:bg-input")
+priv const CALENDAR_PICKED: Class = css("size-8 items-center justify-center rounded-md bg-primary")
+const DAY_LABEL: Class = css("text-[13px] text-popover-foreground")
+priv const DAY_LABEL_PICKED: Class = css("text-[13px] font-medium text-primary-foreground")
+priv const TODAY_DOT: f32 = 3.0
+
+fn draw_calendar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, look: CalendarLook, send: (CalendarEvent) -> Msg) {
+    let frame = CALENDAR.frame(mut v, t)
+    let header = CALENDAR_HEADER.frame(mut v, t)
+    let cell = CALENDAR_CELL.frame(mut v, t)
+    let first = month_start(look.month)
+    let start = std.time.add_days(first, 0 - week_column(first, look.options.week_start))
+    let month = "${std.time.month_long(first.month)} ${first.year}"
+    let fading = v.style(ui.Style { fade_enter: true })
+    v.col(key, frame) { mut v =>
+        v.row("header", header) { mut v =>
+            text(mut v, t, "month", month, CALENDAR_TITLE)
+            v.describe_live_polite()
+            v.space()
+            field_button(mut v, t, "back", "Previous month", .ChevronLeft, send(.Turn(-1)))
+            field_button(mut v, t, "next", "Next month", .ChevronRight, send(.Turn(1)))
+        }
+        v.row("weekdays", ui.Box { w: .Hug }) { mut v =>
+            for i in 0..WEEKDAY_NAMES.len() {
+                let name = WEEKDAY_NAMES[(i + weekday_index(look.options.week_start).to_u64()) % 7]
+                v.row_ix(i, cell) { mut v => text(mut v, t, "name", name, CALENDAR_WEEKDAY) }
+                v.decorative()
+            }
+        }
+        // A key for each month makes its days fade in.
+        v.col("days-${month}", ui.Box { style: fading, w: .Hug, gap: 2.0 }) { mut v =>
+            for week in 0..6 {
+                v.row_ix(week, ui.Box { w: .Hug }) { mut v =>
+                    for column in 0..7 {
+                        let date = std.time.add_days(start, (week * 7 + column).to_i64())
+                        v.stack_ix(column, cell) { mut v => draw_day(mut v, t, look, date, column, send) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_day<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, look: CalendarLook, date: std.time.Date, column: u64, send: (CalendarEvent) -> Msg,
+) {
+    let is_outside = date.month != look.month.month
+    let (is_start, is_end, is_inside): (bool, bool, bool) = (false, false, false)
+    if look.range is .Some((start, end)) {
+        is_start = date == start
+        is_end = date == end
+        is_inside = date >= start && date <= end
+    }
+    let is_picked = is_start || is_end
+    if is_inside && !(is_start && is_end) { draw_band(mut v, t, is_start, is_end, column) }
+    let can_pick = look.options.allows(date)
+    let c = if is_picked { CALENDAR_PICKED } else { CALENDAR_DAY }
+    let base = c.style(t)
+    let style = if can_pick { base } else { ui.Style { hover_bg: .None, pressed_bg: .None, ..base } }
+    let button = c.frame_with(mut v, style)
+    let label = if is_picked { DAY_LABEL_PICKED } else { DAY_LABEL }
+    let ink = label.style(t)
+    let faded = if !can_pick { 0.3 } else if is_outside && !is_picked { 0.45 } else { 1.0 }
+    let label_style = v.style(ui.Style { opacity: faded, ..ink })
+    v.row("day", button) { mut v =>
+        v.describe_label(std.time.format_date(date))
+        v.describe(if is_picked { ui.SELECTABLE | ui.SELECTED } else if can_pick { ui.SELECTABLE } else { ui.DISABLED }, "")
+        if can_pick { v.on_click(send(.Pick(date))) }
+        v.text("label", "${date.day.to_u64()}", label_style)
+        v.decorative()
+    }
+    if look.follows_pointer && can_pick {
+        v.on_input_masked(ui.InputMask.of(.Move)) { move event => if event.kind is .Move { .Send(send(.Point(date))) } else { .Pass } }
+    }
+    if date == look.today {
+        let dot = v.style(ui.Style { bg: .Some(if is_picked { t.primary_foreground } else { t.brand }), radius: TODAY_DOT * 0.5 })
+        let low = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } })
+        v.col("today", ui.Box { style: low, h: .Fill, align: .Center, justify: .End }) { mut v =>
+            v.rect("dot", ui.Box { style: dot, w: .Fixed { pt: TODAY_DOT }, h: .Fixed { pt: TODAY_DOT } })
+            v.decorative()
+        }
+    }
+}
+
+/// The band behind the days of a range. It starts and ends under the middle of a picked day.
+priv fn draw_band<Msg>(mut v: ui.View<Msg>, t: Theme, is_start: bool, is_end: bool, column: u64) {
+    let half = DAY_SIZE * 0.5
+    let pad = v.style(ui.Style {
+        pad: ui.Insets { left: if is_start { half } else { 0.0 }, top: 0.0, right: if is_end { half } else { 0.0 }, bottom: 0.0 }
+    })
+    let left: f32 = if column == 0 && !is_start { 6.0 } else { 0.0 }
+    let right: f32 = if column == 6 && !is_end { 6.0 } else { 0.0 }
+    let band = v.style(ui.Style { bg: .Some(t.popover_accent.with_alpha(0.6)), radii: .Some(ui.CornerRadii { tl: left, bl: left, tr: right, br: right }) })
+    v.row("band", ui.Box { style: pad, h: .Fill }) { mut v =>
+        v.rect("fill", ui.Box { style: band, h: .Fill })
+        v.decorative()
+    }
+}

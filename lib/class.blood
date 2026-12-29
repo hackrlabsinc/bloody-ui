@@ -15,6 +15,7 @@ pub enum Token {
     CardForeground
     Popover
     PopoverForeground
+    PopoverAccent
     Primary
     PrimaryForeground
     Secondary
@@ -245,6 +246,7 @@ pub fn Token.from_name(name: str) -> Option<Token> {
         "card-foreground" => .Some(.CardForeground)
         "popover" => .Some(.Popover)
         "popover-foreground" => .Some(.PopoverForeground)
+        "popover-accent" => .Some(.PopoverAccent)
         "primary" => .Some(.Primary)
         "primary-foreground" => .Some(.PrimaryForeground)
         "secondary" => .Some(.Secondary)

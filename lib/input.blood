@@ -109,7 +109,7 @@ fn field_controls<Msg: std.Storable>(mut v: ui.View<Msg>, body: (mut ui.View<Msg
 }
 
 const FIELD_CONTROL_SIZE: f32 = 24.0
-priv const FIELD_CONTROL: Class = css("w-[24px] h-[24px] items-center justify-center rounded-sm hover:bg-accent active:bg-input")
+priv const FIELD_CONTROL: Class = css("w-[24px] h-[24px] items-center justify-center rounded-sm hover:bg-popover-accent active:bg-input")
 
 /// A small button for `field_controls`.
 fn field_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, name: Icon, move msg: Msg) {
@@ -119,6 +119,17 @@ fn field_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, labe
         v.on_click(move msg)
         v.describe_label(label)
         icon(mut v, "icon", name, FIELD_ICON, if is_hovered { t.foreground } else { t.muted_foreground })
+    }
+}
+
+/// A panel under a field of a form.
+fn field_menu<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, c: Class, body: (mut ui.View<Msg>) -> ()) {
+    let style = ui.Style { overlay: true, blocks_input: false, ..c.style(t) }
+    let menu = c.frame_with(mut v, style)
+    v.col("float", ui.Box { gap: 4.0 }) { mut v =>
+        v.spacer("offset", .Fill, .Fixed { pt: 32.0 })
+        v.col("menu", menu) { mut v => body(mut v) }
+        keep_clicks(mut v)
     }
 }
 

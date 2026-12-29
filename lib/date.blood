@@ -1,0 +1,295 @@
+/// Inputs for a date and for a range of dates.
+namespace bloodyui
+
+/// What a `date_input` reports. Pass each one to `DateState.update`.
+pub enum DateEvent {
+    Edit(ui.FieldChange)
+    Calendar(CalendarEvent)
+    /// Moves the date by this many days.
+    Step(i64)
+    /// Moves the date by this many months.
+    StepMonths(i64)
+    /// Opens or closes the calendar.
+    Toggle
+    Close
+    /// Writes out the whole date, once someone is done typing.
+    Settle
+}
+
+/// The state of a `date_input`, which the app keeps. Make one with `DateState.new`.
+pub struct DateState {
+    /// `None` while the field is empty or has no date that `options` allow.
+    pub date: Option<std.time.Date> = .None
+    pub options: CalendarOptions = CalendarOptions {}
+    text: ui.TextField = ui.TextField {}
+    today: std.time.Date
+    month: std.time.Date
+    is_shown: bool = false
+}
+
+/// `today` is where the calendar starts, and is usually `bloodyui.today()`.
+pub fn DateState.new(today: std.time.Date, options: CalendarOptions) -> DateState {
+    DateState { options, today, month: options.nearest(today) }
+}
+
+pub fn DateState.is_open(s: DateState) -> bool { s.is_shown }
+
+/// Whether there is text in the field that is not a date someone can pick.
+pub fn DateState.is_wrong(s: DateState) -> bool { s.date is .None && !s.text.value.is_empty() }
+
+/// Changes the date from the app.
+pub fn DateState.set(mut s: DateState, date: Option<std.time.Date>) {
+    s.date = date
+    if date is .Some(day) {
+        s.month = day
+        s.text.set(std.time.format_date(day))
+    } else { s.text.set("") }
+}
+
+pub fn DateState.update(mut s: DateState, move event: DateEvent) {
+    match move event {
+        .Edit(change) => {
+            if s.text.apply_change(change) != .Changed { return }
+            let shown = clean_date(s.text.value)
+            reformat(mut s.text, shown, is_digit)
+            s.date = .None
+            if read_date(shown) is .Some(date) && s.options.allows(date) { s.date = .Some(date); s.month = date }
+        }
+        .Calendar(.Turn(months)) => s.month = std.time.add_months(month_start(s.month), months)
+        .Calendar(.Pick(date)) => { s.set(.Some(date)); s.is_shown = false }
+        .Calendar(.Point(_)) => ()
+        .Step(days) => s.set(.Some(s.options.nearest(if s.date is .Some(date) { std.time.add_days(date, days) } else { s.today })))
+        .StepMonths(months) => s.set(.Some(s.options.nearest(if s.date is .Some(date) { std.time.add_months(date, months) } else { s.today })))
+        .Toggle => {
+            s.is_shown = !s.is_shown
+            s.month = s.date ?? s.options.nearest(s.today)
+        }
+        .Close => s.is_shown = false
+        .Settle => if s.date is .Some(date) && s.text.value != std.time.format_date(date) { s.text.set(std.time.format_date(date)) }
+    }
+}
+
+/// Puts dashes between the digits of a date like `2026-12-29`. A month or day that can only have one
+/// digit gets its zero, so `2026-5` turns into `2026-05`.
+fn clean_date(typed: str) -> str {
+    let shown = ""
+    let part: u64 = 0
+    let used: u64 = 0
+    for i in 0..typed.len() {
+        let byte = typed.byte(i)
+        let is_separator = byte == '-' || byte == '/' || byte == '.' || byte == ' '
+        if is_separator && used == 1 && part == 1 {
+            // `2026-1-` can only mean January.
+            let digit = shown[shown.len() - 1..shown.len()].clone()
+            if digit != "0" { shown = "${shown[0..shown.len() - 1]}0${digit}-"; part = 2; used = 0 }
+        } else if is_separator && part < 2 && used == part_length(part) {
+            shown.push("-")
+            part += 1
+            used = 0
+        } else if is_digit(byte) {
+            if used == part_length(part) {
+                if part == 2 { break }
+                shown.push("-")
+                part += 1
+                used = 0
+            }
+            let lowest_alone: u8 = if part == 1 { '2' } else { '4' }
+            if part > 0 && used == 0 && byte >= lowest_alone { shown.push("0"); used += 1 }
+            shown.push(typed[i..i + 1])
+            used += 1
+        }
+    }
+    shown
+}
+
+priv fn part_length(part: u64) -> u64 { if part == 0 { 4 } else { 2 } }
+
+/// Reads a date like `2026-12-29`. Its day may still be missing a digit.
+fn read_date(shown: str) -> Option<std.time.Date> {
+    let full = if shown.len() == 9 { "${shown[0..8]}0${shown[8..9]}" } else { shown.clone() }
+    try { .Some(std.time.parse_date(full)?) } catch { std.Malformed { .. } => .None }
+}
+
+/// Fixed widths, since these can be wider than their field.
+priv const DATE_MENU: Class = css("w-[246px] p-2.5 rounded-lg border bg-popover/90 backdrop-blur shadow-lg")
+
+/// An `input` for a date, with a calendar. Up and Down change the day, and Page Up and Page Down the
+/// month. While `s.is_open()`, put a `click_away` behind it that sends `.Close`.
+pub fn date_input<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: DateState, send: (move DateEvent) -> Msg,
+) {
+    let controls = ControlRoom { right: FIELD_CONTROL_SIZE }
+    field_frame(mut v, t, key, field, controls) { mut v =>
+        let spec = field_spec(mut v, t, field, s.text.value, controls)
+        let placeholder = if field.placeholder.is_empty() { "YYYY-MM-DD" } else { field.placeholder }
+        v.text_field("input", placeholder, s.text, spec) { move change => send(.Edit(move change)) }
+        v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Settle)) }
+        v.describe_label(field.label)
+        v.on_key(.Up, ui.Mods {}, send(.Step(1)))
+        v.on_key(.Down, ui.Mods {}, send(.Step(-1)))
+        v.on_key(.PageUp, ui.Mods {}, send(.StepMonths(1)))
+        v.on_key(.PageDown, ui.Mods {}, send(.StepMonths(-1)))
+        v.on_key(.Enter, ui.Mods {}, send(.Toggle))
+        if s.is_shown { v.on_key(.Escape, ui.Mods {}, send(.Close)) }
+        field_controls(mut v) { mut v => field_button(mut v, t, "open", "Calendar", .Calendar, send(.Toggle)) }
+        if s.is_shown {
+            let range: Option<(std.time.Date, std.time.Date)> = if s.date is .Some(date) { .Some((date, date)) } else { .None }
+            let look = CalendarLook { month: s.month, today: s.today, range, options: s.options }
+            field_menu(mut v, t, DATE_MENU) { mut v => draw_calendar(mut v, t, "calendar", look, { event => send(.Calendar(event)) }) }
+        }
+    }
+}
+
+/// A range that a `date_range_input` offers next to its calendar.
+@derive(Copy, Eq, Show)
+pub enum DatePreset {
+    /// The days up to today, which is one of them.
+    LastDays(u64)
+    ThisMonth
+    LastMonth
+    ThisYear
+}
+
+pub fn DatePreset.label(preset: DatePreset) -> str {
+    match preset {
+        .LastDays(days) => if days == 1 { "Today" } else { "Last ${days} days" }
+        .ThisMonth => "This month"
+        .LastMonth => "Last month"
+        .ThisYear => "This year"
+    }
+}
+
+/// The first and last date of the range.
+pub fn DatePreset.range(preset: DatePreset, today: std.time.Date) -> (std.time.Date, std.time.Date) {
+    let first = month_start(today)
+    match preset {
+        .LastDays(days) => (std.time.add_days(today, 1 - days.to_i64()), today)
+        .ThisMonth => (first, today)
+        .LastMonth => (std.time.add_months(first, -1), std.time.add_days(first, -1))
+        .ThisYear => (std.time.add_months(first, 1 - first.month.to_i64()), today)
+    }
+}
+
+pub const DATE_PRESETS: [DatePreset; 7] = [
+    .LastDays(1), .LastDays(7), .LastDays(30), .LastDays(90), .ThisMonth, .LastMonth, .ThisYear,
+]
+
+/// What a `date_range_input` reports. Pass each one to `DateRangeState.update`.
+@derive(Copy)
+pub enum DateRangeEvent {
+    Calendar(CalendarEvent)
+    Preset(DatePreset)
+    Toggle
+    Close
+}
+
+/// The state of a `date_range_input`, which the app keeps. Make one with `DateRangeState.new`.
+pub struct DateRangeState {
+    /// The first and last date.
+    pub range: Option<(std.time.Date, std.time.Date)> = .None
+    pub options: CalendarOptions = CalendarOptions {}
+    today: std.time.Date
+    month: std.time.Date
+    is_shown: bool = false
+    /// The first of two picked dates, until the second one.
+    picked: Option<std.time.Date> = .None
+    pointed: std.time.Date
+}
+
+pub fn DateRangeState.new(today: std.time.Date, options: CalendarOptions) -> DateRangeState {
+    DateRangeState { options, today, month: options.nearest(today), pointed: today }
+}
+
+pub fn DateRangeState.is_open(s: DateRangeState) -> bool { s.is_shown }
+
+pub fn DateRangeState.update(mut s: DateRangeState, event: DateRangeEvent) {
+    match event {
+        .Calendar(.Turn(months)) => s.month = std.time.add_months(month_start(s.month), months)
+        .Calendar(.Point(date)) => s.pointed = date
+        .Calendar(.Pick(date)) => if s.picked is .Some(first) {
+            s.range = .Some(in_order(first, date))
+            s.picked = .None
+            s.is_shown = false
+        } else {
+            s.picked = .Some(date)
+            s.pointed = date
+        }
+        .Preset(preset) => {
+            let (start, end) = preset.range(s.today)
+            s.range = .Some((s.options.nearest(start), s.options.nearest(end)))
+            s.picked = .None
+            s.is_shown = false
+        }
+        .Toggle => {
+            s.is_shown = !s.is_shown
+            s.picked = .None
+            s.month = s.options.nearest(s.today)
+            if s.range is .Some((_, end)) { s.month = end }
+        }
+        .Close => { s.is_shown = false; s.picked = .None }
+    }
+}
+
+priv fn in_order(a: std.time.Date, b: std.time.Date) -> (std.time.Date, std.time.Date) { if b < a { (b, a) } else { (a, b) } }
+
+/// A range as the field shows it, such as `Dec 1 – Dec 29, 2026`.
+pub fn format_range(start: std.time.Date, end: std.time.Date) -> str {
+    let last = "${std.time.month_short(end.month)} ${end.day.to_u64()}, ${end.year}"
+    if start == end { return last }
+    let first = "${std.time.month_short(start.month)} ${start.day.to_u64()}"
+    if start.year == end.year { "${first} – ${last}" } else { "${first}, ${start.year} – ${last}" }
+}
+
+priv const RANGE_TRIGGER: Class = css("w-full h-8 px-2.5 gap-2 items-center rounded-md border border-input bg-background hover:bg-accent text-[13px]")
+priv const RANGE_VALUE: Class = css("text-[13px]")
+priv const RANGE_EMPTY: Class = css("text-[13px] text-muted-foreground")
+priv const RANGE_MENU: Class = DATE_MENU.with("w-[384px]")
+priv const PRESETS: Class = css("w-32 gap-[1px]")
+priv const PRESET: Class = css("w-full h-7 px-2 items-center rounded-md hover:bg-popover-accent active:bg-input")
+priv const PRESET_ACTIVE: Class = PRESET.with("bg-popover-accent")
+
+/// A button that shows a range of dates, and opens a calendar with common ranges next to it. While
+/// `s.is_open()`, put a `click_away` behind it that sends `.Close`.
+pub fn date_range_input<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: DateRangeState, send: (DateRangeEvent) -> Msg,
+) {
+    let trigger = RANGE_TRIGGER.frame(mut v, t)
+    let shown = if s.range is .Some((start, end)) { format_range(start, end) } else { "" }
+    let plain = Field { label: field.label.clone(), description: field.description.clone(), error: field.error.clone() }
+    field_frame(mut v, t, key, plain, ControlRoom {}) { mut v =>
+        v.row("trigger", trigger) { mut v =>
+            v.on_click(send(.Toggle))
+            v.describe_label(field.label)
+            v.describe(if s.is_shown { ui.EXPANDED } else { 0 }, shown)
+            icon(mut v, "icon", .Calendar, 14.0, t.muted_foreground)
+            if shown.is_empty() { text(mut v, t, "value", field.placeholder, RANGE_EMPTY) } else { text(mut v, t, "value", shown, RANGE_VALUE) }
+            v.decorative()
+        }
+        if s.is_shown { draw_range_menu(mut v, t, s, send) }
+    }
+}
+
+priv fn draw_range_menu<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: DateRangeState, send: (DateRangeEvent) -> Msg) {
+    let presets = PRESETS.frame(mut v, t)
+    let row = PRESET.frame(mut v, t)
+    let active_row = PRESET_ACTIVE.frame(mut v, t)
+    let range = if s.picked is .Some(first) { Option.Some(in_order(first, s.pointed)) } else { s.range }
+    let look = CalendarLook { month: s.month, today: s.today, range, options: s.options, follows_pointer: s.picked is .Some(_) }
+    field_menu(mut v, t, RANGE_MENU) { mut v =>
+        v.row("content", ui.Box { w: .Hug, gap: 10.0 }) { mut v =>
+            v.col("presets", presets) { mut v =>
+                for i in 0..DATE_PRESETS.len() {
+                    let preset = DATE_PRESETS[i]
+                    let is_active = s.picked is .None && s.range == .Some(preset.range(s.today))
+                    v.row_ix(i, if is_active { active_row } else { row }) { mut v =>
+                        v.on_click(send(.Preset(preset)))
+                        v.describe_label(preset.label())
+                        text(mut v, t, "label", preset.label(), DAY_LABEL)
+                        v.decorative()
+                    }
+                }
+            }
+            draw_calendar(mut v, t, "calendar", look, { event => send(.Calendar(event)) })
+        }
+    }
+}

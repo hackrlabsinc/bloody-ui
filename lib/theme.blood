@@ -12,6 +12,8 @@ pub struct Theme {
     pub card_foreground: ui.Color
     pub popover: ui.Color
     pub popover_foreground: ui.Color
+    /// Behind the highlighted item of a menu.
+    pub popover_accent: ui.Color
     pub primary: ui.Color
     pub primary_foreground: ui.Color
     pub secondary: ui.Color
@@ -47,6 +49,7 @@ pub fn Theme.light() -> Theme {
         card_foreground: hex(0x18181b)
         popover: hex(0xffffff)
         popover_foreground: hex(0x18181b)
+        popover_accent: hex(0xe8e8ec)
         primary: hex(0x1c1c1f)
         primary_foreground: hex(0xfafafa)
         secondary: hex(0xf1f1f3)
@@ -80,6 +83,7 @@ pub fn Theme.dark() -> Theme {
         card_foreground: hex(0xededef)
         popover: hex(0x1b1b1e)
         popover_foreground: hex(0xededef)
+        popover_accent: hex(0x35353b)
         primary: hex(0xededef)
         primary_foreground: hex(0x141416)
         secondary: hex(0x242428)
@@ -113,6 +117,7 @@ pub fn Theme.color(t: Theme, token: Token) -> ui.Color {
         .CardForeground => t.card_foreground
         .Popover => t.popover
         .PopoverForeground => t.popover_foreground
+        .PopoverAccent => t.popover_accent
         .Primary => t.primary
         .PrimaryForeground => t.primary_foreground
         .Secondary => t.secondary

@@ -134,3 +134,26 @@ test "a phone number is formatted, and picking a country keeps its digits" {
     press_key(mut scene, mut s, .Escape, ui.Mods {})
     assert !s.inputs.phone.is_open()
 }
+
+test "a date can be typed, stepped and picked" {
+    let s = State {}
+    let scene = open_page(mut s, .DateInput)
+    focus(mut scene, mut s, field_on(.DateInput, "Default", "due"))
+    for key in ["2", "0", "2", "6", "1", "2", "9"] { type_text(mut scene, mut s, key) }
+    assert s.inputs.due.date == .Some(std.time.Date { year: 2026, month: 12, day: 9 })
+    press_key(mut scene, mut s, .PageUp, ui.Mods {})
+    assert s.inputs.due.date == .Some(std.time.Date { year: 2027, month: 1, day: 9 })
+    let box = on_page(.DateInput, ["Default", "preview", "form", "due", "box"])
+    click(mut scene, mut s, box.child("controls").child("open"))
+    assert s.inputs.due.is_open()
+    // Between the title and the buttons.
+    let .Some(header) = scene.rect_of(box.child("float").child("menu").child("calendar").child("header")) else { assert false; return }
+    scene.input_with(mut s, .Down { x: header.x + 150.0, y: header.y + 10.0 }, draw, on)
+    scene.input_with(mut s, .Up { x: header.x + 150.0, y: header.y + 10.0 }, draw, on)
+    assert s.inputs.due.is_open()
+    // The second week's third day of January 2027, whose first Monday is in December.
+    let days = box.child("float").child("menu").child("calendar").child("days-January 2027")
+    click(mut scene, mut s, days.index(1).index(2).child("day"))
+    assert s.inputs.due.date == .Some(std.time.Date { year: 2027, month: 1, day: 6 })
+    assert !s.inputs.due.is_open()
+}

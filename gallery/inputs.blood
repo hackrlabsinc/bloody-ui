@@ -13,6 +13,10 @@ pub enum InputMsg {
     Phone(bloodyui.PhoneEvent)
     Code(bloodyui.CodeEvent)
     Pin(bloodyui.CodeEvent)
+    Due(bloodyui.DateEvent)
+    Trip(bloodyui.DateEvent)
+    Period(bloodyui.DateRangeEvent)
+    CloseMenus
 }
 
 /// The values of every text field in the gallery.
@@ -28,6 +32,28 @@ pub struct Inputs {
     pub phone: bloodyui.PhoneState = bloodyui.PhoneState {}
     pub code: bloodyui.CodeState = bloodyui.CodeState {}
     pub pin: bloodyui.CodeState = bloodyui.CodeState { length: 4 }
+    pub due: bloodyui.DateState = bloodyui.DateState.new(SOME_DAY, bloodyui.CalendarOptions {})
+    pub trip: bloodyui.DateState = bloodyui.DateState.new(SOME_DAY, bloodyui.CalendarOptions {})
+    pub period: bloodyui.DateRangeState = bloodyui.DateRangeState.new(SOME_DAY, bloodyui.CalendarOptions {})
+}
+
+/// Today, until the window opens.
+const SOME_DAY: std.time.Date = std.time.Date { year: 2026, month: 12, day: 15 }
+
+fn Inputs.start_on(mut s: Inputs, today: std.time.Date) {
+    s.due = bloodyui.DateState.new(today, bloodyui.CalendarOptions {})
+    s.trip = bloodyui.DateState.new(today, bloodyui.CalendarOptions { min: .Some(today), max: .Some(std.time.add_days(today, 60)) })
+    s.period = bloodyui.DateRangeState.new(today, bloodyui.CalendarOptions { max: .Some(today) })
+    s.period.update(.Preset(.LastDays(7)))
+}
+
+fn Inputs.has_menu(s: Inputs) -> bool { s.phone.is_open() || s.due.is_open() || s.trip.is_open() || s.period.is_open() }
+
+fn Inputs.close_menus(mut s: Inputs) {
+    s.phone.close_menu()
+    s.due.update(.Close)
+    s.trip.update(.Close)
+    s.period.update(.Close)
 }
 
 /// The code that the gallery accepts.
@@ -44,6 +70,10 @@ fn Inputs.update(mut s: Inputs, move msg: InputMsg, mut cmds: ui.Cmds<Msg>) {
         .Amount(event) => s.amount.update(move event)
         .Discount(event) => s.discount.update(move event)
         .Phone(event) => s.phone.update(move event, input_id(.PhoneInput, "Default", "phone"), mut cmds)
+        .Due(event) => s.due.update(move event)
+        .Trip(event) => s.trip.update(move event)
+        .Period(event) => s.period.update(event)
+        .CloseMenus => s.close_menus()
         .Code(event) => { let _ = s.code.update(move event, input_id(.CodeInput, "Code", "code"), mut cmds) }
         .Pin(event) => { let _ = s.pin.update(move event, input_id(.CodeInput, "Four digits", "pin"), mut cmds) }
     }
@@ -122,6 +152,29 @@ fn draw_phone_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example(mut v, t, "Default") { mut v =>
         v.col("form", form) { mut v =>
             bloodyui.phone_input(mut v, t, "phone", phone, s.phone, { move event => .Inputs(.Phone(move event)) })
+        }
+    }
+}
+
+fn draw_date_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let due = bloodyui.Field { label: "Due date" }
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.date_input(mut v, t, "due", due, s.due, { move event => .Inputs(.Due(move event)) })
+        }
+    }
+    let period = bloodyui.Field { label: "Period", placeholder: "Pick dates" }
+    example(mut v, t, "Range") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.date_range_input(mut v, t, "period", period, s.period, { event => .Inputs(.Period(event)) })
+        }
+    }
+    let error = if s.trip.is_wrong() { "Pick a day in the next 60 days" } else { "" }
+    let trip = bloodyui.Field { label: "Departure", description: "Within 60 days", error }
+    example(mut v, t, "Limits") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.date_input(mut v, t, "trip", trip, s.trip, { move event => .Inputs(.Trip(move event)) })
         }
     }
 }

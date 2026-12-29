@@ -84,6 +84,9 @@ pub fn PhoneState.update<Msg>(mut s: PhoneState, move event: PhoneEvent, input: 
     }
 }
 
+/// Closes the list of countries, wherever the focus is.
+pub fn PhoneState.close_menu(mut s: PhoneState) { s.picker = CommandState {} }
+
 priv fn PhoneState.close<Msg>(mut s: PhoneState, box: ui.Id, mut cmds: ui.Cmds<Msg>) {
     s.picker = CommandState {}
     cmds.focus(box.child("input"))
@@ -195,15 +198,10 @@ priv fn draw_country_button<Msg>(mut v: ui.View<Msg>, t: Theme, country: Country
 }
 
 priv fn draw_countries<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, picker: CommandState, send: (move PhoneEvent) -> Msg) {
-    let style = ui.Style { overlay: true, blocks_input: false, ..COUNTRY_MENU.style(t) }
-    let menu = COUNTRY_MENU.frame_with(mut v, style)
     let commands = country_commands()
-    v.col("float", ui.Box { gap: 4.0 }) { mut v =>
-        v.spacer("offset", .Fill, .Fixed { pt: 32.0 })
-        v.col("menu", menu) { mut v =>
-            draw_command_search(mut v, t, picker, "Search countries", { move event => send(.Pick(move event)) })
-            separator(mut v, t, "line")
-            draw_matches(mut v, t, picker, commands, { move event => send(.Pick(move event)) })
-        }
+    field_menu(mut v, t, COUNTRY_MENU) { mut v =>
+        draw_command_search(mut v, t, picker, "Search countries", { move event => send(.Pick(move event)) })
+        separator(mut v, t, "line")
+        draw_matches(mut v, t, picker, commands, { move event => send(.Pick(move event)) })
     }
 }

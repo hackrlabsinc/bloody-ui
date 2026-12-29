@@ -73,3 +73,6 @@ pub fn tooltip<Msg>(
         }
     }
 }
+
+/// Keeps a click between the items of the menu just drawn from going through to a `click_away`.
+fn keep_clicks<Msg>(mut v: ui.View<Msg>) { v.on_input_masked(ui.InputMask.of(.Down)) { move _ => .Take } }
