@@ -81,9 +81,9 @@ pub fn Theme.dark() -> Theme {
         foreground: hex(0xededef)
         card: hex(0x161618)
         card_foreground: hex(0xededef)
-        popover: hex(0x1b1b1e)
+        popover: hex(0x060607)
         popover_foreground: hex(0xededef)
-        popover_accent: hex(0x35353b)
+        popover_accent: hex(0x27272b)
         primary: hex(0xededef)
         primary_foreground: hex(0x141416)
         secondary: hex(0x242428)
@@ -155,11 +155,12 @@ fn can_blur() -> bool { std.os.target_os() != 2 }
 
 /// The `ui.Style` for `c`. Text without a color uses `foreground`.
 pub fn Class.style(c: Class, t: Theme) -> ui.Style {
-    let (shadow_blur, shadow_dy, shadow_alpha): (f32, f32, f32) = match c.shadow {
-        .None => (0.0, 0.0, 0.0)
-        .Small => (3.0, 1.0, 0.08)
-        .Medium => (12.0, 4.0, 0.14)
-        .Large => (28.0, 10.0, 0.24)
+    // A shadow barely darkens a dark page, so it is heavier there.
+    let (shadow_blur, shadow_dy, light, dark): (f32, f32, f32, f32) = match c.shadow {
+        .None => (0.0, 0.0, 0.0, 0.0)
+        .Small => (3.0, 1.0, 0.08, 0.2)
+        .Medium => (12.0, 4.0, 0.14, 0.45)
+        .Large => (36.0, 12.0, 0.26, 0.8)
     }
     ui.Style {
         pad: ui.Insets { left: c.pad_left, top: c.pad_top, right: c.pad_right, bottom: c.pad_bottom }
@@ -177,7 +178,7 @@ pub fn Class.style(c: Class, t: Theme) -> ui.Style {
         font: ui.Font { line_height: c.leading, ..ui.Font.aligned(c.text_size, c.face, c.text_align) }
         shadow_blur
         shadow_dy
-        shadow_alpha
+        shadow_alpha: if t.is_dark { dark } else { light }
         opacity: c.opacity
         clip_children: c.clips
         animate: c.animates

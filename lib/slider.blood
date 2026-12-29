@@ -1,0 +1,103 @@
+/// A slider for a number that doesn't need to be exact.
+namespace bloodyui
+
+/// What a `slider` allows. Its value goes from `min` to `max` in steps.
+@derive(Copy)
+pub struct SliderOptions {
+    pub min: f32 = 0.0
+    pub max: f32 = 100.0
+    pub step: f32 = 1.0
+    pub is_disabled: bool = false
+}
+
+/// The allowed value closest to `value`.
+pub fn SliderOptions.snap(o: SliderOptions, value: f32) -> f32 {
+    let steps = std.f32.round((value - o.min) / o.step)
+    let snapped = o.min + steps * o.step
+    if snapped < o.min { o.min } else if snapped > o.max { o.max } else { snapped }
+}
+
+priv const SLIDER: Class = css("w-full gap-1.5")
+priv const SLIDER_HEADER: Class = css("w-full items-center")
+priv const SLIDER_LABEL: Class = css("text-[13px] font-medium")
+priv const SLIDER_VALUE: Class = css("text-[13px] text-muted-foreground")
+priv const SLIDER_HEIGHT: f32 = 20.0
+priv const TRACK_HEIGHT: f32 = 4.0
+priv const THUMB_SIZE: f32 = 16.0
+
+/// `shown` is the value as text, such as `40%`. Drag anywhere on the track, or use the arrow keys.
+/// Page Up and Page Down take ten steps, and Home and End go to the ends.
+pub fn slider<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, shown: str, value: f32, options: SliderOptions, send: (f32) -> Msg,
+) {
+    let frame = SLIDER.frame(mut v, t)
+    let header = SLIDER_HEADER.frame(mut v, t)
+    let share = ui.clamp01((value - options.min) / (options.max - options.min))
+    let faded = v.style(ui.Style { opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 } })
+    v.col(key, frame) { mut v =>
+        v.row("header", header) { mut v =>
+            text(mut v, t, "label", label, SLIDER_LABEL)
+            v.space()
+            text(mut v, t, "value", shown, SLIDER_VALUE)
+        }
+        v.decorative()
+        let is_hovered = !options.is_disabled && v.hover_within(v.scope_id().child("track"))
+        v.stack("track", ui.Box { style: faded, h: .Fixed { pt: SLIDER_HEIGHT } }) { mut v =>
+            draw_track(mut v, t, share, is_hovered)
+        }
+        v.describe_label(label)
+        v.describe_range(value, options.min, options.max, true, true)
+        if options.is_disabled { v.describe(ui.DISABLED, shown) } else {
+            // Makes it focusable, and is what a screen reader does to it.
+            v.on_click(send(options.snap(value + options.step)))
+            v.on_drag { event =>
+                match event.kind {
+                    .Start | .Move => .Some(send(options.snap(at_pointer(event, options))))
+                    .End | .Cancel => .None
+                }
+            }
+            let less = options.snap(value - options.step)
+            let more = options.snap(value + options.step)
+            v.on_key(.Left, ui.Mods {}, send(less))
+            v.on_key(.Down, ui.Mods {}, send(less))
+            v.on_key(.Right, ui.Mods {}, send(more))
+            v.on_key(.Up, ui.Mods {}, send(more))
+            v.on_key(.PageDown, ui.Mods {}, send(options.snap(value - 10.0 * options.step)))
+            v.on_key(.PageUp, ui.Mods {}, send(options.snap(value + 10.0 * options.step)))
+            v.on_key(.Home, ui.Mods {}, send(options.min))
+            v.on_key(.End, ui.Mods {}, send(options.max))
+        }
+    }
+}
+
+/// The value under the pointer, with the middle of the thumb there.
+priv fn at_pointer(event: ui.DragEvent, options: SliderOptions) -> f32 {
+    let room = event.rect.w - THUMB_SIZE
+    if room <= 0.0 { return options.min }
+    options.min + ui.clamp01((event.x - event.rect.x - THUMB_SIZE * 0.5) / room) * (options.max - options.min)
+}
+
+priv fn draw_track<Msg>(mut v: ui.View<Msg>, t: Theme, share: f32, is_hovered: bool) {
+    let rail = v.style(ui.Style { bg: .Some(t.input), radius: TRACK_HEIGHT * 0.5 })
+    let fill = v.style(ui.Style { bg: .Some(t.primary), radius: TRACK_HEIGHT * 0.5 })
+    let thumb = v.style(ui.Style {
+        bg: .Some(t.background), border: .Some(if is_hovered { t.primary } else { t.ring }), border_w: 1.5, radius: THUMB_SIZE * 0.5
+    })
+    let ends: [ui.GridTrack; 2] = [ui.GridTrack.Fr { n: share }, ui.GridTrack.Fr { n: 1.0 - share }]
+    let around: [ui.GridTrack; 3] = [ui.GridTrack.Fr { n: share }, ui.GridTrack.Fixed { pt: THUMB_SIZE }, ui.GridTrack.Fr { n: 1.0 - share }]
+    let middle = ui.Insets.xy(0.0, (SLIDER_HEIGHT - TRACK_HEIGHT) * 0.5)
+    let line = ui.Sizing.Fixed { pt: TRACK_HEIGHT }
+    v.row("rail", ui.Box { pad: middle }) { mut v => v.rect("line", ui.Box { style: rail, h: line }) }
+    v.decorative()
+    v.grid("fill", ui.Box { pad: middle }, ends) { mut v =>
+        v.rect("line", ui.Box { style: fill, h: line })
+        v.space()
+    }
+    v.decorative()
+    v.grid("at", ui.Box { pad: ui.Insets.xy(0.0, (SLIDER_HEIGHT - THUMB_SIZE) * 0.5) }, around) { mut v =>
+        v.space()
+        v.rect("thumb", ui.Box { style: thumb, h: .Fixed { pt: THUMB_SIZE } })
+        v.space()
+    }
+    v.decorative()
+}

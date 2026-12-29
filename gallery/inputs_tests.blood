@@ -151,9 +151,53 @@ test "a date can be typed, stepped and picked" {
     scene.input_with(mut s, .Down { x: header.x + 150.0, y: header.y + 10.0 }, draw, on)
     scene.input_with(mut s, .Up { x: header.x + 150.0, y: header.y + 10.0 }, draw, on)
     assert s.inputs.due.is_open()
+    // Two months on, the strip of weeks scrolls there first.
+    let menu = box.child("float").child("menu").child("calendar")
+    for _ in 0..2 { click(mut scene, mut s, menu.child("header").child("next")) }
+    settle(mut scene, mut s)
+    for _ in 0..2 { click(mut scene, mut s, menu.child("header").child("back")) }
+    settle(mut scene, mut s)
     // The second week's third day of January 2027, whose first Monday is in December.
-    let days = box.child("float").child("menu").child("calendar").child("days-January 2027")
-    click(mut scene, mut s, days.index(1).index(2).child("day"))
+    let .Some(weeks) = scene.rect_of(menu.child("weeks")) else { assert false; return }
+    let (x, y) = (weeks.x + 80.0, weeks.y + 50.0)
+    scene.input_with(mut s, .Down { x, y }, draw, on)
+    scene.input_with(mut s, .Up { x, y }, draw, on)
     assert s.inputs.due.date == .Some(std.time.Date { year: 2027, month: 1, day: 6 })
     assert !s.inputs.due.is_open()
+}
+
+test "a time can be typed loosely, and picked from the list" {
+    let s = State {}
+    let scene = open_page(mut s, .TimeInput)
+    let box = on_page(.TimeInput, ["AM and PM", "preview", "form", "alarm", "box"])
+    focus(mut scene, mut s, box.child("input"))
+    for _ in 0..8 { press_key(mut scene, mut s, .Backspace, ui.Mods {}) }
+    type_text(mut scene, mut s, "730a")
+    assert s.inputs.alarm.minutes == .Some(450)
+    press_key(mut scene, mut s, .Up, ui.Mods {})
+    assert s.inputs.alarm.minutes == .Some(465)
+    click(mut scene, mut s, box.child("controls").child("open"))
+    press_key(mut scene, mut s, .Down, ui.Mods {})
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert !s.inputs.alarm.is_open()
+    assert s.inputs.alarm.minutes == .Some(480)
+}
+
+test "a slider follows the pointer in steps, and takes keys" {
+    let s = State {}
+    let scene = open_page(mut s, .Slider)
+    let track = on_page(.Slider, ["Steps", "preview", "form", "rate", "track"])
+    let .Some(rect) = scene.rect_of(track) else { assert false; return }
+    let y = rect.y + rect.h * 0.5
+    scene.input_with(mut s, .Down { x: rect.x + rect.w * 0.5, y }, draw, on)
+    assert s.inputs.rate == 5.0
+    scene.input_with(mut s, .Move { x: rect.x + rect.w + 90.0, y: y + 40.0 }, draw, on)
+    assert s.inputs.rate == 10.0
+    scene.input_with(mut s, .Up { x: rect.x + rect.w + 90.0, y: y + 40.0 }, draw, on)
+    assert s.inputs.rate == 10.0
+    focus(mut scene, mut s, track)
+    press_key(mut scene, mut s, .Left, ui.Mods {})
+    assert s.inputs.rate == 9.5
+    press_key(mut scene, mut s, .Home, ui.Mods {})
+    assert s.inputs.rate == 0.0
 }

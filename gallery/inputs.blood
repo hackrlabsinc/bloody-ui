@@ -16,6 +16,10 @@ pub enum InputMsg {
     Due(bloodyui.DateEvent)
     Trip(bloodyui.DateEvent)
     Period(bloodyui.DateRangeEvent)
+    Start(bloodyui.TimeEvent)
+    Alarm(bloodyui.TimeEvent)
+    Volume(f32)
+    Rate(f32)
     CloseMenus
 }
 
@@ -35,6 +39,10 @@ pub struct Inputs {
     pub due: bloodyui.DateState = bloodyui.DateState.new(SOME_DAY, bloodyui.CalendarOptions {})
     pub trip: bloodyui.DateState = bloodyui.DateState.new(SOME_DAY, bloodyui.CalendarOptions {})
     pub period: bloodyui.DateRangeState = bloodyui.DateRangeState.new(SOME_DAY, bloodyui.CalendarOptions {})
+    pub start: bloodyui.TimeState = bloodyui.TimeState.of(.Some(570), false)
+    pub alarm: bloodyui.TimeState = bloodyui.TimeState.of(.Some(1290), true)
+    pub volume: f32 = 40.0
+    pub rate: f32 = 4.5
 }
 
 /// Today, until the window opens.
@@ -47,13 +55,15 @@ fn Inputs.start_on(mut s: Inputs, today: std.time.Date) {
     s.period.update(.Preset(.LastDays(7)))
 }
 
-fn Inputs.has_menu(s: Inputs) -> bool { s.phone.is_open() || s.due.is_open() || s.trip.is_open() || s.period.is_open() }
+fn Inputs.has_menu(s: Inputs) -> bool { s.phone.is_open() || s.due.is_open() || s.trip.is_open() || s.period.is_open() || s.start.is_open() || s.alarm.is_open() }
 
 fn Inputs.close_menus(mut s: Inputs) {
     s.phone.close_menu()
     s.due.update(.Close)
     s.trip.update(.Close)
     s.period.update(.Close)
+    s.start.close_menu()
+    s.alarm.close_menu()
 }
 
 /// The code that the gallery accepts.
@@ -73,6 +83,10 @@ fn Inputs.update(mut s: Inputs, move msg: InputMsg, mut cmds: ui.Cmds<Msg>) {
         .Due(event) => s.due.update(move event)
         .Trip(event) => s.trip.update(move event)
         .Period(event) => s.period.update(event)
+        .Start(event) => s.start.update(move event, input_id(.TimeInput, "Default", "start"), mut cmds)
+        .Alarm(event) => s.alarm.update(move event, input_id(.TimeInput, "AM and PM", "alarm"), mut cmds)
+        .Volume(volume) => s.volume = volume
+        .Rate(rate) => s.rate = rate
         .CloseMenus => s.close_menus()
         .Code(event) => { let _ = s.code.update(move event, input_id(.CodeInput, "Code", "code"), mut cmds) }
         .Pin(event) => { let _ = s.pin.update(move event, input_id(.CodeInput, "Four digits", "pin"), mut cmds) }
@@ -175,6 +189,44 @@ fn draw_date_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example(mut v, t, "Limits") { mut v =>
         v.col("form", form) { mut v =>
             bloodyui.date_input(mut v, t, "trip", trip, s.trip, { move event => .Inputs(.Trip(move event)) })
+        }
+    }
+}
+
+fn draw_time_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let start = bloodyui.Field { label: "Start" }
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.time_input(mut v, t, "start", start, s.start, { move event => .Inputs(.Start(move event)) })
+        }
+    }
+    let alarm = bloodyui.Field { label: "Alarm", error: if s.alarm.is_wrong() { "Enter a time like 9:30 PM" } else { "" } }
+    example(mut v, t, "AM and PM") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.time_input(mut v, t, "alarm", alarm, s.alarm, { move event => .Inputs(.Alarm(move event)) })
+        }
+    }
+}
+
+const RATE: bloodyui.SliderOptions = bloodyui.SliderOptions { max: 10.0, step: 0.5 }
+
+fn draw_slider_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let volume = std.f32.round(s.volume).to_u64()
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.slider(mut v, t, "volume", "Volume", "${volume}%", s.volume, bloodyui.SliderOptions {}, { volume => .Inputs(.Volume(volume)) })
+        }
+    }
+    example(mut v, t, "Steps") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.slider(mut v, t, "rate", "Interest rate", "${s.rate}%", s.rate, RATE, { rate => .Inputs(.Rate(rate)) })
+        }
+    }
+    example(mut v, t, "Disabled") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.slider(mut v, t, "off", "Volume", "${volume}%", s.volume, bloodyui.SliderOptions { is_disabled: true }, { volume => .Inputs(.Volume(volume)) })
         }
     }
 }

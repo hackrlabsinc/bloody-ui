@@ -1,0 +1,19 @@
+namespace bloodyui
+
+test "times are read however people type them" {
+    assert read_minutes("9") == .Some(540)
+    assert read_minutes("930") == .Some(570)
+    assert read_minutes("21:30") == .Some(1290)
+    assert read_minutes("9:30pm") == .Some(1290)
+    assert read_minutes("9 p") == .Some(1260)
+    assert read_minutes("12 am") == .Some(0)
+    assert read_minutes("12:15 PM") == .Some(735)
+    assert read_minutes("9:3") == .Some(570)
+    for wrong in ["", "25", "9:75", "13 pm", "noon", "12345"] { assert read_minutes(wrong) is .None }
+}
+
+test "times are written with either clock" {
+    assert format_minutes(0, true) == "12:00 AM"
+    assert format_minutes(1290, true) == "9:30 PM"
+    assert format_minutes(545, false) == "09:05"
+}

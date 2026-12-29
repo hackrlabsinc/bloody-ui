@@ -1,0 +1,154 @@
+/// An input for a time of day.
+namespace bloodyui
+
+/// What a `time_input` reports. Pass each one to `TimeState.update`.
+pub enum TimeEvent {
+    Edit(ui.FieldChange)
+    /// Moves the time by this many minutes.
+    Step(i64)
+    /// Writes out the whole time, once someone is done typing.
+    Settle
+    /// Opens or closes the list of times.
+    Toggle
+    /// From the list of times.
+    Pick(CommandEvent)
+}
+
+/// The state of a `time_input`, which the app keeps. Make one with `TimeState.of`.
+pub struct TimeState {
+    /// Minutes since midnight, or `None` while the field is empty or has no time in it.
+    pub minutes: Option<u64> = .None
+    /// Shows times like `9:30 PM`. People can type either kind.
+    pub has_am_pm: bool = false
+    /// How far apart the times in the list are, in minutes.
+    pub interval: u64 = 30
+    text: ui.TextField = ui.TextField {}
+    list: CommandState = CommandState {}
+}
+
+const DAY_MINUTES: u64 = 1440
+priv const TIME_ROWS: u64 = 6
+
+pub fn TimeState.of(minutes: Option<u64>, has_am_pm: bool) -> TimeState {
+    let s = TimeState { has_am_pm }
+    s.set(minutes)
+    s
+}
+
+pub fn TimeState.is_open(s: TimeState) -> bool { s.list.is_open }
+
+/// Whether there is text in the field that is not a time.
+pub fn TimeState.is_wrong(s: TimeState) -> bool { s.minutes is .None && !s.text.value.is_empty() }
+
+/// Changes the time from the app.
+pub fn TimeState.set(mut s: TimeState, minutes: Option<u64>) {
+    s.minutes = minutes
+    let shown = if minutes is .Some(time) { format_minutes(time, s.has_am_pm) } else { "" }
+    if s.text.value != shown { s.text.set(shown) }
+}
+
+/// Closes the list, wherever the focus is.
+pub fn TimeState.close_menu(mut s: TimeState) { s.list = CommandState {} }
+
+/// Applies `event`. `input` is the id of the `time_input`, for keyboard focus.
+pub fn TimeState.update<Msg>(mut s: TimeState, move event: TimeEvent, input: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    match move event {
+        .Edit(change) => if s.text.apply_change(change) == .Changed { s.minutes = read_minutes(s.text.value) }
+        .Step(minutes) => {
+            let day = DAY_MINUTES.to_i64()
+            let from = (s.minutes ?? 0).to_i64()
+            s.set(.Some(((from + minutes % day + day) % day).to_u64()))
+        }
+        .Settle => { let minutes = s.minutes; if minutes is .Some(_) { s.set(minutes) } }
+        .Toggle => {
+            if s.list.is_open { s.close_menu(); return }
+            let count = DAY_MINUTES / s.interval
+            let at = (s.minutes ?? 540) / s.interval
+            let last = count - TIME_ROWS
+            s.list = CommandState { is_open: true, rows: TIME_ROWS, highlighted: at, scroll: (if at > last { last } else { at }).to_f32() }
+            cmds.focus(input.child("box").child("input"))
+        }
+        .Pick(.Close) => s.close_menu()
+        .Pick(pick) => if s.list.update(move pick, s.times(), input, mut cmds) is .Some(index) {
+            s.set(.Some(index * s.interval))
+            cmds.focus(input.child("box").child("input"))
+        }
+    }
+}
+
+priv fn TimeState.times(s: TimeState) -> Vec<Command> {
+    let all: Vec<Command> = []
+    for i in 0..DAY_MINUTES / s.interval { all.push(Command { label: format_minutes(i * s.interval, s.has_am_pm) }) }
+    all
+}
+
+/// Minutes since midnight as `21:30`, or as `9:30 PM`.
+pub fn format_minutes(minutes: u64, has_am_pm: bool) -> str {
+    let hour = minutes / 60 % 24
+    let minute = minutes % 60
+    let end = if minute < 10 { "0${minute}" } else { "${minute}" }
+    if has_am_pm {
+        let shown = if hour % 12 == 0 { 12 } else { hour % 12 }
+        return "${shown}:${end} ${if hour < 12 { "AM" } else { "PM" }}"
+    }
+    if hour < 10 { "0${hour}:${end}" } else { "${hour}:${end}" }
+}
+
+/// Reads times such as `9`, `930`, `21:30`, `9:30pm` and `9 a`.
+fn read_minutes(typed: str) -> Option<u64> {
+    let digits = digits_of(typed)
+    if digits.is_empty() || digits.len() > 4 { return .None }
+    let (is_am, is_pm): (bool, bool) = (false, false)
+    let colon: Option<u64> = .None
+    let seen: u64 = 0
+    for i in 0..typed.len() {
+        let byte = lower(typed.byte(i))
+        if is_digit(byte) { seen += 1 } else if byte == ':' || byte == '.' { colon = .Some(seen) }
+        else if byte == 'a' { is_am = true } else if byte == 'p' { is_pm = true }
+        else if byte != 'm' && byte != ' ' { return .None }
+    }
+    let split = colon ?? (if digits.len() > 2 { digits.len() - 2 } else { digits.len() })
+    if split == 0 || split > 2 || digits.len() - split > 2 { return .None }
+    let hour = whole(digits[0..split].clone())
+    let minute = whole(digits[split..digits.len()].clone())
+    // `9:3` is on its way to `9:30`.
+    if digits.len() - split == 1 { minute *= 10 }
+    if minute > 59 || hour > 23 || ((is_am || is_pm) && (hour == 0 || hour > 12)) { return .None }
+    if is_am && hour == 12 { hour = 0 }
+    if is_pm && hour < 12 { hour += 12 }
+    .Some(hour * 60 + minute)
+}
+
+priv fn whole(digits: str) -> u64 {
+    let number: u64 = 0
+    for i in 0..digits.len() { number = number * 10 + (digits.byte(i) - '0').to_u64() }
+    number
+}
+
+priv const TIME_MENU: Class = css("w-full rounded-lg border bg-popover/90 backdrop-blur shadow-lg overflow-hidden")
+
+/// An `input` for a time, with a list of times. Up and Down move it by a quarter of an hour, or go
+/// through the open list. While `s.is_open()`, put a `click_away` behind it that sends
+/// `.Pick(.Close)`.
+pub fn time_input<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: TimeState, send: (move TimeEvent) -> Msg,
+) {
+    let controls = ControlRoom { right: FIELD_CONTROL_SIZE }
+    let is_open = s.list.is_open
+    field_frame(mut v, t, key, field, controls) { mut v =>
+        let spec = field_spec(mut v, t, field, s.text.value, controls)
+        let placeholder = if !field.placeholder.is_empty() { field.placeholder } else if s.has_am_pm { "9:00 AM" } else { "09:00" }
+        v.text_field("input", placeholder, s.text, spec) { move change => send(.Edit(move change)) }
+        v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Settle)) }
+        v.describe_label(field.label)
+        v.on_key(.Up, ui.Mods {}, if is_open { send(.Pick(.Previous)) } else { send(.Step(15)) })
+        v.on_key(.Down, ui.Mods {}, if is_open { send(.Pick(.Next)) } else { send(.Step(-15)) })
+        v.on_key(.Enter, ui.Mods {}, if is_open { send(.Pick(.Run)) } else { send(.Settle) })
+        if is_open { v.on_key(.Escape, ui.Mods {}, send(.Pick(.Close))) }
+        field_controls(mut v) { mut v => field_button(mut v, t, "open", "Times", .Clock, send(.Toggle)) }
+        if is_open {
+            let times = s.times()
+            field_menu(mut v, t, TIME_MENU) { mut v => draw_matches(mut v, t, s.list, times, { move event => send(.Pick(move event)) }) }
+        }
+    }
+}
