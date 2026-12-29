@@ -72,7 +72,7 @@ pub enum SidebarEvent {
     Peek
     Leave
     /// The pointer has been away for a while, unless `timer` was stopped.
-    EndPeek { timer: u64 }
+    EndPeek { timer: u32 }
 }
 
 @derive(Copy)
@@ -103,12 +103,14 @@ pub struct SidebarState {
     pub collapses_to: SidebarMode = .Icons
     /// Whether it is a card with space around it instead of a part of the window's edge.
     pub is_floating: bool = false
+    /// How much its background covers the desktop, which is blurred behind it. At 1 nothing of it shows.
+    pub opacity: f32 = 1.0
     drag: Option<SidebarDrag> = .None
     is_peeking: bool = false
     /// Whether the pointer left the floating sidebar, which is about to go away.
     is_leaving: bool = false
     /// Goes up to stop the timer that is running.
-    timer: u64 = 0
+    timer: u32 = 0
 }
 
 /// Fits a 16 point icon with the padding of a row and of the sidebar on both sides.
@@ -320,7 +322,7 @@ pub fn sidebar_layout<Msg: std.Storable>(
             let area = v.style(ui.Style { overlay: place.over > 0.0 })
             v.col("slot", ui.Box { style: slot, w: .Fixed { pt: positive(end) }, h: .Fill, align: .End }) { mut v =>
                 v.stack("sidebar", ui.Box { style: area, w: .Fixed { pt: place.width + EDGE_WIDTH * 0.5 }, h: .Fill }) { mut v =>
-                    draw_sidebar_panel(mut v, t, place, side)
+                    draw_sidebar_panel(mut v, t, place, s.opacity, side)
                     draw_sidebar_edge(mut v, t, s, place, send)
                 }
                 // In every mode, because `ui` ends a drag when a node around it starts to handle input.
@@ -337,7 +339,7 @@ pub fn sidebar_layout<Msg: std.Storable>(
 }
 
 priv fn draw_sidebar_panel<Msg>(
-    mut v: ui.View<Msg>, t: Theme, place: SidebarPlace, side: (mut ui.View<Msg>, SidebarLook) -> (),
+    mut v: ui.View<Msg>, t: Theme, place: SidebarPlace, opacity: f32, side: (mut ui.View<Msg>, SidebarLook) -> (),
 ) {
     // Without labels nothing sticks out, except for the name of the icon under the pointer.
     let style = v.style(ui.Style {
@@ -347,7 +349,11 @@ priv fn draw_sidebar_panel<Msg>(
         border: .Some(t.border.scale_alpha(place.floating)), border_w: 1.0
         shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: mix(0.06 * place.floating, 0.24, place.over)
     })
-    v.col("panel", ui.Box { style, w: .Fixed { pt: place.width }, h: .Fill }) { mut v => side(mut v, place.look) }
+    v.stack("panel", ui.Box { style, w: .Fixed { pt: place.width }, h: .Fill }) { mut v =>
+        // Over the page, the page is behind it and not the desktop.
+        if opacity < 1.0 && place.over == 0.0 { window_blur(mut v, t.sidebar, opacity, 10.0 * place.floating) }
+        v.col("rows", ui.Box { h: .Fill }) { mut v => side(mut v, place.look) }
+    }
 }
 
 /// The line on the right of the sidebar, which lights up under the pointer, and the strip around it

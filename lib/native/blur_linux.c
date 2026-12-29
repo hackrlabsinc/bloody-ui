@@ -5,6 +5,7 @@
 // those functions. When a frame has a box with `frost`, it draws the page into a texture instead,
 // blurs that, and continues with the overlays in a second pass. Other calls go straight to wgpu-native.
 #define _GNU_SOURCE
+#include "backdrop_linux.h"
 #include <stdint.h>
 
 #if defined(__linux__) && defined(__has_include)
@@ -57,7 +58,7 @@ static const char blur_shader[] =
     "    out.iid = quad;\n"
     "    return out;\n"
     "}\n"
-    "@fragment fn bloodyui_frost_fs(in: QuadVOut) -> @location(0) vec4<f32> {\n"
+    "fn bloodyui_coverage(in: QuadVOut) -> f32 {\n"
     "    let q = quads[in.iid];\n"
     "    let aa = 0.5 / max(u.scale, 1.0);\n"
     "    let pt = frag_pt(in.pos.xy);\n"
@@ -72,9 +73,17 @@ static const char blur_shader[] =
     "    let half_size = q.rect.zw * 0.5;\n"
     "    let p = pt - (q.rect.xy + half_size);\n"
     "    let distance = sdf_rrect(p, half_size, quad_corner_radius(p, f16x4(q.radii)), (q.flags & 1u) != 0u);\n"
-    "    shown *= clamp(0.5 - distance / (2.0 * aa), 0.0, 1.0);\n"
-    "    let blurred = textureSampleLevel(image_tex, image_samp, in.pos.xy / max(target_px, vec2<f32>(1.0)), 0.0);\n"
-    "    return vec4<f32>(blurred.rgb * shown, shown);\n"
+    "    return shown * clamp(0.5 - distance / (2.0 * aa), 0.0, 1.0);\n"
+    "}\n"
+    "fn bloodyui_blurred(in: QuadVOut) -> vec4<f32> {\n"
+    "    return textureSampleLevel(image_tex, image_samp, in.pos.xy / max(target_px, vec2<f32>(1.0)), 0.0);\n"
+    "}\n"
+    "@fragment fn bloodyui_frost_fs(in: QuadVOut) -> @location(0) vec4<f32> {\n"
+    "    let shown = bloodyui_coverage(in);\n"
+    "    return vec4<f32>(bloodyui_blurred(in).rgb * shown, shown);\n"
+    "}\n"
+    "@fragment fn bloodyui_frost_alpha_fs(in: QuadVOut) -> @location(0) vec4<f32> {\n"
+    "    return vec4<f32>(0.0, 0.0, 0.0, bloodyui_blurred(in).a * bloodyui_coverage(in));\n"
     "}\n";
 
 typedef struct Layer {
@@ -95,6 +104,8 @@ typedef struct Blur {
     WGPUBindGroupLayout image_layout;
     WGPUSampler sampler;
     WGPURenderPipeline copy, blur_x, blur_y, frost;
+    // For windows that show the desktop. The first makes room in the alpha channel, the second fills it.
+    WGPURenderPipeline clear_frost, frost_alpha;
     uint32_t width, height;
     Layer page, small, blurred;
     struct Blur *next;
@@ -165,7 +176,7 @@ static void drop_blur(Blur *blur) {
     drop_layer(&blur->page);
     drop_layer(&blur->small);
     drop_layer(&blur->blurred);
-    WGPURenderPipeline pipelines[] = {blur->copy, blur->blur_x, blur->blur_y, blur->frost};
+    WGPURenderPipeline pipelines[] = {blur->copy, blur->blur_x, blur->blur_y, blur->frost, blur->clear_frost, blur->frost_alpha};
     for (size_t i = 0; i < sizeof pipelines / sizeof *pipelines; i++) {
         if (pipelines[i]) wgpuRenderPipelineRelease(pipelines[i]);
     }
@@ -245,19 +256,26 @@ static bool make_pipelines(Blur *blur) {
     WGPUPipelineLayout layout = wgpuDeviceCreatePipelineLayout(blur->device, &both);
     WGPUShaderModule module = layout ? make_module(blur) : NULL;
     if (module) {
-        // The window stays as see-through as it was.
         WGPUBlendState over = {
             .color = {.operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_One, .dstFactor = WGPUBlendFactor_OneMinusSrcAlpha},
             .alpha = {.operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_Zero, .dstFactor = WGPUBlendFactor_One},
+        };
+        WGPUBlendState make_room = over;
+        make_room.alpha.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+        WGPUBlendState add = {
+            .color = {.operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_One, .dstFactor = WGPUBlendFactor_One},
+            .alpha = {.operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_One, .dstFactor = WGPUBlendFactor_One},
         };
         blur->copy = make_pipeline(blur, module, layout, "bloodyui_cover_vs", "bloodyui_copy_fs", NULL);
         blur->blur_x = make_pipeline(blur, module, layout, "bloodyui_cover_vs", "bloodyui_blur_x_fs", NULL);
         blur->blur_y = make_pipeline(blur, module, layout, "bloodyui_cover_vs", "bloodyui_blur_y_fs", NULL);
         blur->frost = make_pipeline(blur, module, layout, "bloodyui_frost_vs", "bloodyui_frost_fs", &over);
+        blur->clear_frost = make_pipeline(blur, module, layout, "bloodyui_frost_vs", "bloodyui_frost_fs", &make_room);
+        blur->frost_alpha = make_pipeline(blur, module, layout, "bloodyui_frost_vs", "bloodyui_frost_alpha_fs", &add);
         wgpuShaderModuleRelease(module);
     }
     if (layout) wgpuPipelineLayoutRelease(layout);
-    blur->is_ready = blur->copy && blur->blur_x && blur->blur_y && blur->frost;
+    blur->is_ready = blur->copy && blur->blur_x && blur->blur_y && blur->frost && blur->clear_frost && blur->frost_alpha;
     blur->has_failed = !blur->is_ready;
     return blur->is_ready;
 }
@@ -362,9 +380,19 @@ static void begin_overlays(bool has_quads) {
     if (!frame.overlays) return;
     cover(frame.overlays, blur->copy, &blur->page);
     if (has_quads) {
-        set_pipeline(frame.overlays, blur->frost);
         set_group(frame.overlays, 1, blur->small.group, 0, NULL);
-        draw(frame.overlays, VERTICES_PER_QUAD, overlay_count, 0, first_overlay);
+        if (bloodyui_shows_desktop) {
+            // Both steps for one box before the next, as boxes can overlap.
+            for (uint32_t quad = first_overlay; quad < first_overlay + overlay_count; quad++) {
+                set_pipeline(frame.overlays, blur->clear_frost);
+                draw(frame.overlays, VERTICES_PER_QUAD, 1, 0, quad);
+                set_pipeline(frame.overlays, blur->frost_alpha);
+                draw(frame.overlays, VERTICES_PER_QUAD, 1, 0, quad);
+            }
+        } else {
+            set_pipeline(frame.overlays, blur->frost);
+            draw(frame.overlays, VERTICES_PER_QUAD, overlay_count, 0, first_overlay);
+        }
     }
     if (frame.pipeline) set_pipeline(frame.overlays, frame.pipeline);
 }

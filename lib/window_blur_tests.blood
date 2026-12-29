@@ -1,0 +1,24 @@
+namespace bloodyui
+
+test "a tint over the desktop is mixed in sRGB" {
+    // 70% of white is 179 of 255, which `ui` has to store for the system to add the other 30%.
+    let tint = over_desktop(ui.Color.srgb(255, 255, 255, 0.7))
+    assert tint.a == 0.7
+    assert ui.linear_to_srgb_u8(tint.r * tint.a) == 179
+    let black = over_desktop(ui.Color.srgb(0, 0, 0, 0.5))
+    assert black.r == 0.0 && black.a == 0.5
+    assert over_desktop(ui.Color.clear()).a == 0.0
+}
+
+test "content fades near an edge that hides more of it" {
+    let v = ui.Rect { x: 0.0, y: 100.0, w: 200.0, h: 400.0 }
+    assert share_near_edges(v, row_at(90.0), v, 1.0, 1.0) == 0.0
+    assert share_near_edges(v, row_at(106.0), v, 1.0, 1.0) == 0.5
+    assert share_near_edges(v, row_at(300.0), v, 1.0, 1.0) == 1.0
+    // At the very top, there is nothing above to fade into.
+    assert share_near_edges(v, row_at(106.0), v, 0.0, 1.0) == 1.0
+    // A menu that reaches out of the view.
+    assert share_near_edges(v, row_at(490.0), ui.Rect { x: 0.0, y: 0.0, w: 900.0, h: 900.0 }, 1.0, 1.0) == 1.0
+}
+
+priv fn row_at(y: f32) -> ui.Rect { ui.Rect { x: 0.0, y, w: 200.0, h: 20.0 } }

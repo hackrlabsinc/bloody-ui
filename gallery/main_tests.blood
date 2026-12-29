@@ -249,7 +249,7 @@ test "a drag that starts outside a field selects nothing" {
     assert !drag.is_down
 }
 
-const NAV_VIEW: [str; 7] = ["root", "layout", "slot", "sidebar", "panel", "nav", "scroll"]
+const NAV_VIEW: [str; 8] = ["root", "layout", "slot", "sidebar", "panel", "rows", "nav", "scroll"]
 
 fn nav_view() -> ui.Id {
     let id = ui.key(NAV_VIEW[0])
@@ -393,7 +393,7 @@ test "dragging the header moves the window" {
 test "controls, the page and a header behind an overlay don't move the window" {
     let s = State {}
     let scene = open_page(mut s, .Button)
-    let theme = ui.key("root").child("layout").child("slot").child("sidebar").child("panel").child("search").child("open")
+    let theme = ui.key("root").child("layout").child("slot").child("sidebar").child("panel").child("rows").child("search").child("open")
     let .Some(button) = scene.rect_of(theme) else { assert false; return }
     assert !drags_window(mut s, button.x + 4.0, button.y + 4.0, 10.0)
     assert !drags_window(mut s, 700.0, 860.0, 10.0)
@@ -835,7 +835,7 @@ test "dragging the sidebar's edge resizes it at once, and clicking it collapses 
     let scene = open_page(mut s, .Sidebar)
     let panel = demo_sidebar(["slot", "sidebar", "panel"])
     let grip = demo_sidebar(["slot", "sidebar", "edge", "grip"])
-    let icon = panel.child("body").child("Workspace").child("Inbox").child("row").child("icon")
+    let icon = panel.child("rows").child("body").child("Workspace").child("Inbox").child("row").child("icon")
     let .Some(edge) = scene.rect_of(grip) else { assert false; return }
     let .Some(icon_before) = scene.rect_of(icon) else { assert false; return }
     let (x, y) = (edge.x + 4.0, edge.y + 100.0)
@@ -870,7 +870,7 @@ test "a hidden sidebar floats over the content from the edge" {
     let .Some(rect) = scene.rect_of(panel) else { assert false; return }
     assert rect.x == area.x + 8.0 && rect.w == 232.0
     assert width_of(scene, content) == before + 232.0
-    click(mut scene, mut s, panel.child("body").child("Workspace").child("Projects"))
+    click(mut scene, mut s, panel.child("rows").child("body").child("Workspace").child("Projects"))
     assert s.sidebar_item == 2 && !s.sidebar.is_leaving
     scene.input_with(mut s, .Move { x: area.x + 400.0, y: area.y + 200.0 }, draw, on)
     assert s.sidebar.is_leaving

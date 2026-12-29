@@ -106,6 +106,26 @@ Keep a `SidebarState` and pass each `SidebarEvent` to its `update`:
 
 Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_item`. They get the `SidebarLook` that fades their labels when only the icons fit.
 
+## Window blur
+
+`window_blur` shows the blurred desktop behind a large surface, such as a sidebar, a navbar or the whole page. Draw it first in a stack that fills the surface, with a color and how much that covers the desktop:
+
+```blood
+v.stack("navbar", navbar) { mut v =>
+    window_blur(mut v, t.background, 0.8)
+    v.row("content", content) { mut v => ... }
+}
+```
+
+For a sidebar, set `opacity` in `SidebarState`. Keep the surface's own background, which shows where the system can't blur. The app has to run with `bloodyui.run`, which blurs up to 16 surfaces per window on:
+
+- macOS, with the material of sidebars.
+- Windows 11 22H2 and later, with Mica, which shows the wallpaper and not the windows behind.
+- Wayland, if the compositor supports `ext-background-effect-v1`.
+- X11, if KWin is the window manager and announces its blur effect when the window opens.
+
+Only Wayland is tested so far. On X11, the see-through window is tested, but not with KWin.
+
 ## Data tables
 
 `data_table` sorts, filters, selects, pages and expands rows, picks columns, and reorders rows and columns by dragging or with Alt and the arrow keys. Only the rows in view are drawn, so its frame time doesn't grow with the number of rows.

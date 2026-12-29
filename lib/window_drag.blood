@@ -16,6 +16,11 @@ pub extern service NativeHost {
     /// Blurs behind the frosted boxes of the next frame on Linux, whose overlays have `count` boxes
     /// after `first` others. `ui` does it on macOS, and Windows has no blur.
     priv fn set_blur(first: u64, count: u64) -> u64 = "bloodyui_set_blur"
+    /// Wants the desktop blurred behind a part of the window, in points.
+    priv fn add_window_blur(x: f32, y: f32, w: f32, h: f32) = "bloodyui_add_window_blur"
+    /// Blurs it behind the parts that were added since the last call, from the next frame on. Returns
+    /// 1 if the system can. The window is `width` points wide, at the scale from `ui`.
+    priv fn set_window_blur(host: u64, width: f32, scale: f32) -> u64 = "bloodyui_set_window_blur"
 }
 
 /// A row, laid out by `c`, that moves the window when dragged. Buttons, fields and other controls

@@ -1,0 +1,79 @@
+/// The blurred desktop behind a part of the window.
+namespace bloodyui
+
+/// `run` finds the parts to blur by this key.
+const WINDOW_BLUR: str = "bloodyui-window-blur"
+priv const WINDOW_TINT: str = "bloodyui-window-tint"
+
+/// Shows the blurred desktop behind an element, such as a sidebar or the whole page, below a tint of
+/// `color` that covers it by `opacity`, from 0 to 1. Draw it first in a stack that fills the element.
+///
+/// Keep the element's own background too. It shows where the system can't blur.
+pub fn window_blur<Msg>(mut v: ui.View<Msg>, color: ui.Color, opacity: f32, radius: f32 = 0.0) {
+    let tint = v.style(ui.Style { bg: .Some(color.with_alpha(ui.clamp01(opacity))), radius })
+    // Not drawn where it opens up the window. It keeps the color for `run`, which changes the tint.
+    let shape = v.style(ui.Style { bg: .Some(color.with_alpha(ui.clamp01(opacity))), radius })
+    v.rect(WINDOW_BLUR, ui.Box { style: shape, h: .Fill })
+    v.decorative()
+    v.rect(WINDOW_TINT, ui.Box { style: tint, h: .Fill })
+    v.decorative()
+}
+
+/// The parts of the window that show the desktop.
+struct WindowBlur {
+    /// Their rows.
+    rows: Vec<u64> = []
+    can_blur: bool = false
+    is_dark: Option<bool> = .None
+}
+
+/// Finds the parts again after the view was rebuilt.
+fn WindowBlur.collect<Msg>(mut b: WindowBlur, scene: ui.Scene<Msg>) {
+    b.rows.clear()
+    let decl = scene.slab.v.decl
+    for i in 0..decl.id.len() {
+        let parent = decl.parent[i].to_u64()
+        if parent < i && decl.id[i] == decl.id[parent].child(WINDOW_BLUR) { b.rows.push(i) }
+    }
+}
+
+/// Opens the window up behind each part. Call it between a step and its encode.
+fn WindowBlur.place<Msg>(mut b: WindowBlur, mut window: ui.Window, mut scene: ui.Scene<Msg>) needs { ui.WindowHost, NativeHost } {
+    for row in b.rows {
+        let at = scene.slab.shown.presented[row]
+        if at.w > 0.0 && at.h > 0.0 { NativeHost.add_window_blur(at.x, at.y, at.w, at.h) }
+    }
+    if scene.slab.shown.presented.is_empty() { return }
+    b.can_blur = NativeHost.set_window_blur(window.core.host_handle(), scene.slab.shown.presented[0].w, window.ui_scale()) != 0
+    for row in b.rows {
+        scene.slab.shown.style[row].vibrancy = b.can_blur
+        let .Some(color) = scene.slab.shown.style[row].bg else { continue }
+        scene.slab.shown.style[row + 1].bg = .Some(if b.can_blur { over_desktop(color) } else { color })
+    }
+    if b.rows.is_empty() || !b.can_blur { return }
+    // The system tints its blur to go with a dark or a light window.
+    let .Some(color) = scene.slab.shown.style[b.rows[0]].bg else { return }
+    let is_dark = color.r + color.g + color.b < 1.5
+    if b.is_dark == .Some(is_dark) { return }
+    b.is_dark = .Some(is_dark)
+    let _ = window.set_theme(if is_dark { .Dark } else { .Light })
+}
+
+/// `ui` mixes colors as linear light, but the system mixes the window with the desktop in sRGB, which
+/// would make a tint too bright. This returns the one that ends up looking like `color`.
+priv fn over_desktop(color: ui.Color) -> ui.Color {
+    if color.a <= 0.0 { return color }
+    let mixed = ui.Color.srgb(srgb_share(color.r, color.a), srgb_share(color.g, color.a), srgb_share(color.b, color.a), 1.0)
+    ui.Color { r: mixed.r / color.a, g: mixed.g / color.a, b: mixed.b / color.a, a: color.a }
+}
+
+priv fn srgb_share(channel: f32, share: f32) -> u8 { (ui.linear_to_srgb_u8(channel).to_f32() * share + 0.5).to_u8() }
+
+/// The tint of the `window_blur` in `row`, or `None` if it has none.
+fn window_tint<Msg>(scene: ui.Scene<Msg>, row: u64) -> Option<ui.Color> {
+    let decl = scene.slab.v.decl
+    let blur = decl.find(decl.id[row].child(WINDOW_BLUR))?.to_u64()
+    let color = scene.slab.shown.style[blur].bg?
+    // Where the system can't blur, there is a solid background below.
+    .Some(if scene.slab.shown.style[blur].vibrancy { color } else { color.with_alpha(1.0) })
+}

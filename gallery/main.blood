@@ -28,6 +28,8 @@ pub enum Msg {
     PickSidebarItem(u64)
     PickSidebarCollapse(u64)
     ToggleSidebarFloat
+    SetSidebarOpacity(f32)
+    SetPageOpacity(f32)
     StepSetup { is_forward: bool }
     Command(bloodyui.CommandEvent)
     Invoices(bloodyui.TableEvent)
@@ -52,7 +54,9 @@ pub struct State {
     pub toast_corner: u64 = 3
     pub toast_stays: bool = false
     pub toasts: bloodyui.ToastState = bloodyui.ToastState {}
-    pub nav: bloodyui.SidebarState = bloodyui.SidebarState {}
+    pub nav: bloodyui.SidebarState = bloodyui.SidebarState { opacity: 0.8 }
+    /// How much the page covers the desktop behind the window.
+    pub page_opacity: f32 = 1.0
     pub sidebar: bloodyui.SidebarState = bloodyui.SidebarState {}
     pub sidebar_item: u64 = 0
     pub setup_steps: u64 = 1
@@ -104,6 +108,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let app = APP.frame(mut v, t)
     let column = COLUMN.frame(mut v, t)
     v.stack("root", app) { mut v =>
+        if s.page_opacity < 1.0 { bloodyui.window_blur(mut v, t.background, s.page_opacity) }
         if !s.command.is_open { bloodyui.command_shortcut(mut v, .Command(.Open)) }
         bloodyui.sidebar_shortcut(mut v, .Nav(.Toggle))
         if s.invoices.has_menu() { bloodyui.click_away(mut v, "table-away", .Invoices(.CloseMenu)) }
@@ -180,6 +185,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .PickSelect(index) => { s.select = index; s.is_select_open = false }
         .PickTab(index) => s.tab = index
         .Inputs(edit) => s.inputs.update(move edit, mut cmds)
+        .SetSidebarOpacity(opacity) => s.nav.opacity = opacity
+        .SetPageOpacity(opacity) => s.page_opacity = opacity
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .PickToastCorner(index) => s.toast_corner = index
         .ToggleToastStays => s.toast_stays = !s.toast_stays

@@ -1,4 +1,4 @@
-// Starts an interactive window move and shows a grabbing hand on Wayland.
+// Starts an interactive window move, shows a grabbing hand and blurs behind a window on Wayland.
 //
 // `xdg_toplevel.move` needs the window, the seat and the serial of the click, and a cursor needs the
 // pointer and the serial of its entry. `ui` shares none of them (anomalyco/blood#1901) and has no
@@ -6,6 +6,7 @@
 // function, notes what it needs, and passes the call on to libwayland. A second pointer on the same
 // seat then reports the serials.
 #define _GNU_SOURCE
+#include "backdrop_linux.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -17,6 +18,7 @@
 
 #ifdef HAS_WAYLAND
 #include <dlfcn.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wayland-client.h>
@@ -37,6 +39,28 @@ static const struct wl_message shape_device_requests[] = {{"destroy", "", no_typ
 static const struct wl_interface shape_manager_interface = {"wp_cursor_shape_manager_v1", 1, 2, shape_manager_requests, 0, NULL};
 static const struct wl_interface shape_device_interface = {"wp_cursor_shape_device_v1", 1, 2, shape_device_requests, 0, NULL};
 
+// The part of ext-background-effect-v1 used here.
+#define GET_EFFECT_OPCODE 1u
+#define SET_BLUR_REGION_OPCODE 1u
+#define CAN_BLUR 1u
+static const struct wl_interface effect_interface;
+static const struct wl_interface *get_effect_types[] = {&effect_interface, &wl_surface_interface};
+static const struct wl_interface *set_region_types[] = {&wl_region_interface};
+static const struct wl_message effect_manager_requests[] = {{"destroy", "", no_types}, {"get_background_effect", "no", get_effect_types}};
+static const struct wl_message effect_manager_events[] = {{"capabilities", "u", no_types}};
+static const struct wl_message effect_requests[] = {{"destroy", "", no_types}, {"set_blur_region", "?o", set_region_types}};
+static const struct wl_interface effect_manager_interface = {
+    "ext_background_effect_manager_v1", 1, 2, effect_manager_requests, 1, effect_manager_events
+};
+static const struct wl_interface effect_interface = {"ext_background_effect_surface_v1", 1, 2, effect_requests, 0, NULL};
+
+// What blurring needs from one connection.
+typedef struct Effects {
+    struct wl_proxy *manager;
+    struct wl_compositor *compositor;
+    uint32_t capabilities;
+} Effects;
+
 typedef struct Window {
     void *owner; // the listener data that `ui` gives every object of one window
     struct wl_seat *seat;
@@ -44,6 +68,9 @@ typedef struct Window {
     struct wl_proxy *toplevel;
     struct wl_proxy *shape_manager;
     struct wl_proxy *shape_device;
+    struct wl_surface *surface;
+    Effects *effects;
+    struct wl_proxy *effect;
     struct Window *next;
 } Window;
 
@@ -56,6 +83,7 @@ static _Thread_local uint32_t enter_serial;
 static _Thread_local uint32_t hand; // the shape to show instead of the one from `ui`, or 0
 // From the registry of the window that is opening.
 static _Thread_local struct wl_proxy *new_shape_manager;
+static _Thread_local Effects *new_effects;
 static _Thread_local const struct wl_registry_listener *registry_listener;
 
 static Window *window_of(void *owner) {
@@ -121,9 +149,32 @@ static const struct wl_pointer_listener pointer_listener = {
     .frame = on_frame, .axis_source = on_axis_source, .axis_stop = on_axis_stop, .axis_discrete = on_axis_discrete,
 };
 
+typedef int (*AddListener)(struct wl_proxy *, void (**)(void), void *);
+
+static AddListener real_add_listener(void) {
+    static _Thread_local AddListener add_listener;
+    if (!add_listener) add_listener = (AddListener)dlsym(RTLD_NEXT, "wl_proxy_add_listener");
+    return add_listener;
+}
+
+static void on_capabilities(void *data, struct wl_proxy *manager, uint32_t flags) {
+    (void)manager;
+    ((Effects *)data)->capabilities = flags;
+}
+static const struct {
+    void (*capabilities)(void *, struct wl_proxy *, uint32_t);
+} effect_manager_listener = {on_capabilities};
+
 static void on_global(void *data, struct wl_registry *registry, uint32_t name, const char *interface, uint32_t version) {
     if (!new_shape_manager && strcmp(interface, shape_manager_interface.name) == 0) {
         new_shape_manager = wl_registry_bind(registry, name, &shape_manager_interface, 1);
+    }
+    if (new_effects && !new_effects->manager && strcmp(interface, effect_manager_interface.name) == 0) {
+        new_effects->manager = wl_registry_bind(registry, name, &effect_manager_interface, 1);
+        if (new_effects->manager) real_add_listener()(new_effects->manager, (void (**)(void))&effect_manager_listener, new_effects);
+    }
+    if (new_effects && !new_effects->compositor && strcmp(interface, wl_compositor_interface.name) == 0) {
+        new_effects->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 1);
     }
     registry_listener->global(data, registry, name, interface, version);
 }
@@ -138,16 +189,14 @@ static bool is_from_ui(const void *listener) {
     return dladdr(listener, &theirs) && dladdr(&wrapped_registry_listener, &ours) && theirs.dli_fbase == ours.dli_fbase;
 }
 
-typedef int (*AddListener)(struct wl_proxy *, void (**)(void), void *);
-
 int wl_proxy_add_listener(struct wl_proxy *proxy, void (**listener)(void), void *data) {
-    static _Thread_local AddListener add_listener;
-    if (!add_listener) add_listener = (AddListener)dlsym(RTLD_NEXT, "wl_proxy_add_listener");
+    AddListener add_listener = real_add_listener();
     if (!add_listener) return -1;
 
     const char *class = wl_proxy_get_class(proxy);
     if (strcmp(class, "wl_registry") == 0 && is_from_ui(listener)) {
         new_shape_manager = NULL;
+        new_effects = calloc(1, sizeof *new_effects);
         registry_listener = (const struct wl_registry_listener *)listener;
         return add_listener(proxy, (void (**)(void))&wrapped_registry_listener, data);
     }
@@ -162,13 +211,21 @@ int wl_proxy_add_listener(struct wl_proxy *proxy, void (**listener)(void), void 
             window->toplevel = NULL;
             window->shape_manager = NULL;
             window->shape_device = NULL;
+            window->surface = NULL;
+            window->effects = NULL;
+            window->effect = NULL;
         }
+    } else if (strcmp(class, "wl_surface") == 0 && is_from_ui(listener)) {
+        Window *window = window_of(data);
+        if (window) window->surface = (struct wl_surface *)proxy;
     } else if (strcmp(class, "xdg_toplevel") == 0) {
         Window *window = window_of(data);
         if (window) {
             window->toplevel = proxy;
             window->shape_manager = new_shape_manager;
             new_shape_manager = NULL;
+            window->effects = new_effects;
+            new_effects = NULL;
         }
     } else if (strcmp(class, "wl_pointer") == 0) {
         Window *window = window_of(data);
@@ -181,6 +238,47 @@ int wl_proxy_add_listener(struct wl_proxy *proxy, void (**listener)(void), void 
         }
     }
     return add_listener(proxy, listener, data);
+}
+
+static Window *window_with(void *surface) {
+    for (Window *window = windows; window; window = window->next) {
+        if (window->surface == surface) return window;
+    }
+    return NULL;
+}
+
+bool bloodyui_wayland_can_blur(void *surface) {
+    Window *window = window_with(surface);
+    Effects *effects = window ? window->effects : NULL;
+    return effects && effects->manager && effects->compositor && (effects->capabilities & CAN_BLUR);
+}
+
+void bloodyui_wayland_set_blur(void *surface, const BlurRect *rects, uint32_t count) {
+    Window *window = window_with(surface);
+    Effects *effects = window ? window->effects : NULL;
+    if (!effects || !effects->manager || !effects->compositor) return;
+    if (!window->effect) {
+        window->effect = wl_proxy_marshal_flags(
+            effects->manager, GET_EFFECT_OPCODE, &effect_interface, wl_proxy_get_version(effects->manager), 0, NULL, window->surface
+        );
+        if (!window->effect) return;
+    }
+    struct wl_region *blurred = wl_compositor_create_region(effects->compositor);
+    struct wl_region *opaque = wl_compositor_create_region(effects->compositor);
+    // The rest of the window covers what is behind it, so the compositor can skip that.
+    wl_region_add(opaque, 0, 0, INT32_MAX, INT32_MAX);
+    for (uint32_t i = 0; i < count; i++) {
+        int32_t x = (int32_t)floorf(rects[i].x), y = (int32_t)floorf(rects[i].y);
+        int32_t width = (int32_t)ceilf(rects[i].x + rects[i].width) - x, height = (int32_t)ceilf(rects[i].y + rects[i].height) - y;
+        wl_region_add(blurred, x, y, width, height);
+        wl_region_subtract(opaque, x, y, width, height);
+    }
+    wl_proxy_marshal_flags(
+        window->effect, SET_BLUR_REGION_OPCODE, NULL, wl_proxy_get_version(window->effect), 0, count > 0 ? blurred : NULL
+    );
+    wl_surface_set_opaque_region(window->surface, opaque);
+    wl_region_destroy(blurred);
+    wl_region_destroy(opaque);
 }
 
 uint64_t bloodyui_begin_window_move(uint64_t host) {
@@ -202,6 +300,15 @@ uint64_t bloodyui_set_hand(uint64_t host, uint64_t kind) {
     return hand == 0 || show_hand();
 }
 #else
+bool bloodyui_wayland_can_blur(void *surface) {
+    (void)surface;
+    return false;
+}
+
+void bloodyui_wayland_set_blur(void *surface, const BlurRect *rects, uint32_t count) {
+    (void)surface; (void)rects; (void)count;
+}
+
 uint64_t bloodyui_set_hand(uint64_t host, uint64_t kind) {
     (void)host; (void)kind;
     return 0;

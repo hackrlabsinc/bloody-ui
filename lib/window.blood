@@ -109,6 +109,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     let window_drag = WindowDrag {}
     let skeletons = Skeletons {}
     let fading_texts = FadingTexts {}
+    let window_blur = WindowBlur {}
     let was_active = false
     let shown_cursor: Cursor = .Default
     loop {
@@ -121,11 +122,15 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
                 scroll_bars.collect(scene)
                 skeletons.collect(scene)
                 fading_texts.collect(scene)
+                window_blur.collect(scene)
             }
+            // Before the scrollbars, whose fades depend on it.
+            window_blur.place(mut window, mut scene)
             scroll_bars.place(mut scene)
             skeletons.animate(mut scene)
             fading_texts.place(mut scene)
             window.encode(scene, frame)
+            scroll_bars.restore(mut scene)
         }
         let active = scene.wants_frame() || scroll_bars.is_fading || skeletons.are_moving(scene) || fading_texts.are_moving(scene)
         // One idle frame after an animation ends tells the host to stop its frame timer.

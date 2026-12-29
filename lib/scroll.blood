@@ -120,7 +120,14 @@ struct ScrollBars {
     grab: f32 = 0.0
     is_fading: bool = false
     last_ns: u64 = 0
+    /// What `fade_rows` made fainter, as it was before.
+    faded: Vec<FadedRow> = []
+    faded_strokes: Vec<FadedStroke> = []
 }
+
+@derive(Copy)
+priv struct FadedRow { row: u64, alpha: f32 }
+priv struct FadedStroke { at: u64, stroke: ui.engine.StrokeInst }
 
 /// Finds the scrollbars again after the view was rebuilt, keeping their opacity.
 fn ScrollBars.collect<Msg>(mut b: ScrollBars, scene: ui.Scene<Msg>) {
@@ -188,7 +195,7 @@ fn opacity_at(distance: f32) -> f32 {
 }
 
 /// Puts every thumb where its view has scrolled to. Call it between a step and its encode.
-fn ScrollBars.place<Msg>(b: ScrollBars, mut scene: ui.Scene<Msg>) {
+fn ScrollBars.place<Msg>(mut b: ScrollBars, mut scene: ui.Scene<Msg>) {
     for bar in b.bars {
         if bar.thumb >= scene.slab.shown.presented.len() { continue }
         scene.slab.shown.alpha[bar.thumb] = bar.opacity
@@ -199,17 +206,72 @@ fn ScrollBars.place<Msg>(b: ScrollBars, mut scene: ui.Scene<Msg>) {
         let (above, below): (f32, f32) = if thumb is .Some(shown) { (shown.offset, shown.hidden - shown.offset) } else { (0.0, 0.0) }
         let base = scene.slab.shown.alpha[bar.view]
         let surface = surface_around(scene, bar.view)
-        scene.slab.shown.alpha[bar.top] = base * ui.clamp01(above / FADE_HEIGHT)
-        scene.slab.shown.alpha[bar.bottom] = base * ui.clamp01(below / FADE_HEIGHT)
+        let (top, bottom) = (ui.clamp01(above / FADE_HEIGHT), ui.clamp01(below / FADE_HEIGHT))
+        if surface.a < 1.0 {
+            // Paint over the desktop would show as a band, so the content itself gets fainter.
+            scene.slab.shown.alpha[bar.top] = 0.0
+            scene.slab.shown.alpha[bar.bottom] = 0.0
+            b.fade_rows(mut scene, bar, top, bottom)
+            continue
+        }
+        scene.slab.shown.alpha[bar.top] = base * top
+        scene.slab.shown.alpha[bar.bottom] = base * bottom
         scene.slab.shown.style[bar.top].gradient = .Some(fade_gradient(surface, true))
         scene.slab.shown.style[bar.bottom].gradient = .Some(fade_gradient(surface, false))
     }
+}
+
+/// Makes what is near the top and bottom of a view fainter, by up to `top` and `bottom`.
+priv fn ScrollBars.fade_rows<Msg>(mut b: ScrollBars, mut scene: ui.Scene<Msg>, bar: ScrollBar, top: f32, bottom: f32) {
+    if top == 0.0 && bottom == 0.0 { return }
+    let view = scene.slab.shown.presented[bar.view]
+    let end = scene.slab.v.decl.end[bar.view].to_u64()
+    for row in bar.view + 1..end {
+        if row == bar.thumb { continue }
+        let share = share_near_edges(view, scene.slab.shown.presented[row], scene.slab.shown.clip[row], top, bottom)
+        if share == 1.0 { continue }
+        let alpha = scene.slab.shown.alpha[row]
+        scene.slab.shown.alpha[row] = alpha * share
+        b.faded.push(FadedRow { row, alpha })
+    }
+    // Icons already have their opacity in their strokes.
+    for i in 0..scene.slab.shown.lives.len() {
+        let drawing = scene.slab.shown.lives[i]
+        let row = drawing.node.to_u64()
+        if row <= bar.view || row >= end { continue }
+        let share = share_near_edges(view, scene.slab.shown.presented[row], scene.slab.shown.clip[row], top, bottom)
+        if share == 1.0 { continue }
+        for at in drawing.from.to_u64()..drawing.to.to_u64() {
+            let stroke = scene.slab.shown.live[at]
+            scene.slab.shown.live[at] = ui.canvas.scale_alpha(stroke, share)
+            b.faded_strokes.push(FadedStroke { at, stroke })
+        }
+    }
+}
+
+/// How visible something at `at`, cut off at `clip`, stays near the edges of `view`.
+fn share_near_edges(view: ui.Rect, at: ui.Rect, clip: ui.Rect, top: f32, bottom: f32) -> f32 {
+    // Something tall, such as a card, can't fade at one edge only. A menu isn't cut off by the view.
+    if at.h > 2.0 * FADE_HEIGHT || clip.y < view.y - 0.5 || clip.y + clip.h > view.y + view.h + 0.5 { return 1.0 }
+    let center = at.y + 0.5 * at.h - view.y
+    let above = 1.0 - ui.clamp01(center / FADE_HEIGHT)
+    let below = 1.0 - ui.clamp01((view.h - center) / FADE_HEIGHT)
+    (1.0 - top * above) * (1.0 - bottom * below)
+}
+
+/// Undoes `fade_rows` once the frame is encoded, as `ui` can use the same rows for the next one.
+fn ScrollBars.restore<Msg>(mut b: ScrollBars, mut scene: ui.Scene<Msg>) {
+    for faded in b.faded { scene.slab.shown.alpha[faded.row] = faded.alpha }
+    for faded in b.faded_strokes { scene.slab.shown.live[faded.at] = faded.stroke }
+    b.faded.clear()
+    b.faded_strokes.clear()
 }
 
 /// The nearest background around a row.
 priv fn surface_around<Msg>(scene: ui.Scene<Msg>, row: u64) -> ui.Color {
     let at = row
     loop {
+        if window_tint(scene, at) is .Some(color) { return color }
         if scene.slab.shown.style[at].bg is .Some(color) && color.a > 0.0 { return color }
         let parent = scene.slab.v.decl.parent[at].to_u64()
         if parent >= at { return ui.Color.clear() }

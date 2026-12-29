@@ -139,6 +139,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.kbd(mut v, t, "modifier", bloodyui.command_key())
             bloodyui.kbd(mut v, t, "k", "K")
         }
+        .WindowBlur => draw_window_blur_page(s, mut v, t)
         .Dialog => example_row(mut v, t, "Default") { mut v =>
             bloodyui.button(mut v, t, "open", "Delete project", bloodyui.ButtonOptions { variant: .Outline }, .ToggleDialog)
         }
@@ -472,6 +473,19 @@ const SIDEBAR_CONTENT: bloodyui.Class = bloodyui.css("w-full px-5 py-2 gap-5")
 const SIDEBAR_LINES: bloodyui.Class = bloodyui.css("w-full gap-2")
 const SIDEBAR_LINE: bloodyui.Class = bloodyui.css("w-full h-2.5 rounded-sm bg-muted")
 const SIDEBAR_LINE_SHORT: bloodyui.Class = bloodyui.css("w-40 h-2.5 rounded-sm bg-muted")
+
+fn draw_window_blur_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let options = bloodyui.SliderOptions { min: 0.3, max: 1.0, step: 0.05 }
+    example(mut v, t, "Opacity") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.slider(mut v, t, "sidebar", "Sidebar", percent(s.nav.opacity), s.nav.opacity, options, { value => .SetSidebarOpacity(value) })
+            bloodyui.slider(mut v, t, "page", "Page", percent(s.page_opacity), s.page_opacity, options, { value => .SetPageOpacity(value) })
+        }
+    }
+}
+
+fn percent(share: f32) -> str { "${(share * 100.0 + 0.5).to_u64()}%" }
 
 fn draw_sidebar_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let frame = SIDEBAR_FRAME.frame(mut v, t)
