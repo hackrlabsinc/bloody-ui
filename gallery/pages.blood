@@ -37,9 +37,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .Typography => draw_typography(mut v, t)
         .Icons => draw_icons(mut v, t)
         .Button => draw_button_page(s, mut v, t)
-        .Checkbox => example(mut v, t, "Default") { mut v =>
-            bloodyui.checkbox(mut v, t, "checkbox", "Email me about new sign-ins", s.is_checked, .ToggleCheckbox)
-        }
+        .Checkbox => draw_checkbox_page(s, mut v, t)
         .Input => draw_input_page(s, mut v, t)
         .RadioGroup => example(mut v, t, "Default") { mut v =>
             bloodyui.radio_group(mut v, t, "radio", ["Everyone", "Workspace members", "Only me"], s.radio, { i => .PickRadio(i) })
@@ -200,6 +198,51 @@ fn draw_button_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example_row(mut v, t, "Disabled") { mut v =>
         bloodyui.button(mut v, t, "primary-off", "Primary", bloodyui.ButtonOptions { is_disabled: true }, .Press)
         bloodyui.button(mut v, t, "outline-off", "Outline", bloodyui.ButtonOptions { variant: .Outline, is_disabled: true }, .Press)
+    }
+}
+
+const CHANNELS: [str; 3] = ["Email", "Push", "Slack"]
+const INDENTED: bloodyui.Class = bloodyui.css("w-full pl-6")
+
+fn draw_checkbox_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let indented = INDENTED.frame(mut v, t)
+    example(mut v, t, "Default") { mut v =>
+        bloodyui.checkbox(
+            mut v, t, "checkbox", "Email me about new sign-ins", bloodyui.CheckState.of(s.is_checked),
+            bloodyui.CheckboxOptions {}, .ToggleCheckbox,
+        )
+    }
+    example(mut v, t, "Group") { mut v =>
+        v.col("group", ui.Box {}) { mut v =>
+            let all = bloodyui.CheckState.of_group(s.channels_on(), s.channels.len())
+            bloodyui.checkbox(mut v, t, "all", "All notifications", all, bloodyui.CheckboxOptions {}, .ToggleAllChannels)
+            v.col("channels", indented) { mut v =>
+                for i in 0..CHANNELS.len() {
+                    let state = bloodyui.CheckState.of(s.channels[i])
+                    bloodyui.checkbox(mut v, t, CHANNELS[i], CHANNELS[i], state, bloodyui.CheckboxOptions {}, .ToggleChannel(i))
+                }
+            }
+        }
+    }
+    example(mut v, t, "Description") { mut v =>
+        bloodyui.checkbox(
+            mut v, t, "digest", "Weekly digest", bloodyui.CheckState.of(s.is_checked),
+            bloodyui.CheckboxOptions { description: "A summary of your projects, sent on Mondays." }, .ToggleCheckbox,
+        )
+    }
+    example(mut v, t, "Error") { mut v =>
+        let error = if s.accepts_terms { "" } else { "Accept the terms to continue" }
+        bloodyui.checkbox(
+            mut v, t, "terms", "I accept the terms of service", bloodyui.CheckState.of(s.accepts_terms),
+            bloodyui.CheckboxOptions { error }, .ToggleTerms,
+        )
+    }
+    example_row(mut v, t, "Disabled") { mut v =>
+        let states: [bloodyui.CheckState; 3] = [.Unchecked, .Checked, .Mixed]
+        let labels: [str; 3] = ["Unchecked", "Checked", "Mixed"]
+        for i in 0..states.len() {
+            bloodyui.checkbox(mut v, t, labels[i], labels[i], states[i], bloodyui.CheckboxOptions { is_disabled: true }, .ToggleCheckbox)
+        }
     }
 }
 

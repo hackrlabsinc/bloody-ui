@@ -9,6 +9,9 @@ pub enum Msg {
     ToggleTheme
     Press
     ToggleCheckbox
+    ToggleTerms
+    ToggleAllChannels
+    ToggleChannel(u64)
     ToggleSwitch
     PickRadio(u64)
     ToggleSelect
@@ -26,6 +29,8 @@ pub struct State {
     pub is_dark: bool = true
     pub presses: u64 = 0
     pub is_checked: bool = true
+    pub accepts_terms: bool = false
+    pub channels: [bool; 3] = [true, false, true]
     pub is_switched: bool = true
     pub radio: u64 = 0
     pub select: u64 = 1
@@ -36,6 +41,12 @@ pub struct State {
     pub has_dialog: bool = false
     pub has_toast: bool = false
     pub command: bloodyui.CommandState = bloodyui.CommandState {}
+}
+
+fn State.channels_on(s: State) -> u64 {
+    let count: u64 = 0
+    for is_on in s.channels { if is_on { count += 1 } }
+    count
 }
 
 /// Every page in sidebar order, then the theme switch.
@@ -130,6 +141,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .ToggleTheme => s.is_dark = !s.is_dark
         .Press => s.presses += 1
         .ToggleCheckbox => s.is_checked = !s.is_checked
+        .ToggleTerms => s.accepts_terms = !s.accepts_terms
+        .ToggleAllChannels => {
+            let all = s.channels_on() < s.channels.len()
+            s.channels = [all, all, all]
+        }
+        .ToggleChannel(index) => s.channels[index] = !s.channels[index]
         .ToggleSwitch => s.is_switched = !s.is_switched
         .PickRadio(index) => s.radio = index
         .ToggleSelect => s.is_select_open = !s.is_select_open

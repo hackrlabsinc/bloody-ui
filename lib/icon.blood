@@ -155,17 +155,18 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui
 /// The share of the check icon's length in its short first stroke.
 priv const CHECK_TURN: f32 = 0.32
 
-/// The check icon, drawn from its left end up to `amount` of its length.
-fn check_mark<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, amount: f32) {
+/// The marks of a checkbox, each drawn from its left end up to `check` or `dash` of its length.
+fn check_marks<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, check: f32, dash: f32) {
     let unit = size / 24.0
     let stroke = ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
     v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
-        if amount > 0.0 {
-            paint_segments(mut c, CHECK[0..1], unit, stroke.sliced(0.0, ui.clamp01(amount / CHECK_TURN)))
+        if check > 0.0 {
+            paint_segments(mut c, CHECK[0..1], unit, stroke.sliced(0.0, ui.clamp01(check / CHECK_TURN)))
         }
-        if amount > CHECK_TURN {
-            paint_segments(mut c, CHECK[1..2], unit, stroke.sliced(0.0, (amount - CHECK_TURN) / (1.0 - CHECK_TURN)))
+        if check > CHECK_TURN {
+            paint_segments(mut c, CHECK[1..2], unit, stroke.sliced(0.0, (check - CHECK_TURN) / (1.0 - CHECK_TURN)))
         }
+        if dash > 0.0 { paint_segments(mut c, MINUS, unit, stroke.sliced(0.0, dash)) }
     }
     v.decorative()
 }

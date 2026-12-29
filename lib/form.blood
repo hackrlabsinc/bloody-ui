@@ -44,35 +44,84 @@ priv const CHECK_BOX: Class = css("size-4 rounded-sm border")
 priv const RADIO_CIRCLE: Class = css("size-4 rounded-full border")
 
 /// The box of a checkbox or radio button, laid out by `c`. Its colors fade from empty to filled as
-/// `amount` goes from 0 to 1.
-priv fn indicator<Msg>(mut v: ui.View<Msg>, t: Theme, c: Class, amount: f32) -> ui.Box {
+/// `amount` goes from 0 to 1. `border` is its color while empty.
+priv fn indicator<Msg>(mut v: ui.View<Msg>, t: Theme, c: Class, amount: f32, border: ui.Color, is_hovered: bool) -> ui.Box {
+    let empty = if is_hovered { t.accent } else { t.background }
     let style = ui.Style {
-        bg: .Some(ui.Color.mix_srgb(t.background, t.primary, amount))
-        border: .Some(ui.Color.mix_srgb(t.ring, t.primary, amount))
+        bg: .Some(ui.Color.mix_srgb(empty, t.primary, amount))
+        border: .Some(ui.Color.mix_srgb(border, t.primary, amount))
         ..c.style(t)
     }
     c.frame_with(mut v, style)
 }
 
-/// How far a change of state has come. Both ways take a quarter of a second or less.
-priv fn progress_to<Msg>(mut v: ui.View<Msg>, is_on: bool) -> f32 {
-    ui.clamp01(v.spring("on", if is_on { 1.0 } else { 0.0 }, motion.SNAP))
+/// How far the change of state called `name` has come. Both ways take a quarter of a second or less.
+priv fn progress_to<Msg>(mut v: ui.View<Msg>, name: str, is_on: bool) -> f32 {
+    ui.clamp01(v.spring(name, if is_on { 1.0 } else { 0.0 }, motion.SNAP))
 }
 
-/// A checkbox. Clicking the box or its label sends `msg`.
-pub fn checkbox<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_checked: bool, move msg: Msg) {
-    let frame = CHOICE.frame(mut v, t)
+@derive(Copy, Eq, Show)
+pub enum CheckState {
+    Unchecked
+    Checked
+    /// Shows a dash, for a checkbox that stands for several others when only some are checked.
+    Mixed
+}
+
+/// `Checked` or `Unchecked`.
+pub fn CheckState.of(is_checked: bool) -> CheckState { if is_checked { .Checked } else { .Unchecked } }
+
+/// What a checkbox that stands for `total` others shows while `checked` of them are checked.
+pub fn CheckState.of_group(checked: u64, total: u64) -> CheckState {
+    if checked == 0 { .Unchecked } else if checked < total { .Mixed } else { .Checked }
+}
+
+/// What a `checkbox` shows besides its label. `error` stays empty while the value is valid.
+pub struct CheckboxOptions {
+    pub description: str = ""
+    pub error: str = ""
+    pub is_disabled: bool = false
+}
+
+priv const CHOICE_TALL: Class = css("w-full py-1.5 gap-2 items-start rounded-md")
+priv const CHOICE_TEXT: Class = css("w-full gap-1")
+priv const CHOICE_DESCRIPTION: Class = css("w-full text-[13px] leading-5 text-muted-foreground")
+priv const DISABLED_OPACITY: f32 = 0.45
+
+/// A checkbox. Clicking the box or its label sends `msg`. A disabled checkbox sends nothing.
+pub fn checkbox<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, state: CheckState, options: CheckboxOptions, move msg: Msg,
+) {
+    let has_error = !options.error.is_empty()
+    let has_details = has_error || !options.description.is_empty()
+    let row = if has_details { CHOICE_TALL } else { CHOICE }
+    let row_style = ui.Style { opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }, ..row.style(t) }
+    let frame = row.frame_with(mut v, row_style)
+    let is_hovered = !options.is_disabled && v.hover_within(v.scope_id().child(key))
     v.row(key, frame) { mut v =>
-        v.on_click(move msg)
         v.describe_label(label)
-        v.describe_switch(is_checked)
-        let amount = progress_to(mut v, is_checked)
-        let box = indicator(mut v, t, CHECK_BOX, amount)
+        v.describe_switch(state is .Checked)
+        v.describe(if options.is_disabled { ui.DISABLED } else { 0 }, if state is .Mixed { "mixed" } else { "" })
+        if options.is_disabled { let _ = move msg } else { v.on_click(move msg) }
+        let filled = progress_to(mut v, "filled", !(state is .Unchecked))
+        let check = progress_to(mut v, "check", state is .Checked)
+        let dash = progress_to(mut v, "dash", state is .Mixed)
+        let box = indicator(mut v, t, CHECK_BOX, filled, if has_error { t.destructive_text } else { t.ring }, is_hovered)
         v.row("box", ui.Box { align: .Center, justify: .Center, ..box }) { mut v =>
-            check_mark(mut v, "check", 13.0, t.primary_foreground, amount)
+            check_marks(mut v, "marks", 13.0, t.primary_foreground, check, dash)
         }
-        text(mut v, t, "label", label, CHOICE_LABEL)
-        v.decorative()
+        if has_details {
+            let lines = CHOICE_TEXT.frame(mut v, t)
+            v.col("text", lines) { mut v =>
+                text(mut v, t, "label", label, CHOICE_LABEL)
+                v.decorative()
+                if !options.description.is_empty() { text(mut v, t, "description", options.description, CHOICE_DESCRIPTION) }
+                if has_error { text(mut v, t, "error", options.error, FIELD_ERROR) }
+            }
+        } else {
+            text(mut v, t, "label", label, CHOICE_LABEL)
+            v.decorative()
+        }
     }
 }
 
@@ -88,12 +137,13 @@ pub fn radio_group<Msg>(
     v.col(key, group) { mut v =>
         for i in 0..options.len() {
             let is_selected = i == selected
+            let is_hovered = v.hover_within(v.scope_id().index(i))
             v.row_ix(i, frame) { mut v =>
                 v.on_click(pick(i))
                 v.describe_label(options[i])
                 v.describe_radio(is_selected)
-                let amount = progress_to(mut v, is_selected)
-                let circle = indicator(mut v, t, RADIO_CIRCLE, amount)
+                let amount = progress_to(mut v, "on", is_selected)
+                let circle = indicator(mut v, t, RADIO_CIRCLE, amount, t.ring, is_hovered)
                 let dot_style = ui.Style { opacity: amount, ..RADIO_DOT.style(t) }
                 let dot = RADIO_DOT.frame_with(mut v, dot_style)
                 v.row("circle", ui.Box { align: .Center, justify: .Center, ..circle }) { mut v => v.rect("dot", dot) }
@@ -116,7 +166,7 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_on: b
         v.describe_switch(is_on)
         text(mut v, t, "label", label, CHOICE_LABEL)
         v.decorative()
-        let amount = progress_to(mut v, is_on)
+        let amount = progress_to(mut v, "on", is_on)
         let track = v.style(ui.Style {
             corners: .Capsule
             pad: ui.Insets.all(2.0)

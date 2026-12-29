@@ -494,3 +494,35 @@ test "a switch's thumb is not a scrollbar, and slides when switched" {
     let .Some(end) = scene.rect_of(thumb) else { assert false; return }
     assert end.x == off.x + 12.0
 }
+
+test "a group's checkbox shows a dash while some are checked, and switches them all" {
+    let s = State {}
+    let scene = open_page(mut s, .Checkbox)
+    let all = on_page(.Checkbox, ["Group", "preview", "group", "all"])
+    assert bloodyui.CheckState.of_group(s.channels_on(), 3) == .Mixed
+    click(mut scene, mut s, all)
+    assert s.channels_on() == 3
+    click(mut scene, mut s, all)
+    assert s.channels_on() == 0
+    assert bloodyui.CheckState.of_group(s.channels_on(), 3) == .Unchecked
+}
+
+test "a disabled checkbox ignores clicks and keeps the arrow pointer" {
+    let s = State {}
+    let scene = open_page(mut s, .Checkbox)
+    let disabled = on_page(.Checkbox, ["Disabled", "preview", "Checked"])
+    click(mut scene, mut s, disabled)
+    assert s.is_checked
+    assert scene.a11y.node(disabled) is .Some(node) && node.flags & ui.CHECKED != 0 && node.flags & ui.DISABLED != 0
+    assert cursor_over(.Checkbox, ["Disabled", "preview", "Checked"]) == .Default
+}
+
+test "a checkbox drops its error once it's valid" {
+    let s = State {}
+    let scene = open_page(mut s, .Checkbox)
+    let terms = on_page(.Checkbox, ["Error", "preview", "terms"])
+    assert scene.rect_of(terms.child("text").child("error")) is .Some(_)
+    click(mut scene, mut s, terms.child("box"))
+    assert s.accepts_terms
+    assert scene.rect_of(terms.child("text").child("error")) is .None
+}
