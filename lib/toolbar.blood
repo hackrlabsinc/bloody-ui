@@ -1,0 +1,149 @@
+/// Small controls for the bars around an app's content.
+namespace bloodyui
+
+/// One choice of a `segmented`.
+pub struct Segment {
+    pub label: str
+    pub icon: Option<Icon> = .None
+    /// Whether only the icon shows. The label is still there for screen readers.
+    pub is_icon_only: bool = false
+}
+
+@derive(Copy)
+pub struct SegmentedOptions {
+    pub size: ButtonSize = .Small
+    /// Whether it is as wide as its parent, with equal segments.
+    pub is_full: bool = false
+    pub is_disabled: bool = false
+}
+
+/// The space between the frame and its segments.
+priv const SEGMENT_INSET: f32 = 2.0
+priv const SEGMENT_RADIUS: f32 = 4.0
+
+/// A choice between a few things, with a highlight that slides to the `active` one. `pick` gets the
+/// index of the clicked segment, and the arrow keys pick the ones next to it. `label` names the
+/// whole choice for screen readers.
+pub fn segmented<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, segments: [Segment], active: u64, options: SegmentedOptions, pick: (u64) -> Msg,
+) {
+    let (height, _, _, _, _) = options.size.metrics()
+    let frame = v.style(ui.Style {
+        bg: .Some(t.muted), radius: SEGMENT_RADIUS + SEGMENT_INSET, opacity: if options.is_disabled { 0.5 } else { 1.0 }
+        group_opacity: options.is_disabled
+    })
+    let width = if options.is_full { ui.Sizing.Fill } else { ui.Sizing.Hug }
+    let row = ui.Box { w: width, h: .Fill, pad: ui.Insets.all(SEGMENT_INSET) }
+    let inner = height - 2.0 * SEGMENT_INSET
+    let plain = ui.Box { w: width, h: .Fixed { pt: inner }, align: .Center, justify: .Center }
+    let raised = v.style(ui.Style {
+        bg: .Some(if t.is_dark { t.input } else { t.background }), radius: SEGMENT_RADIUS, pad: ui.Insets.all(0.0), transition: .Curve(motion.SNAP.enter)
+        ..TAB_HIGHLIGHT.style(t)
+    })
+    let tag = "segment-${v.scope_id().child(key).bits}"
+    v.stack(key, ui.Box { style: frame, w: width, h: .Fixed { pt: height } }) { mut v =>
+        // As in `tabs`, hidden copies of the segments put the highlight in its place.
+        v.row("highlight", row) { mut v =>
+            for i in 0..segments.len() {
+                if i == active {
+                    v.row("active-${i}", ui.Box { style: raised, ..plain }) { mut v =>
+                        v.shared(tag)
+                        draw_segment(mut v, segments[i], options.size, ui.Color.clear())
+                    }
+                } else { v.row_ix(i, plain) { mut v => draw_segment(mut v, segments[i], options.size, ui.Color.clear()) } }
+                v.decorative()
+            }
+        }
+        v.row("segments", row) { mut v =>
+            for i in 0..segments.len() {
+                let is_active = i == active
+                let is_hovered = v.hover_within(v.scope_id().index(i)) && !options.is_disabled
+                v.row_ix(i, plain) { mut v => draw_segment(mut v, segments[i], options.size, if is_active || is_hovered { t.foreground } else { t.muted_foreground }) }
+                if options.is_disabled { v.describe(ui.DISABLED, "") } else {
+                    v.on_click(pick(i))
+                    if i > 0 { v.on_key(.Left, ui.Mods {}, pick(i - 1)) }
+                    if i + 1 < segments.len() { v.on_key(.Right, ui.Mods {}, pick(i + 1)) }
+                    v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                }
+                v.describe_label(segments[i].label)
+            }
+        }
+    }
+    v.describe_label(label)
+}
+
+priv fn draw_segment<Msg>(mut v: ui.View<Msg>, segment: Segment, size: ButtonSize, color: ui.Color) {
+    let (_, pad, gap, text_size, icon_size) = size.metrics()
+    let ink = v.style(ui.Style { font: ui.Font.sized(text_size, TAB_LABEL.face), color: .Some(color) })
+    // An icon alone is closer to a square.
+    let side = if segment.is_icon_only { pad - 2.0 } else { pad }
+    v.row("content", ui.Box { w: .Hug, pad: ui.Insets.xy(side, 0.0), gap, align: .Center }) { mut v =>
+        if segment.icon is .Some(name) { icon(mut v, "icon", name, icon_size, color) }
+        if !segment.is_icon_only { v.text("label", segment.label, ink) }
+    }
+    v.decorative()
+}
+
+/// Where the tooltip of a `toolbar_button` goes.
+@derive(Copy, Eq, Show)
+pub enum TipSide { Above, Below }
+
+pub struct ToolbarButtonOptions {
+    pub size: ButtonSize = .Small
+    /// Whether what it switches is on.
+    pub is_pressed: bool = false
+    pub is_disabled: bool = false
+    /// The keys that do the same, for the tooltip, such as `Ctrl E`.
+    pub shortcut: str = ""
+    pub tip: TipSide = .Below
+}
+
+/// A square button with an icon. `label` names it in its tooltip and for screen readers.
+pub fn toolbar_button<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, name: Icon, options: ToolbarButtonOptions, move msg: Msg,
+) {
+    let (side, _, _, _, icon_size) = options.size.metrics()
+    let bounds = ui.Sizing.Fixed { pt: side }
+    v.stack(key, ui.Box { w: bounds, h: bounds }) { mut v =>
+        let is_hovered = v.hover_within(v.scope_id()) && !options.is_disabled
+        let look = v.style(ui.Style {
+            bg: .Some(if options.is_pressed { t.accent } else { ui.Color.clear() }), radius: 6.0
+            hover_bg: if options.is_disabled { .None } else { .Some(t.accent) }, pressed_bg: if options.is_disabled { .None } else { .Some(t.input) }
+        })
+        let color = if options.is_disabled { t.muted_foreground.scale_alpha(0.5) } else if options.is_pressed || is_hovered { t.foreground } else { t.muted_foreground }
+        v.row("button", ui.Box { style: look, h: .Fill, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", name, icon_size, color) }
+        v.describe_label(label)
+        if options.is_disabled { v.describe(ui.DISABLED, "") } else {
+            v.on_click(move msg)
+            v.describe(if options.is_pressed { ui.SELECTABLE | ui.SELECTED } else { 0 }, options.shortcut)
+        }
+        let waited = progress_to(mut v, "tip", v.hover_within(v.scope_id()))
+        if waited > TIP_DELAY { draw_toolbar_tip(mut v, t, label, options, side, (waited - TIP_DELAY) / (1.0 - TIP_DELAY)) }
+    }
+}
+
+/// How much of its spring passes before a tooltip starts to show, so that a pointer on its way to
+/// something else doesn't light up all of them.
+priv const TIP_DELAY: f32 = 0.8
+/// How far a tooltip stays from its button and from the edges of the window.
+priv const TIP_GAP: f32 = 6.0
+priv const TIP_HEIGHT: f32 = 28.0
+
+priv fn draw_toolbar_tip<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, label: str, options: ToolbarButtonOptions, side: f32, opacity: f32) {
+    let button = measured_rect(mut v)
+    let font = TOOLTIP_LABEL.style(t).font
+    let shortcut = if options.shortcut.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(options.shortcut, font)) + 8.0 }
+    let width = std.f32.ceil(v.measure_text(label, font)) + shortcut + 16.0
+    let middle = button.x + (side - width) * 0.5
+    let x = clamp_f32(middle, TIP_GAP, positive(v.width() - width - TIP_GAP))
+    let y = if options.tip is .Above { -TIP_HEIGHT - TIP_GAP } else { side + TIP_GAP }
+    let tip = TOOLTIP.frame_with(mut v, ui.Style { overlay: true, blocks_input: false, opacity, group_opacity: true, ..TOOLTIP.style(t) })
+    let faint = v.style(ui.Style { font, color: .Some(t.primary_foreground.scale_alpha(0.6)) })
+    floating(mut v, "float", x - button.x, y) { mut v =>
+        v.row("tip", tip) { mut v =>
+            text(mut v, t, "label", label, TOOLTIP_LABEL)
+            if !options.shortcut.is_empty() { v.text("shortcut", options.shortcut, faint) }
+        }
+    }
+    v.decorative()
+}

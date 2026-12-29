@@ -84,6 +84,7 @@ fn check_examples() {
     assert draws(gallery.samples.photo_grid.State {}, { s, mut v => gallery.samples.photo_grid.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.image_viewer.State {}, { s, mut v => gallery.samples.image_viewer.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.tree.State {}, { s, mut v => gallery.samples.tree.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.toolbar.State {}, { s, mut v => gallery.samples.toolbar.draw(s, mut v, t) }) > 0
     assert draws((), { _, mut v => gallery.samples.spinner.draw<()>(mut v, t) }) > 0
     assert draws(gallery.samples.switch.State {}, { s, mut v => gallery.samples.switch.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.tabs.State {}, { s, mut v => gallery.samples.tabs.draw(s, mut v, t) }) > 0

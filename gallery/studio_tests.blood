@@ -289,3 +289,19 @@ test "a control over an image viewer gets its own clicks" {
     scene.input_with(mut n, .Up { x: 20.0, y: 20.0 }, draw_viewer_handle, add_up)
     assert n == 1
 }
+
+test "a segmented control takes clicks and arrow keys, and a toolbar button toggles" {
+    let s = State {}
+    let scene = open_page(mut s, .Toolbar)
+    let segments = on_page(.Toolbar, ["Segmented", "preview", "choices", "period", "segments"])
+    click(mut scene, mut s, segments.index(2))
+    assert s.studio.period == 2
+    focus(mut scene, mut s, segments.index(2))
+    press_key(mut scene, mut s, .Left, ui.Mods {})
+    assert s.studio.period == 1
+    let tools = on_page(.Toolbar, ["Toolbar buttons", "preview", "tools"])
+    click(mut scene, mut s, tools.child("Brush").child("button"))
+    assert s.studio.tools[1]
+    click(mut scene, mut s, tools.child("undo").child("button"))
+    assert s.studio.tools[0]
+}

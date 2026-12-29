@@ -4,8 +4,8 @@ namespace bloodyui
 priv const TABS: Class = css("w-fit rounded-lg bg-muted")
 priv const TAB_ROW: Class = css("w-fit p-[3px] gap-0.5")
 priv const TAB: Class = css("w-fit h-[26px] px-3 items-center")
-priv const TAB_HIGHLIGHT: Class = TAB.with("rounded-md bg-background shadow-sm")
-priv const TAB_LABEL: Class = css("text-[13px] font-medium text-muted-foreground")
+const TAB_HIGHLIGHT: Class = TAB.with("rounded-md bg-background shadow-sm")
+const TAB_LABEL: Class = css("text-[13px] font-medium text-muted-foreground")
 priv const TAB_LABEL_ACTIVE: Class = TAB_LABEL.with("text-foreground")
 priv const TAB_LABEL_HIDDEN: Class = TAB_LABEL.with("opacity-0")
 

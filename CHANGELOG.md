@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `run_with`, a `run` that calls your function before each frame, to collect results of background tasks or upload images.
 - `slider_row`, a slider on one line with a number that can be typed and scrubbed, for panels with many of them.
+- `segmented`, a small choice with text or icons, and `toolbar_button`, an icon with a tooltip and a pressed state.
 - `split`, a pane on any side of its content that resizes and collapses.
 - `tree`, a list with levels that open and close, with renaming in place, drags and thousands of rows.
 - `photo_grid`, a grid or strip of tens of thousands of photos with a selection, a box that selects, drags and keys.
@@ -18,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Apps outside this repository can use the library. Its package didn't allow the clock that dates need, so give it `caps: [.Clock]`.
+- Apps can draw components at the top level, without a parent. `run` crashed for some of them.
+- The menu of a `select` opens upwards when there is no room below, and an open `expandable` doesn't cut it off.
 
 ## [1.0.0] - 2026-12-29
 

@@ -38,10 +38,11 @@ pub fn collapsible<Msg>(
 /// The part of a `collapsible` that opens and closes, for a title or button of your own. It can hold
 /// anything of any height, and what is below it moves along. While closed, `body` isn't drawn.
 pub fn expandable<Msg>(mut v: ui.View<Msg>, key: str, is_open: bool, body: (mut ui.View<Msg>) -> ()) {
-    let clip = v.style(ui.Style { clip_children: true })
-    v.col(key, ui.Box { style: clip }) { mut v =>
+    v.col(key, ui.Box {}) { mut v =>
         let openness = progress_to(mut v, "openness", is_open)
         if openness == 0.0 { return }
+        // Once it is open, menus in it can stick out.
+        let clip = v.style(ui.Style { clip_children: openness < 1.0 })
         let faded = v.style(ui.Style { opacity: openness })
         // Asking for the height that is already there keeps it.
         let id = v.scope_id().child(EXPANDABLE_HEIGHT)

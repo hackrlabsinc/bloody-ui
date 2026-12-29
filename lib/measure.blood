@@ -25,7 +25,10 @@ fn measured_rect<Msg>(mut v: ui.View<Msg>) -> ui.Rect {
 fn measure_rects<Msg>(mut scene: ui.Scene<Msg>) {
     let has_changed = false
     for i in 1..scene.slab.v.decl.id.len() {
-        let outer = scene.slab.v.decl.id[scene.slab.v.decl.parent[i].to_u64()]
+        let parent = scene.slab.v.decl.parent[i].to_u64()
+        // A node at the top has none.
+        if parent >= i { continue }
+        let outer = scene.slab.v.decl.id[parent]
         if scene.slab.v.decl.id[i] != outer.child(MEASURED) { continue }
         let rect = scene.slab.laid.target[i]
         let parts: [f32; 4] = [rect.x, rect.y, rect.w, rect.h]

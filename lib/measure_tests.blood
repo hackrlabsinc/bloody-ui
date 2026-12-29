@@ -1,0 +1,17 @@
+namespace bloodyui
+
+test "an app can draw at the top level, without a parent" {
+    let scene = ui.Scene.new<u64>(400.0, 300.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(0u64, mut shell, ui.OutlineText {}, { _, mut v =>
+        v.spacer("room", .Fill, .Fixed { pt: 20.0 })
+        v.describe_label("Room")
+        v.describe(0, "20 points")
+        split(mut v, Theme.dark(), "split", .Left, PaneState {}, { _ => 0 }, { mut v => v.rect("pane", ui.Box { h: .Fill }) }) { mut v => v.rect("page", ui.Box { h: .Fill }) }
+    })
+    let copies = Copies {}
+    assert copies.next(scene) == .None
+    measure_rects(mut scene)
+    measure_code(mut scene)
+    measure_expandables(mut scene)
+}

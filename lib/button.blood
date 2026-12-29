@@ -32,7 +32,7 @@ priv fn ButtonVariant.class(variant: ButtonVariant) -> Class {
 }
 
 /// The height of a button with a label, its padding, its gap, and the sizes of its text and icon.
-priv fn ButtonSize.metrics(size: ButtonSize) -> (f32, f32, f32, f32, f32) {
+fn ButtonSize.metrics(size: ButtonSize) -> (f32, f32, f32, f32, f32) {
     match size {
         .Small => (28.0, 10.0, 6.0, 12.0, 14.0)
         .Medium => (32.0, 12.0, 6.0, 13.0, 16.0)

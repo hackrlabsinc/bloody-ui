@@ -69,7 +69,10 @@ fn Copies.next<Msg>(mut c: Copies, scene: ui.Scene<Msg>) -> Option<str> {
     for mark in decl.marks {
         if mark.value_len == 0 { continue }
         let row = mark.node.to_u64()
-        let parent = decl.id[decl.parent[row].to_u64()]
+        let above = decl.parent[row].to_u64()
+        // A node at the top has none.
+        if above >= row { continue }
+        let parent = decl.id[above]
         let id = decl.id[row]
         if id != parent.child(COPY_MARKERS[0]) && id != parent.child(COPY_MARKERS[1]) { continue }
         shown.push(id)
@@ -242,7 +245,9 @@ priv const CODE_WIDTH: str = "bloodyui-code-width"
 fn measure_code<Msg>(mut scene: ui.Scene<Msg>) {
     let has_changed = false
     for i in 1..scene.slab.v.decl.id.len() {
-        let outer = scene.slab.v.decl.id[scene.slab.v.decl.parent[i].to_u64()]
+        let parent = scene.slab.v.decl.parent[i].to_u64()
+        if parent >= i { continue }
+        let outer = scene.slab.v.decl.id[parent]
         if scene.slab.v.decl.id[i] != outer.child(CODE_ROWS) { continue }
         let width = scene.slab.laid.target[i].w
         let id = outer.child(CODE_WIDTH)

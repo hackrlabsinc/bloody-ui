@@ -1,0 +1,27 @@
+namespace gallery.samples.toolbar
+
+@derive(Copy)
+pub struct State {
+    layout: u64 = 0
+    is_cropping: bool = false
+}
+
+@derive(Copy)
+pub enum Msg { Show(u64), Crop }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let layouts = [
+        bloodyui.Segment { label: "Grid", icon: .Some(.LayoutGrid) }
+        bloodyui.Segment { label: "List", icon: .Some(.List) }
+    ]
+    bloodyui.segmented(mut v, t, "layout", "Layout", layouts, s.layout, bloodyui.SegmentedOptions {}) { i => .Show(i) }
+    let options = bloodyui.ToolbarButtonOptions { is_pressed: s.is_cropping, shortcut: "R" }
+    bloodyui.toolbar_button(mut v, t, "crop", "Crop", .Crop, options, .Crop)
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Show(index) => s.layout = index
+        .Crop => s.is_cropping = !s.is_cropping
+    }
+}

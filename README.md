@@ -144,6 +144,10 @@ Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_it
 
 Keep a `PaneState` for each pane and pass each `PaneEvent` to its `update`. `min_size`, `max_size` and `snap_size` control the drag. Send `.Toggle` to collapse a pane from a button or shortcut.
 
+## Toolbars
+
+`segmented` is a choice between a few things, with text, icons or both. `toolbar_button` is an icon with a tooltip. Set `is_pressed` for one that switches something on, and `shortcut` to show its keys in the tooltip.
+
 ## Tree
 
 `tree` shows folders or collections, and draws only the rows in view. Pass all of its `TreeItem`s in the order they show when everything is open, with a `depth` for each. Keep a `TreeState` and pass each `TreeEvent` to its `update` with the same items.

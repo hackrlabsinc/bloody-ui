@@ -10,6 +10,9 @@ pub enum StudioMsg {
     Recent(bloodyui.PhotoGridEvent)
     Viewer(bloodyui.ViewerEvent)
     Zoom(bloodyui.ViewerZoom)
+    Layout(u64)
+    Period(u64)
+    Tool(u64)
     Albums { event: bloodyui.TreeEvent, tree: ui.Id }
 }
 
@@ -31,6 +34,10 @@ pub struct Studio {
     pub device_scale: f32 = 1.0
     /// The pixel of the landscape under the pointer.
     pub pointed: Option<(f32, f32)> = .None
+    pub layout: u64 = 0
+    pub period: u64 = 1
+    /// Which tools are on.
+    pub tools: [bool; 4] = [true, false, false, false]
     pub albums: Vec<bloodyui.TreeItem> = sample_albums()
     pub album_tree: bloodyui.TreeState = open_albums()
 }
@@ -53,6 +60,9 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
             s.viewer.update(event, viewer_options(s))
         }
         .Zoom(zoom) => s.viewer.set_zoom(zoom)
+        .Layout(index) => s.layout = index
+        .Period(index) => s.period = index
+        .Tool(index) => s.tools[index] = !s.tools[index]
         .Albums { event, tree } => {
             match event {
                 .Renamed { id, name } => if bloodyui.index_of(s.albums, id) is .Some(index) { s.albums[index].label = name.clone() }
@@ -311,6 +321,37 @@ fn draw_tree_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         let id = v.scope_id().child("albums")
         bloodyui.tree(mut v, t, "albums", s.albums, bloodyui.TreeOptions { label: "Albums" }, s.album_tree) { move event =>
             .Studio(.Albums { event: move event, tree: id })
+        }
+    }
+}
+
+const BAR_ROW: bloodyui.Class = bloodyui.css("w-fit items-center gap-1")
+
+fn draw_toolbar_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let row = BAR_ROW.frame(mut v, t)
+    let layouts = [
+        bloodyui.Segment { label: "Grid", icon: .Some(.LayoutGrid), is_icon_only: true }
+        bloodyui.Segment { label: "List", icon: .Some(.List), is_icon_only: true }
+        bloodyui.Segment { label: "Columns", icon: .Some(.Columns3), is_icon_only: true }
+    ]
+    let periods = [bloodyui.Segment { label: "Day" }, bloodyui.Segment { label: "Week" }, bloodyui.Segment { label: "Month" }]
+    example(mut v, t, "Segmented") { mut v =>
+        v.col("choices", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
+            bloodyui.segmented(mut v, t, "layout", "Layout", layouts, s.layout, bloodyui.SegmentedOptions {}) { i => .Studio(.Layout(i)) }
+            bloodyui.segmented(mut v, t, "period", "Period", periods, s.period, bloodyui.SegmentedOptions {}) { i => .Studio(.Period(i)) }
+            bloodyui.segmented(mut v, t, "large", "Period", periods, s.period, bloodyui.SegmentedOptions { size: .Medium }) { i => .Studio(.Period(i)) }
+            bloodyui.segmented(mut v, t, "off", "Period", periods, s.period, bloodyui.SegmentedOptions { is_disabled: true }) { i => .Studio(.Period(i)) }
+        }
+    }
+    example(mut v, t, "Toolbar buttons") { mut v =>
+        v.row("tools", row) { mut v =>
+            let tools: [(str, bloodyui.Icon, str); 4] = [("Crop", .Crop, "R"), ("Brush", .Brush, "B"), ("Grid", .Grid3x3, "G"), ("Compare", .Columns2, "Y")]
+            for i in 0..tools.len() {
+                let (label, name, shortcut) = tools[i]
+                let options = bloodyui.ToolbarButtonOptions { is_pressed: s.tools[i], shortcut: shortcut.clone() }
+                bloodyui.toolbar_button(mut v, t, label, label, name, options, .Studio(.Tool(i)))
+            }
+            bloodyui.toolbar_button(mut v, t, "undo", "Undo", .Undo2, bloodyui.ToolbarButtonOptions { is_disabled: true }, .Studio(.Tool(0)))
         }
     }
 }
