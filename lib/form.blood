@@ -199,8 +199,8 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_on: b
 priv const SWITCH_ROW: Class = css("w-full h-9 gap-4 items-center justify-between")
 
 priv const SELECT_TRIGGER: Class = css("w-full h-8 px-2.5 gap-2 items-center justify-between rounded-md border border-input bg-background hover:bg-accent")
-priv const SELECT_MENU: Class = css("w-full p-1 rounded-lg border bg-popover shadow-lg")
-priv const SELECT_OPTION: Class = css("w-full h-7 px-2 gap-2 items-center justify-between rounded-md bg-popover hover:bg-accent")
+priv const SELECT_MENU: Class = css("w-full p-1 rounded-lg border bg-popover/90 backdrop-blur shadow-lg")
+priv const SELECT_OPTION: Class = css("w-full h-7 px-2 gap-2 items-center justify-between rounded-md hover:bg-accent")
 
 /// A dropdown whose menu floats over the content below it. The app owns `is_open`: `toggle` flips
 /// it, and `pick` gets the chosen index. While the select is closed and has keyboard focus, Up and

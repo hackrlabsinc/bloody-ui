@@ -31,8 +31,8 @@ priv const TABLE_TITLE: Class = css("text-xs font-medium text-muted-foreground")
 priv const TITLE_ACTIVE: Class = TABLE_TITLE.with("text-foreground")
 priv const NOTE: Class = css("text-xs text-muted-foreground")
 priv const EMPTY: Class = css("w-full h-32 gap-3 items-center justify-center")
-priv const TABLE_MENU: Class = css("w-56 p-2 gap-1 rounded-lg border bg-popover shadow-lg")
-priv const MENU_ITEM: Class = css("w-full h-7 px-2 gap-2 items-center rounded-md bg-popover hover:bg-accent")
+priv const TABLE_MENU: Class = css("w-56 p-2 gap-1 rounded-lg border bg-popover/90 backdrop-blur shadow-lg")
+priv const MENU_ITEM: Class = css("w-full h-7 px-2 gap-2 items-center rounded-md hover:bg-accent")
 priv const MENU_LABEL: Class = css("text-[13px] text-popover-foreground")
 priv const MENU_FIELD: Class = css("w-full h-8 rounded-md border border-input bg-background text-[13px]")
 priv const BAR: Class = css("w-full h-8 gap-2 items-center")
@@ -288,6 +288,7 @@ priv fn draw_body<Msg: std.Storable>(
         let list = v.open_list("list", ui.Box { h: .Fill }, at)
         for place in look.rows.places { draw_data_row(mut v, t, s, look, place, cell, detail, send) }
         v.end(move list)
+        scroll_fades(mut v, t.card, FADE_HEIGHT, look.rows.scroll, hidden - look.rows.scroll)
         if thumb_span(height, height, hidden, look.rows.scroll) is .Some((top, length)) {
             draw_scrollbar(mut v, t, s, top, length, send)
         }

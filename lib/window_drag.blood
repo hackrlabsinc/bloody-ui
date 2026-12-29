@@ -13,6 +13,9 @@ pub extern service NativeHost {
     priv fn begin_move(host: u64) -> u64 = "bloodyui_begin_window_move"
     /// Shows an open hand for 1 and a closed one for 2, over the cursor that `ui` set. 0 stops.
     priv fn set_hand(host: u64, kind: u64) -> u64 = "bloodyui_set_hand"
+    /// Blurs behind the frosted boxes of the next frame on Linux, whose overlays have `count` boxes
+    /// after `first` others. `ui` does it on macOS, and Windows has no blur.
+    priv fn set_blur(first: u64, count: u64) -> u64 = "bloodyui_set_blur"
 }
 
 /// A row, laid out by `c`, that moves the window when dragged. Buttons, fields and other controls

@@ -18,3 +18,9 @@ uint64_t bloodyui_set_hand(uint64_t host, uint64_t kind) {
     if (kind != 0) [(kind == 1 ? NSCursor.openHandCursor : NSCursor.closedHandCursor) set];
     return 1;
 }
+
+// `ui` does this itself on macOS, and doesn't blur on Windows.
+uint64_t bloodyui_set_blur(uint64_t first, uint64_t count) {
+    (void)first; (void)count;
+    return 0;
+}

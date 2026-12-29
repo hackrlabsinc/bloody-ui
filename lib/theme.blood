@@ -145,6 +145,9 @@ pub fn Theme.tint(t: Theme, tint: Tint) -> Option<ui.Color> {
     .Some(color.scale_alpha(tint.percent.to_f32() / 100.0))
 }
 
+/// Whether `backdrop-blur` works here. On Windows, a background with it is opaque instead.
+fn can_blur() -> bool { std.os.target_os() != 2 }
+
 /// The `ui.Style` for `c`. Text without a color uses `foreground`.
 pub fn Class.style(c: Class, t: Theme) -> ui.Style {
     let (shadow_blur, shadow_dy, shadow_alpha): (f32, f32, f32) = match c.shadow {
@@ -160,7 +163,8 @@ pub fn Class.style(c: Class, t: Theme) -> ui.Style {
         border_w: c.border_width
         border: t.tint(if c.border.token is .None { Tint { token: .Border } } else { c.border })
         hover_border: t.tint(c.hover_border)
-        bg: .Some(t.tint(c.bg) ?? ui.Color.clear())
+        bg: .Some(t.tint(if c.blurs && !can_blur() { Tint { percent: 100, ..c.bg } } else { c.bg }) ?? ui.Color.clear())
+        frost: if c.blurs { 1.0 } else { 0.0 }
         hover_bg: t.tint(c.hover_bg)
         pressed_bg: t.tint(c.active_bg)
         color: .Some(t.tint(c.color) ?? t.foreground)

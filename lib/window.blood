@@ -83,6 +83,18 @@ priv fn show_cursor(mut window: ui.Window, shown: Cursor, next: Cursor) needs { 
     if kind != 0 || had_hand { let _ = NativeHost.set_hand(window.core.host_handle(), kind) }
 }
 
+/// Has the next frame blur the page behind its frosted boxes, if there are any.
+priv fn blur_overlays(window: ui.Window) needs { NativeHost } {
+    let first: u64 = 0
+    let count: u64 = 0
+    let has_frost = false
+    for quad in window.core.fb.quads {
+        if quad.flags & ui.engine.QUAD_OVERLAY == 0 { first += 1 } else { count += 1 }
+        if quad.flags & ui.engine.QUAD_FROST != 0 { has_frost = true }
+    }
+    let _ = NativeHost.set_blur(first, if has_frost { count } else { 0 })
+}
+
 /// Runs `window` until it closes. Use this instead of `ui.Window.run_with`, which never changes
 /// the pointer.
 pub fn run<S, Msg: std.Clone + std.Storable>(
@@ -117,6 +129,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
         let active = scene.wants_frame() || scroll_bars.is_fading || skeletons.are_moving(scene) || fading_texts.are_moving(scene)
         // One idle frame after an animation ends tells the host to stop its frame timer.
         if !(frame is .Idle) || window.has_pending_submit() || was_active && !active {
+            blur_overlays(window)
             let _ = window.present(mut scene, frame, active)
         }
         was_active = active

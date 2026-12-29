@@ -13,7 +13,7 @@ fn modal_box<Msg>(mut v: ui.View<Msg>) -> ui.Box {
 /// in: a fading panel would miss what someone types right after opening it.
 fn backdrop<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, move close: Msg) {
     let black = ui.Color.from_rgb(0x000000, 1.0)
-    let dim = v.style(ui.Style { fade_enter: true, bg: .Some(black.with_alpha(if t.is_dark { 0.6 } else { 0.32 })) })
+    let dim = v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, frost: 1.0, bg: .Some(black.with_alpha(if t.is_dark { 0.6 } else { 0.32 })) })
     v.key(.Escape, ui.Mods {}, close.clone())
     v.rect("outside", ui.Box { style: dim, h: .Fill })
     v.on_click(move close)

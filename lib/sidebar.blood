@@ -342,7 +342,8 @@ priv fn draw_sidebar_panel<Msg>(
     // Without labels nothing sticks out, except for the name of the icon under the pointer.
     let style = v.style(ui.Style {
         overlay: place.over > 0.0, blocks_input: false
-        bg: .Some(t.sidebar), clip_children: place.look.labels > 0.0, radius: 10.0 * place.floating
+        bg: .Some(t.sidebar.with_alpha(if can_blur() { mix(1.0, 0.92, place.over) } else { 1.0 })), frost: if place.over > 0.0 { 1.0 } else { 0.0 }
+        clip_children: place.look.labels > 0.0, radius: 10.0 * place.floating
         border: .Some(t.border.scale_alpha(place.floating)), border_w: 1.0
         shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: mix(0.06 * place.floating, 0.24, place.over)
     })

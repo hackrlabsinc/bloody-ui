@@ -7,6 +7,11 @@ const THUMB_WIDTH: f32 = 6.0
 const THUMB_INSET: f32 = 3.0
 /// `run` finds thumbs by this key, so nothing else may use it.
 const SCROLL_THUMB: str = "bloodyui-scroll-thumb"
+/// Content fades out over this many points at an edge that hides more of it.
+const FADE_HEIGHT: f32 = 32.0
+/// `run` finds the fades of a `scroll_area` by these keys.
+priv const FADE_TOP: str = "bloodyui-fade-top"
+priv const FADE_BOTTOM: str = "bloodyui-fade-bottom"
 priv const THUMB_MIN_HEIGHT: f32 = 28.0
 /// A thumb is hidden until the pointer is over its area. It brightens from `REST` to `NEAR` as the
 /// pointer covers the last `REACH` points towards it.
@@ -18,7 +23,8 @@ priv const FADE_NS: f32 = 140_000_000.0
 priv const GRAB_WIDTH: f32 = 12.0
 
 /// A column that scrolls when its content is taller than it, laid out by `c`. The scrollbar
-/// floats over the last few points on the right, whether or not it shows.
+/// floats over the last few points on the right, whether or not it shows. Content fades out at an
+/// edge that hides more of it, into the nearest background around the area.
 pub fn scroll_area<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class, body: (mut ui.View<Msg>) -> ()) {
     draw_scroll_area(mut v, t, key, c, .Fill, body)
 }
@@ -29,9 +35,33 @@ fn draw_scroll_area<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class, clip
     let thumb = v.style(thumb_style(t))
     v.stack(key, ui.Box { w: frame.w, h: frame.h, min_w: frame.min_w, max_w: frame.max_w, min_h: frame.min_h, max_h: frame.max_h }) { mut v =>
         v.scroll("scroll", ui.Box { w: clip, h: .Fill, ..frame }) { mut v => body(mut v) }
+        scroll_fades(mut v, t.background, FADE_HEIGHT, 0.0, 0.0)
         v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } })
         v.decorative()
     }
+}
+
+/// Fades the content below it into `surface`, over up to `height` points at the top and bottom.
+/// `above` and `below` are how much content is hidden there. Draw it over the content, in a stack.
+fn scroll_fades<Msg>(mut v: ui.View<Msg>, surface: ui.Color, height: f32, above: f32, below: f32) {
+    let top = v.style(ui.Style { opacity: ui.clamp01(above / height), ..fade_style(surface, true) })
+    let bottom = v.style(ui.Style { opacity: ui.clamp01(below / height), ..fade_style(surface, false) })
+    v.rect(FADE_TOP, ui.Box { style: top, h: .Fixed { pt: height } })
+    v.decorative()
+    v.col("fade-end", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.rect(FADE_BOTTOM, ui.Box { style: bottom, h: .Fixed { pt: height } })
+        v.decorative()
+    }
+}
+
+priv fn fade_style(surface: ui.Color, is_top: bool) -> ui.Style {
+    ui.Style { gradient: .Some(fade_gradient(surface, is_top)) }
+}
+
+priv fn fade_gradient(surface: ui.Color, is_top: bool) -> ui.Gradient {
+    let clear = surface.with_alpha(0.0)
+    let (from, to): (ui.Color, ui.Color) = if is_top { (surface, clear) } else { (clear, surface) }
+    ui.Gradient { from, to, vertical: true }
 }
 
 fn thumb_style(t: Theme) -> ui.Style {
@@ -57,6 +87,9 @@ struct ScrollBar {
     view: u64
     /// The scroll node, or none for a thumb that the component places itself.
     scroll: ui.Id
+    /// The rows of its fades, or 0.
+    top: u64 = 0
+    bottom: u64 = 0
     opacity: f32 = 0.0
 }
 
@@ -81,7 +114,12 @@ fn ScrollBars.collect<Msg>(mut b: ScrollBars, scene: ui.Scene<Msg>) {
         let parent = decl.parent[i].to_u64()
         if parent >= i || decl.kind[parent] is .Text || decl.id[i] != decl.id[parent].child(SCROLL_THUMB) { continue }
         let scroll = decl.id[parent].child("scroll")
-        let bar = ScrollBar { id: decl.id[i], thumb: i, view: parent, scroll: if decl.find(scroll) is .Some(_) { scroll } else { ui.Id.none() } }
+        let bar = ScrollBar { id: decl.id[i], thumb: i, view: parent, scroll: ui.Id.none() }
+        if decl.find(scroll) is .Some(_) {
+            bar.scroll = scroll
+            if decl.find(decl.id[parent].child(FADE_TOP)) is .Some(row) { bar.top = row.to_u64() }
+            if decl.find(decl.id[parent].child("fade-end").child(FADE_BOTTOM)) is .Some(row) { bar.bottom = row.to_u64() }
+        }
         for previous in old { if previous.id == bar.id { bar.opacity = previous.opacity } }
         b.bars.push(bar)
     }
@@ -132,7 +170,27 @@ fn ScrollBars.place<Msg>(b: ScrollBars, mut scene: ui.Scene<Msg>) {
         if bar.thumb >= scene.slab.shown.presented.len() { continue }
         scene.slab.shown.alpha[bar.thumb] = bar.opacity
         if bar.scroll.is_none() { continue }
-        scene.slab.shown.presented[bar.thumb] = if thumb_in(scene, bar) is .Some(thumb) { thumb.rect } else { ui.Rect.zero() }
+        let thumb = thumb_in(scene, bar)
+        scene.slab.shown.presented[bar.thumb] = if thumb is .Some(shown) { shown.rect } else { ui.Rect.zero() }
+        if bar.top == 0 || bar.bottom == 0 { continue }
+        let (above, below): (f32, f32) = if thumb is .Some(shown) { (shown.offset, shown.hidden - shown.offset) } else { (0.0, 0.0) }
+        let base = scene.slab.shown.alpha[bar.view]
+        let surface = surface_around(scene, bar.view)
+        scene.slab.shown.alpha[bar.top] = base * ui.clamp01(above / FADE_HEIGHT)
+        scene.slab.shown.alpha[bar.bottom] = base * ui.clamp01(below / FADE_HEIGHT)
+        scene.slab.shown.style[bar.top].gradient = .Some(fade_gradient(surface, true))
+        scene.slab.shown.style[bar.bottom].gradient = .Some(fade_gradient(surface, false))
+    }
+}
+
+/// The nearest background around a row.
+priv fn surface_around<Msg>(scene: ui.Scene<Msg>, row: u64) -> ui.Color {
+    let at = row
+    loop {
+        if scene.slab.shown.style[at].bg is .Some(color) && color.a > 0.0 { return color }
+        let parent = scene.slab.v.decl.parent[at].to_u64()
+        if parent >= at { return ui.Color.clear() }
+        at = parent
     }
 }
 

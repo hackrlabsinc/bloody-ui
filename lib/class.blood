@@ -83,6 +83,8 @@ pub struct Class {
     pub opacity: f32 = 1.0
     pub clips: bool = false
     pub animates: bool = false
+    /// Blurs what is behind it, if it floats over the page.
+    pub blurs: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -170,6 +172,7 @@ priv fn apply_keyword(mut c: Class, word: str) -> bool {
         "shadow-lg" => c.shadow = .Large
         "overflow-hidden" => c.clips = true
         "transition" => c.animates = true
+        "backdrop-blur" => c.blurs = true
         _ => return false
     }
     true

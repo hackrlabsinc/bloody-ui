@@ -917,3 +917,30 @@ test "the shortcut collapses the app's sidebar, and its icons show their names" 
     click(mut scene, mut s, item)
     assert s.page == .Select
 }
+
+test "content fades out only at an edge that hides more of it" {
+    let s = State {}
+    let (scene, bars) = open_with_bars(mut s)
+    let area = ui.key(NAV_VIEW[0])
+    for key in NAV_VIEW[1..NAV_VIEW.len() - 1] { area = area.child(key) }
+    let .Some(top) = scene.slab.v.decl.find(area.child("bloodyui-fade-top")) else { assert false; return }
+    let .Some(bottom) = scene.slab.v.decl.find(area.child("fade-end").child("bloodyui-fade-bottom")) else { assert false; return }
+    bars.place(mut scene)
+    assert scene.slab.shown.alpha[top.to_u64()] == 0.0
+    assert scene.slab.shown.alpha[bottom.to_u64()] == 1.0
+    let .Some(range) = scene.scroll_range_of(nav_view()) else { assert false; return }
+    let _ = scene.eph.scroll_by(nav_view(), range.most, range.most, scene.now_ns)
+    settle(mut scene, mut s)
+    bars.place(mut scene)
+    assert scene.slab.shown.alpha[top.to_u64()] == 1.0
+    assert scene.slab.shown.alpha[bottom.to_u64()] == 0.0
+}
+
+test "a menu and the page behind a dialog are frosted" {
+    let s = State { has_dialog: true }
+    let scene = open_page(mut s, .Dialog)
+    let .Some(row) = scene.slab.v.decl.find(ui.key("root").child("dialog").child("outside")) else { assert false; return }
+    let style = scene.slab.shown.style[row.to_u64()]
+    assert style.overlay && style.frost == 1.0
+    assert bloodyui.css("bg-popover/90 backdrop-blur").style(bloodyui.Theme.dark()).frost == 1.0
+}

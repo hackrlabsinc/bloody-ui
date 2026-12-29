@@ -215,6 +215,8 @@ priv fn draw_matches<Msg>(
             }
         }
         let hidden = hidden_rows(matches.len()).to_f32()
+        // Low enough to leave the labels of the first and last row alone.
+        scroll_fades(mut v, t.popover, 12.0, state.scroll * ROW_HEIGHT, (hidden - state.scroll) * ROW_HEIGHT)
         if thumb_span(height, rows, hidden, state.scroll) is .Some((top, length)) {
             let inset = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
             v.col("track", ui.Box { style: inset, h: .Fill, align: .End }) { mut v =>
