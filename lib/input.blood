@@ -510,13 +510,13 @@ pub fn code_input<Msg: std.Storable>(
     let slot = CODE_SLOT.frame_with(mut v, slot_style)
     let active = if s.is_complete() { s.length - 1 } else { s.code.len() }
     let offset = v.style(ui.Style { pad: ui.Insets { left: slot_left(active, s.length), top: 0.0, right: 0.0, bottom: 0.0 } })
-    // The real field is empty and over the box that comes next, so its focus ring shows which.
+    // The real field is empty and over the box that comes next, so its focus ring shows which. It has no caret.
     let field_style = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), radius: 6.0, font: CODE_DIGIT.style(t).font
         border_w: 1.0, border: .Some(ui.Color.clear())
         pressed_border: .Some(if error.is_empty() { t.ring } else { t.destructive_text })
         color: .Some(ui.Color.clear())
-        caret_ink: .Some(if s.is_complete() { ui.Color.clear() } else { t.foreground })
+        caret_ink: .Some(ui.Color.clear())
         pad: ui.Insets.xy(SLOT_WIDTH * 0.5 - 0.5, 8.0)
     })
     let empty = ui.TextField {}
