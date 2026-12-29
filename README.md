@@ -120,7 +120,7 @@ Keep a `ToastState` and pass each `ToastEvent` to its `update`. Send `.Show(Toas
 
 `command_shortcut` opens the command menu on ⌘K, or Ctrl+K on Linux and Windows. Pass each `CommandEvent` to `CommandState.update`, which returns the command to run.
 
-Dialogs and the command menu blur the page behind them. For your own floating surfaces, add `backdrop-blur` and a translucent background, like `bg-popover/90 backdrop-blur`. It works on boxes with `overlay: true`, on macOS and Linux. On Windows, the background is opaque instead.
+Dialogs and the command menu blur the page behind them. For your own floating surfaces, add `backdrop-blur` and a translucent background, like `bg-popover/90 backdrop-blur`. Only the page is blurred, not a dialog, so menus over a dialog are solid. It works on boxes with `overlay: true`, on macOS and Linux. On Windows, the background is opaque instead.
 
 `menu` opens from a button or at the pointer. Describe it with a function that returns `MenuItem`s, each with the message it sends, and keep one `MenuState` for all menus of a window:
 

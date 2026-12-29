@@ -217,8 +217,9 @@ pub fn Class.frame<Msg>(c: Class, mut v: ui.View<Msg>, t: Theme) -> ui.Box {
 
 /// Like `frame`, with a style that `c.style` produced and the caller adjusted.
 pub fn Class.frame_with<Msg>(c: Class, mut v: ui.View<Msg>, style: ui.Style) -> ui.Box {
+    let shown = readable_over_dialog(v, style)
     ui.Box {
-        style: v.style(style)
+        style: v.style(shown)
         w: c.width.sizing(.Fill)
         h: c.height.sizing(.Hug)
         gap: c.gap

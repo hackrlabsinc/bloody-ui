@@ -396,3 +396,45 @@ test "a file browser takes clicks, keys and a new folder" {
     press_key(mut scene, mut s, .Escape, ui.Mods {})
     assert scene.rect_of(main.child("new").child("name")) is .None
 }
+
+/// The gallery with its export dialog open and measured.
+fn open_export(mut s: State) -> ui.Scene<Msg> {
+    let scene = open_page(mut s, .Dialog)
+    click(mut scene, mut s, on_page(.Dialog, ["Large", "preview", "open"]))
+    assert s.studio.has_export
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    move scene
+}
+
+test "Escape closes a menu over a dialog, and then the dialog" {
+    let s = State {}
+    let scene = open_export(mut s)
+    let panel = ui.key("root").child("export").child("center").child("panel")
+    click(mut scene, mut s, panel.child("head").child("more").child("button"))
+    assert s.studio.menu.is_open()
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert !s.studio.menu.is_open() && s.studio.has_export
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert !s.studio.has_export
+}
+
+/// The style of the first menu panel that shows.
+fn menu_panel_style(scene: ui.Scene<Msg>) -> ui.Style {
+    let .Some(row) = scene.slab.v.decl.find(ui.key("root").child("menu").index(0).child("panel")) else { assert false; return ui.Style {} }
+    scene.slab.shown.style[row.to_u64()]
+}
+
+test "a menu blurs the page, but is solid over a dialog" {
+    let s = State {}
+    let scene = open_export(mut s)
+    click(mut scene, mut s, ui.key("root").child("export").child("center").child("panel").child("head").child("more").child("button"))
+    let over_dialog = menu_panel_style(scene)
+    assert over_dialog.frost == 0.0 && over_dialog.bg == .Some(bloodyui.Theme.dark().popover)
+    let page = State {}
+    let scene = open_page(mut page, .Menu)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, page)
+    click(mut scene, mut page, on_page(.Menu, ["From a button", "preview", "button", "button"]))
+    assert menu_panel_style(scene).frost == 1.0
+}

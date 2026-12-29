@@ -9,6 +9,16 @@ fn modal_box<Msg>(mut v: ui.View<Msg>) -> ui.Box {
     ui.Box { style: v.style(ui.Style { overlay: true }), h: .Fill }
 }
 
+/// `style` for something that may be over a dialog. `backdrop-blur` only blurs the page, so what is in
+/// the dialog would shine through sharp: there, the background is solid.
+fn readable_over_dialog<Msg>(v: ui.View<Msg>, style: ui.Style) -> ui.Style {
+    if style.frost == 0.0 { return style }
+    for mark in v.decl.marks {
+        if mark.is_dialog { return ui.Style { frost: 0.0, bg: .Some((style.bg ?? ui.Color.clear()).with_alpha(1.0)), ..style } }
+    }
+    style
+}
+
 /// Dims the page behind a modal, and sends `close` on Escape or a click outside. Only this fades
 /// in: a fading panel would miss what someone types right after opening it.
 fn backdrop<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, move close: Msg) {

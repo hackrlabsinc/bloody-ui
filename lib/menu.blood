@@ -263,7 +263,8 @@ priv fn draw_menu_panel<Msg: std.Storable + std.Clone>(
     mut v: ui.View<Msg>, t: Theme, items: [MenuItem<Msg>], level: u64, lit: Option<u64>, rect: ui.Rect, room: ui.Size, send: (MenuEvent) -> Msg,
 ) {
     let place = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: rect.x, top: rect.y, right: 0.0, bottom: 0.0 } })
-    let look = v.style(ui.Style { overlay: true, blocks_input: false, clip_children: true, pad: ui.Insets.all(MENU_PAD), ..MENU_PANEL.style(t) })
+    let panel = readable_over_dialog(v, ui.Style { overlay: true, blocks_input: false, clip_children: true, pad: ui.Insets.all(MENU_PAD), ..MENU_PANEL.style(t) })
+    let look = v.style(panel)
     // A menu taller than the window scrolls.
     let most = positive(room.h - 2.0 * MENU_MARGIN)
     let height = if rect.h > most { most } else { rect.h }

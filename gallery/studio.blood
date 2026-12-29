@@ -25,6 +25,7 @@ pub enum StudioMsg {
     Mark(Option<u64>)
     Files { event: bloodyui.FileBrowserEvent, browser: ui.Id }
     PickFiles(u64)
+    ToggleExport
     Layout(u64)
     Period(u64)
     Tool(u64)
@@ -72,6 +73,7 @@ pub struct Studio {
     pub files: bloodyui.FileBrowserState = sample_files()
     /// The place of its mode in `FILE_MODES`.
     pub file_mode: u64 = 0
+    pub has_export: bool = false
     pub layout: u64 = 0
     pub period: u64 = 1
     /// Which tools are on.
@@ -141,6 +143,7 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
             s.files.show(path, sample_folder(path), file_options(index))
             s.files.set_name("DSC_0142-print.tif")
         }
+        .ToggleExport => s.has_export = !s.has_export
         .Layout(index) => s.layout = index
         .Period(index) => s.period = index
         .Tool(index) => s.tools[index] = !s.tools[index]
@@ -490,6 +493,7 @@ const HINT: bloodyui.Class = bloodyui.css("text-[13px] text-muted-foreground")
 
 /// The menus of the page, which need the whole window.
 fn draw_open_menus(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    if s.has_export { draw_export_dialog(mut v, t) }
     bloodyui.menu(mut v, t, "menu", photo_menu(), s.menu) { event => .Studio(.Menu(event)) }
     bloodyui.color_picker(mut v, t, "picker", s.picker) { move event => .Studio(.Picker(move event)) }
     bloodyui.menu_bar_menu(mut v, t, "menu-bar", app_menus(), s.menu_bar) { event => .Studio(.MenuBar(event)) }
@@ -580,6 +584,14 @@ fn draw_wheel_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         let (hue, saturation) = s.colors[2]
         bloodyui.color_wheel(mut v, t, "hue", hue, saturation, bloodyui.ColorWheelOptions { label: "Hue", is_hue_only: true }, s.wheels) { event => .Studio(.Wheel { index: 2, event }) }
     }
+    example(mut v, t, "Disabled") { mut v =>
+        v.row("row", row) { mut v =>
+            for is_hue_only in [false, true] {
+                let options = bloodyui.ColorWheelOptions { label: "Color", is_hue_only, is_disabled: true }
+                bloodyui.color_wheel(mut v, t, if is_hue_only { "ring" } else { "disc" }, 218.0, 0.42, options, s.wheels) { event => .Studio(.Wheel { index: 0, event }) }
+            }
+        }
+    }
 }
 
 const SWATCH_ROW: bloodyui.Class = bloodyui.css("w-fit gap-3 items-center")
@@ -657,4 +669,33 @@ fn draw_files_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         bloodyui.file_browser(mut v, t, "files", file_options(s.file_mode), s.files) { move event => .Studio(.Files { event: move event, browser: id }) }
     }
     if !s.picked.is_empty() { bloodyui.text(mut v, t, "picked", s.picked, HINT) }
+}
+
+const EXPORT_HEAD: bloodyui.Class = bloodyui.css("w-full h-12 px-4 gap-2 items-center justify-between")
+const EXPORT_FORM: bloodyui.Class = bloodyui.css("w-full h-full p-4 gap-4")
+const EXPORT_FOOT: bloodyui.Class = bloodyui.css("w-full h-14 px-4 gap-2 items-center justify-end")
+const EXPORT_CHOICES: [str; 4] = ["Resize to fit 2048 pixels on the long edge", "Sharpen for screens", "Include camera and lens information", "Remove the location"]
+const EXPORT_TITLE: bloodyui.Class = bloodyui.css("text-sm font-semibold")
+
+/// A large dialog without padding, with a menu that opens over it.
+fn draw_export_dialog(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.DialogOptions { width: 640.0, height: .Some(420.0), has_padding: false }
+    bloodyui.dialog_with(mut v, t, "export", "Export photos", options, .Studio(.ToggleExport)) { mut v =>
+        let (head, form, foot) = (EXPORT_HEAD.frame(mut v, t), EXPORT_FORM.frame(mut v, t), EXPORT_FOOT.frame(mut v, t))
+        v.row("head", head) { mut v =>
+            bloodyui.text(mut v, t, "title", "Export photos", EXPORT_TITLE)
+            bloodyui.menu_button(mut v, t, "more", "Actions", bloodyui.ButtonOptions { variant: .Outline, size: .Small }) { rect => .Studio(.OpenMenu(rect)) }
+        }
+        bloodyui.separator(mut v, t, "line-top")
+        v.col("form", form) { mut v =>
+            for name in EXPORT_CHOICES {
+                bloodyui.checkbox(mut v, t, name, name, .Checked, bloodyui.CheckboxOptions {}, .Studio(.Picked(name.clone())))
+            }
+        }
+        bloodyui.separator(mut v, t, "line")
+        v.row("foot", foot) { mut v =>
+            bloodyui.button(mut v, t, "cancel", "Cancel", bloodyui.ButtonOptions { variant: .Outline }, .Studio(.ToggleExport))
+            bloodyui.button(mut v, t, "export", "Export", bloodyui.ButtonOptions {}, .Studio(.ToggleExport))
+        }
+    }
 }

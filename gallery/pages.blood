@@ -162,9 +162,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.kbd(mut v, t, "k", "K")
         }
         .WindowBlur => draw_window_blur_page(s, mut v, t)
-        .Dialog => example_row(mut v, t, "Default") { mut v =>
-            bloodyui.button(mut v, t, "open", "Delete project", bloodyui.ButtonOptions { variant: .Outline }, .ToggleDialog)
-        }
+        .Dialog => draw_dialog_page(mut v, t)
         .Tooltip => example_row(mut v, t, "Default") { mut v =>
             bloodyui.tooltip(mut v, t, "tooltip", "Notifications", 32.0) { mut v =>
                 bloodyui.icon_button(mut v, t, "bell", "Notifications", .Bell, bloodyui.ButtonOptions { variant: .Outline }, .Press)
@@ -610,6 +608,12 @@ fn draw_tabs_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
 }
 
 const DIALOG_ACTIONS: bloodyui.Class = bloodyui.css("w-full gap-2 justify-end")
+
+fn draw_dialog_page(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.ButtonOptions { variant: .Outline }
+    example_row(mut v, t, "Default") { mut v => bloodyui.button(mut v, t, "open", "Delete project", options, .ToggleDialog) }
+    example_row(mut v, t, "Large") { mut v => bloodyui.button(mut v, t, "open", "Export photos", options, .Studio(.ToggleExport)) }
+}
 
 fn draw_dialog(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let actions = DIALOG_ACTIONS.frame(mut v, t)
