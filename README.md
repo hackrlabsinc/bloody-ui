@@ -11,15 +11,40 @@ Blood is pre-alpha and breaks compatibility between releases. This project uses 
 | `lib/` | The `bloodyui` library |
 | `gallery/` | An app that shows every component |
 
+## Styling
+
+Components and apps style boxes with class strings. A `const` parses its string at compile time, so drawing never parses text and a misspelled class fails the build:
+
+```blood
+const PANEL: bloodyui.Class = bloodyui.css("w-80 p-4 gap-2 rounded-lg border bg-card hover:bg-accent")
+const WIDE_PANEL: bloodyui.Class = PANEL.with("w-full")
+
+let panel = PANEL.frame(mut v, theme)
+v.col("panel", panel) { mut v => bloodyui.text(mut v, theme, "title", "Hello", TITLE) }
+```
+
+- Later classes win.
+- Color names such as `card` come from `Theme`. Change its fields to restyle every component.
+- `Class.with_utilities` takes a function that adds your app's own classes.
+
+Run your window with `bloodyui.run`. It shows a hand over controls and an I-beam over text fields, which `ui.run` doesn't.
+
+## Fonts
+
+Text uses the system's sans-serif font. The Nix package and shell use Inter and Geist Mono on Linux.
+
 ## Develop with Nix
 
 Run `nix develop`, or `direnv allow` if you use direnv. The shell has Blood, Clang and the native libraries that `ui` needs.
 
 | Command | Does |
 | --- | --- |
+| `nix run .#dev` | Opens the gallery and reopens it with your changes on every save |
 | `nix run` | Opens the gallery |
 | `nix flake check` | Checks, tests, lints and builds everything in a sandbox |
 | `nix fmt` | Formats the Nix files |
+
+`nix run .#dev -- --page "Radio group" --light` opens a page in the light theme.
 
 On Linux, opening a window needs a Vulkan driver.
 

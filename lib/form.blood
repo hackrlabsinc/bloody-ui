@@ -1,0 +1,158 @@
+/// Components that take input. The app owns every value.
+namespace bloodyui
+
+priv const FIELD: Class = css("w-full gap-1.5")
+priv const FIELD_LABEL: Class = css("text-[13px] font-medium")
+priv const FIELD_ERROR: Class = css("text-xs text-destructive-text")
+priv const INPUT: Class = css("w-full h-8 px-2.5 rounded-md border border-input bg-background text-[13px]")
+
+/// What an `input` shows. `error` stays empty while the value is valid.
+pub struct Field {
+    pub label: str
+    pub value: str
+    pub placeholder: str = ""
+    pub error: str = ""
+}
+
+/// A single-line text field under its label. `send` gets the text after each edit.
+pub fn input<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, field: Field, send: (move str) -> Msg) {
+    let frame = FIELD.frame(mut v, t)
+    let has_error = !field.error.is_empty()
+    let base = INPUT.style(t)
+    let style = v.style(ui.Style {
+        color: .Some(t.foreground)
+        caret_ink: .Some(t.foreground)
+        border: if has_error { .Some(t.destructive_text) } else { base.border }
+        pad: ui.Insets.xy(10.0, 7.0)
+        ..base
+    })
+    v.col(key, frame) { mut v =>
+        text(mut v, t, "label", field.label, FIELD_LABEL)
+        v.decorative()
+        v.field("input", field.placeholder, field.value, ui.FieldSpec { h: .Fixed { pt: 32.0 }, style }, send)
+        v.describe_label(field.label)
+        if has_error { text(mut v, t, "error", field.error, FIELD_ERROR) }
+    }
+}
+
+priv const CHOICE: Class = css("w-fit h-7 gap-2 items-center rounded-md")
+priv const CHOICE_LABEL: Class = css("text-[13px]")
+priv const CHECK_OFF: Class = css("size-4 rounded-sm border border-ring bg-background items-center justify-center")
+priv const CHECK_ON: Class = css("size-4 rounded-sm bg-primary items-center justify-center")
+
+/// A checkbox. Clicking the box or its label sends `msg`.
+pub fn checkbox<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_checked: bool, move msg: Msg) {
+    let frame = CHOICE.frame(mut v, t)
+    let mark = if is_checked { CHECK_ON.frame(mut v, t) } else { CHECK_OFF.frame(mut v, t) }
+    v.row(key, frame) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.describe_switch(is_checked)
+        v.row("box", mark) { mut v =>
+            if is_checked { icon(mut v, "check", .Check, 13.0, t.primary_foreground) }
+        }
+        text(mut v, t, "label", label, CHOICE_LABEL)
+        v.decorative()
+    }
+}
+
+priv const RADIO_GROUP: Class = css("w-full gap-1")
+priv const RADIO_OFF: Class = css("size-4 rounded-full border border-ring bg-background items-center justify-center")
+priv const RADIO_ON: Class = css("size-4 rounded-full bg-primary items-center justify-center")
+priv const RADIO_DOT: Class = css("size-1.5 rounded-full bg-primary-foreground")
+
+/// One choice from `options`. `pick` gets the index of the clicked option.
+pub fn radio_group<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, options: [str], selected: u64, pick: (u64) -> Msg,
+) {
+    let group = RADIO_GROUP.frame(mut v, t)
+    let frame = CHOICE.frame(mut v, t)
+    let on = RADIO_ON.frame(mut v, t)
+    let off = RADIO_OFF.frame(mut v, t)
+    let dot = RADIO_DOT.frame(mut v, t)
+    v.col(key, group) { mut v =>
+        for i in 0..options.len() {
+            let is_selected = i == selected
+            v.row_ix(i, frame) { mut v =>
+                v.on_click(pick(i))
+                v.describe_label(options[i])
+                v.describe_radio(is_selected)
+                v.row("circle", if is_selected { on } else { off }) { mut v =>
+                    if is_selected { v.rect("dot", dot) }
+                }
+                text(mut v, t, "label", options[i], CHOICE_LABEL)
+                v.decorative()
+            }
+        }
+    }
+}
+
+priv const SWITCH_THUMB: Class = css("size-3.5 rounded-full transition")
+
+/// An on/off switch with its label on the left.
+pub fn switch<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_on: bool, move msg: Msg) {
+    let frame = SWITCH_ROW.frame(mut v, t)
+    let track = v.style(ui.Style {
+        corners: .Capsule
+        pad: ui.Insets.all(2.0)
+        bg: .Some(if is_on { t.primary } else { t.input })
+    })
+    let thumb_color = if is_on { t.primary_foreground } else if t.is_dark { t.foreground } else { t.background }
+    let thumb_style = SWITCH_THUMB.style(t).with_bg(thumb_color)
+    let thumb = SWITCH_THUMB.frame_with(mut v, thumb_style)
+    let justify: ui.Justify = if is_on { .End } else { .Start }
+    v.row(key, frame) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.describe_switch(is_on)
+        text(mut v, t, "label", label, CHOICE_LABEL)
+        v.decorative()
+        v.row("track", ui.Box { style: track, w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify }) { mut v =>
+            v.rect("thumb", thumb)
+        }
+    }
+}
+priv const SWITCH_ROW: Class = css("w-full h-9 gap-4 items-center justify-between")
+
+priv const SELECT_TRIGGER: Class = css("w-full h-8 px-2.5 gap-2 items-center justify-between rounded-md border border-input bg-background hover:bg-accent")
+priv const SELECT_MENU: Class = css("w-full p-1 rounded-lg border bg-popover shadow-lg")
+priv const SELECT_OPTION: Class = css("w-full h-7 px-2 gap-2 items-center justify-between rounded-md bg-popover hover:bg-accent")
+
+/// A dropdown whose menu floats over the content below it. The app owns `is_open`: `toggle` flips
+/// it, and `pick` gets the chosen index.
+pub fn select<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, options: [str], selected: u64, is_open: bool,
+    move toggle: Msg, pick: (u64) -> Msg,
+) {
+    let trigger = SELECT_TRIGGER.frame(mut v, t)
+    let menu_style = ui.Style { overlay: true, blocks_input: false, ..SELECT_MENU.style(t) }
+    let menu = SELECT_MENU.frame_with(mut v, menu_style)
+    let option = SELECT_OPTION.frame(mut v, t)
+    v.stack(key, ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
+        v.row("trigger", trigger) { mut v =>
+            v.on_click(move toggle)
+            v.describe_label(label)
+            v.describe(if is_open { ui.EXPANDED } else { 0 }, options[selected])
+            text(mut v, t, "value", options[selected], CHOICE_LABEL)
+            v.decorative()
+            icon(mut v, "chevron", .ChevronDown, 14.0, t.muted_foreground)
+        }
+        if is_open {
+            v.col("float", ui.Box { gap: 4.0 }) { mut v =>
+                v.spacer("offset", .Fill, .Fixed { pt: 32.0 })
+                v.col("menu", menu) { mut v =>
+                    for i in 0..options.len() {
+                        v.row_ix(i, option) { mut v =>
+                            v.on_click(pick(i))
+                            v.describe_label(options[i])
+                            v.describe(if i == selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                            text(mut v, t, "label", options[i], CHOICE_LABEL)
+                            v.decorative()
+                            if i == selected { icon(mut v, "check", .Check, 14.0, t.foreground) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

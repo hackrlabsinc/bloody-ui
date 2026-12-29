@@ -1,0 +1,212 @@
+/// Theme colors, and how a `Class` becomes a `ui` box and style.
+namespace bloodyui
+
+/// The colors that class names such as `bg-card` resolve to. Change a field to restyle every
+/// component: `Theme { primary: my_color, ..Theme.dark() }`.
+@derive(Eq)
+pub struct Theme {
+    pub is_dark: bool
+    pub background: ui.Color
+    pub foreground: ui.Color
+    pub card: ui.Color
+    pub card_foreground: ui.Color
+    pub popover: ui.Color
+    pub popover_foreground: ui.Color
+    pub primary: ui.Color
+    pub primary_foreground: ui.Color
+    pub secondary: ui.Color
+    pub secondary_foreground: ui.Color
+    pub muted: ui.Color
+    pub muted_foreground: ui.Color
+    pub accent: ui.Color
+    pub accent_foreground: ui.Color
+    pub destructive: ui.Color
+    pub destructive_foreground: ui.Color
+    /// Destructive text and icons on a page or card background.
+    pub destructive_text: ui.Color
+    pub success: ui.Color
+    pub warning: ui.Color
+    pub info: ui.Color
+    pub brand: ui.Color
+    pub brand_foreground: ui.Color
+    pub border: ui.Color
+    pub input: ui.Color
+    pub ring: ui.Color
+    pub sidebar: ui.Color
+    pub sidebar_accent: ui.Color
+}
+
+priv fn hex(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+pub fn Theme.light() -> Theme {
+    Theme {
+        is_dark: false
+        background: hex(0xffffff)
+        foreground: hex(0x18181b)
+        card: hex(0xffffff)
+        card_foreground: hex(0x18181b)
+        popover: hex(0xffffff)
+        popover_foreground: hex(0x18181b)
+        primary: hex(0x1c1c1f)
+        primary_foreground: hex(0xfafafa)
+        secondary: hex(0xf1f1f3)
+        secondary_foreground: hex(0x27272a)
+        muted: hex(0xf4f4f5)
+        muted_foreground: hex(0x6b6b73)
+        accent: hex(0xf1f1f3)
+        accent_foreground: hex(0x18181b)
+        destructive: hex(0xc4202f)
+        destructive_foreground: hex(0xffffff)
+        destructive_text: hex(0xc4202f)
+        success: hex(0x157a3e)
+        warning: hex(0xa3540a)
+        info: hex(0x2459d3)
+        brand: hex(0xb3122a)
+        brand_foreground: hex(0xffffff)
+        border: hex(0xe7e7ea)
+        input: hex(0xd9d9de)
+        ring: hex(0x8b8b94)
+        sidebar: hex(0xfafafa)
+        sidebar_accent: hex(0xeeeef0)
+    }
+}
+
+pub fn Theme.dark() -> Theme {
+    Theme {
+        is_dark: true
+        background: hex(0x101012)
+        foreground: hex(0xededef)
+        card: hex(0x161618)
+        card_foreground: hex(0xededef)
+        popover: hex(0x1b1b1e)
+        popover_foreground: hex(0xededef)
+        primary: hex(0xededef)
+        primary_foreground: hex(0x141416)
+        secondary: hex(0x242428)
+        secondary_foreground: hex(0xededef)
+        muted: hex(0x1f1f22)
+        muted_foreground: hex(0x9a9aa3)
+        accent: hex(0x242428)
+        accent_foreground: hex(0xededef)
+        destructive: hex(0xc62f3b)
+        destructive_foreground: hex(0xffffff)
+        destructive_text: hex(0xff6b73)
+        success: hex(0x4cc38a)
+        warning: hex(0xe9a23b)
+        info: hex(0x6c9bff)
+        brand: hex(0xe5484d)
+        brand_foreground: hex(0xffffff)
+        border: hex(0x28282c)
+        input: hex(0x36363b)
+        ring: hex(0x71717a)
+        sidebar: hex(0x0b0b0d)
+        sidebar_accent: hex(0x1e1e21)
+    }
+}
+
+pub fn Theme.color(t: Theme, token: Token) -> ui.Color {
+    match token {
+        .None | .Transparent => ui.Color.clear()
+        .Background => t.background
+        .Foreground => t.foreground
+        .Card => t.card
+        .CardForeground => t.card_foreground
+        .Popover => t.popover
+        .PopoverForeground => t.popover_foreground
+        .Primary => t.primary
+        .PrimaryForeground => t.primary_foreground
+        .Secondary => t.secondary
+        .SecondaryForeground => t.secondary_foreground
+        .Muted => t.muted
+        .MutedForeground => t.muted_foreground
+        .Accent => t.accent
+        .AccentForeground => t.accent_foreground
+        .Destructive => t.destructive
+        .DestructiveForeground => t.destructive_foreground
+        .DestructiveText => t.destructive_text
+        .Success => t.success
+        .Warning => t.warning
+        .Info => t.info
+        .Brand => t.brand
+        .BrandForeground => t.brand_foreground
+        .Border => t.border
+        .Input => t.input
+        .Ring => t.ring
+        .Sidebar => t.sidebar
+        .SidebarAccent => t.sidebar_accent
+    }
+}
+
+/// The color for `tint`, or `None` when the class never set one.
+pub fn Theme.tint(t: Theme, tint: Tint) -> Option<ui.Color> {
+    if tint.token is .None { return .None }
+    let color = t.color(tint.token)
+    if tint.percent == 100 { return .Some(color) }
+    .Some(color.scale_alpha(tint.percent.to_f32() / 100.0))
+}
+
+/// The `ui.Style` for `c`. Text without a color uses `foreground`.
+pub fn Class.style(c: Class, t: Theme) -> ui.Style {
+    let (shadow_blur, shadow_dy, shadow_alpha): (f32, f32, f32) = match c.shadow {
+        .None => (0.0, 0.0, 0.0)
+        .Small => (3.0, 1.0, 0.08)
+        .Medium => (12.0, 4.0, 0.14)
+        .Large => (28.0, 10.0, 0.24)
+    }
+    ui.Style {
+        pad: ui.Insets { left: c.pad_left, top: c.pad_top, right: c.pad_right, bottom: c.pad_bottom }
+        radius: c.radius
+        corners: if c.is_capsule { .Capsule } else { .Rounded }
+        border_w: c.border_width
+        border: t.tint(if c.border.token is .None { Tint { token: .Border } } else { c.border })
+        hover_border: t.tint(c.hover_border)
+        bg: .Some(t.tint(c.bg) ?? ui.Color.clear())
+        hover_bg: t.tint(c.hover_bg)
+        pressed_bg: t.tint(c.active_bg)
+        color: .Some(t.tint(c.color) ?? t.foreground)
+        hover_color: t.tint(c.hover_color)
+        font: ui.Font { line_height: c.leading, ..ui.Font.aligned(c.text_size, c.face, c.text_align) }
+        shadow_blur
+        shadow_dy
+        shadow_alpha
+        opacity: c.opacity
+        clip_children: c.clips
+        animate: c.animates
+    }
+}
+
+priv fn Length.sizing(length: Length, auto: ui.Sizing) -> ui.Sizing {
+    match length {
+        .Auto => auto
+        .Full => .Fill
+        .Fit => .Hug
+        .Points(pt) => .Fixed { pt }
+    }
+}
+
+/// The layout box for a container styled with `c`.
+pub fn Class.frame<Msg>(c: Class, mut v: ui.View<Msg>, t: Theme) -> ui.Box {
+    c.frame_with(mut v, c.style(t))
+}
+
+/// Like `frame`, with a style that `c.style` produced and the caller adjusted.
+pub fn Class.frame_with<Msg>(c: Class, mut v: ui.View<Msg>, style: ui.Style) -> ui.Box {
+    ui.Box {
+        style: v.style(style)
+        w: c.width.sizing(.Fill)
+        h: c.height.sizing(.Hug)
+        gap: c.gap
+        min_w: c.min_width
+        max_w: c.max_width
+        min_h: c.min_height
+        max_h: c.max_height
+        align: c.align
+        justify: c.justify
+    }
+}
+
+/// Draws `value` styled with `c`. Use `w-full` to wrap it to the parent's width.
+pub fn text<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, value: str, c: Class) {
+    let style = v.style(c.style(t))
+    v.text_box(key, value, c.width.sizing(.Hug), c.height.sizing(.Hug), style)
+}

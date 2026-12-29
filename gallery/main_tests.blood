@@ -1,0 +1,89 @@
+namespace gallery
+
+/// The gallery on `page`, drawn once without a window.
+fn open_page(mut s: State, page: Page) -> ui.Scene<Msg> {
+    s.page = page
+    let scene = ui.Scene.open<Msg>(1024, 1120.0, 880.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    move scene
+}
+
+fn step(mut scene: ui.Scene<Msg>, s: State) {
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+}
+
+/// The id of a node on the current page, from the path of keys inside its column.
+fn on_page(page: Page, path: [str]) -> ui.Id {
+    let id = ui.key("root").child("layout").child("content-${page.title()}").child("column")
+    for key in path { id = id.child(key) }
+    id
+}
+
+fn cursor_over(page: Page, path: [str]) -> ui.PointerCursor {
+    let s = State {}
+    let scene = open_page(mut s, page)
+    let .Some(rect) = scene.rect_of(on_page(page, path)) else { assert false; return .ResizeNS }
+    scene.input_with(mut s, .Move { x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5 }, draw, on)
+    step(mut scene, s)
+    bloodyui.cursor(scene)
+}
+
+test "every page has a unique title and draws" {
+    for group in page_groups() {
+        for page in group.pages {
+            assert Page.from_title(page.title()) == .Some(page)
+            let s = State {}
+            let scene = open_page(mut s, page)
+            assert scene.rect_of(on_page(page, ["title"])) is .Some(_)
+        }
+    }
+}
+
+test "a sidebar item opens its page" {
+    let s = State {}
+    let scene = open_page(mut s, .Button)
+    let item = ui.key("root").child("layout").child("sidebar").child("nav").child("Display").child("Table")
+    scene.input_with(mut s, .Activate { id: item }, draw, on)
+    assert s.page == .Table
+}
+
+test "escape closes the dialog" {
+    let s = State { has_dialog: true }
+    let scene = open_page(mut s, .Dialog)
+    scene.input_with(mut s, .Key { key: .Escape }, draw, on)
+    assert !s.has_dialog
+}
+
+test "a click outside the dialog closes it, and one inside does not" {
+    let s = State { has_dialog: true }
+    let scene = open_page(mut s, .Dialog)
+    scene.input_with(mut s, .Down { x: 560.0, y: 400.0 }, draw, on)
+    scene.input_with(mut s, .Up { x: 560.0, y: 400.0 }, draw, on)
+    assert s.has_dialog
+    scene.input_with(mut s, .Down { x: 40.0, y: 850.0 }, draw, on)
+    scene.input_with(mut s, .Up { x: 40.0, y: 850.0 }, draw, on)
+    assert !s.has_dialog
+}
+
+test "the pointer is a hand over a button" {
+    assert cursor_over(.Button, ["Variants", "preview", "primary"]) == .Pointer
+}
+
+test "the pointer is an arrow over a disabled button and over plain text" {
+    assert cursor_over(.Button, ["Disabled", "preview", "primary-off"]) == .Default
+    assert cursor_over(.Button, ["title"]) == .Default
+}
+
+test "the pointer is an I-beam over a text field" {
+    assert cursor_over(.Input, ["Default", "preview", "form", "name", "input"]) == .Text
+}
+
+test "the pointer is an arrow around an open dialog" {
+    let s = State { has_dialog: true }
+    let scene = open_page(mut s, .Dialog)
+    scene.input_with(mut s, .Move { x: 40.0, y: 850.0 }, draw, on)
+    step(mut scene, s)
+    assert bloodyui.cursor(scene) == .Default
+}

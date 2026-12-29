@@ -1,0 +1,70 @@
+/// Components that move between views.
+namespace bloodyui
+
+priv const TABS: Class = css("w-fit p-[3px] gap-0.5 rounded-lg bg-muted")
+priv const TAB: Class = css("w-fit h-[26px] px-3 items-center rounded-md")
+priv const TAB_ACTIVE: Class = TAB.with("bg-background shadow-sm")
+priv const TAB_LABEL: Class = css("text-[13px] font-medium text-muted-foreground")
+priv const TAB_LABEL_ACTIVE: Class = TAB_LABEL.with("text-foreground")
+
+/// A row of tabs. `pick` gets the index of the clicked tab.
+pub fn tabs<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, labels: [str], active: u64, pick: (u64) -> Msg) {
+    let frame = TABS.frame(mut v, t)
+    let idle_tab = TAB.frame(mut v, t)
+    let active_tab = TAB_ACTIVE.frame(mut v, t)
+    v.row(key, frame) { mut v =>
+        for i in 0..labels.len() {
+            let is_active = i == active
+            v.row_ix(i, if is_active { active_tab } else { idle_tab }) { mut v =>
+                v.on_click(pick(i))
+                v.describe_label(labels[i])
+                v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                text(mut v, t, "label", labels[i], if is_active { TAB_LABEL_ACTIVE } else { TAB_LABEL })
+                v.decorative()
+            }
+        }
+    }
+}
+
+priv const SIDEBAR: Class = css("w-[232px] h-full bg-sidebar")
+priv const SIDEBAR_GROUP: Class = css("w-full gap-[1px]")
+priv const SIDEBAR_HEADING: Class = css("w-full h-7 px-2 items-center")
+priv const SIDEBAR_HEADING_LABEL: Class = css("text-[11px] font-medium text-muted-foreground")
+priv const SIDEBAR_ITEM: Class = css("w-full h-7 px-2 gap-2 items-center rounded-md hover:bg-sidebar-accent/70")
+priv const SIDEBAR_ITEM_ACTIVE: Class = SIDEBAR_ITEM.with("bg-sidebar-accent hover:bg-sidebar-accent")
+priv const SIDEBAR_LABEL: Class = css("text-[13px] text-foreground/80")
+priv const SIDEBAR_LABEL_ACTIVE: Class = css("text-[13px] font-medium text-foreground")
+
+/// A full-height sidebar with a line on its right edge.
+pub fn sidebar<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, body: (mut ui.View<Msg>) -> ()) {
+    let frame = SIDEBAR.frame(mut v, t)
+    let line = v.style(ui.Style { bg: .Some(t.border) })
+    v.col(key, frame) { mut v => body(mut v) }
+    v.rect("${key}-line", ui.Box { style: line, w: .Fixed { pt: 1.0 }, h: .Fill })
+    v.decorative()
+}
+
+/// A titled group of `sidebar_item`s.
+pub fn sidebar_group<Msg>(mut v: ui.View<Msg>, t: Theme, title: str, body: (mut ui.View<Msg>) -> ()) {
+    let frame = SIDEBAR_GROUP.frame(mut v, t)
+    let heading = SIDEBAR_HEADING.frame(mut v, t)
+    v.col(title, frame) { mut v =>
+        v.row("heading", heading) { mut v =>
+            text(mut v, t, "label", title, SIDEBAR_HEADING_LABEL)
+            v.describe_heading()
+        }
+        body(mut v)
+    }
+}
+
+/// A sidebar row that sends `msg`.
+pub fn sidebar_item<Msg>(mut v: ui.View<Msg>, t: Theme, label: str, is_active: bool, move msg: Msg) {
+    let frame = if is_active { SIDEBAR_ITEM_ACTIVE.frame(mut v, t) } else { SIDEBAR_ITEM.frame(mut v, t) }
+    v.row(label, frame) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        text(mut v, t, "label", label, if is_active { SIDEBAR_LABEL_ACTIVE } else { SIDEBAR_LABEL })
+        v.decorative()
+    }
+}

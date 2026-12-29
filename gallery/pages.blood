@@ -1,0 +1,339 @@
+/// What each gallery page shows.
+namespace gallery
+
+const EXAMPLE: bloodyui.Class = bloodyui.css("w-full gap-3")
+const EXAMPLE_TITLE: bloodyui.Class = bloodyui.css("text-[13px] font-medium text-muted-foreground")
+const PREVIEW: bloodyui.Class = bloodyui.css("w-full p-6 gap-3 rounded-xl border bg-card")
+const PREVIEW_ROW: bloodyui.Class = PREVIEW.with("items-center")
+const FORM: bloodyui.Class = bloodyui.css("w-80 gap-4")
+const BODY: bloodyui.Class = bloodyui.css("text-[13px]")
+const BODY_MUTED: bloodyui.Class = bloodyui.css("w-full text-[13px] leading-5 text-muted-foreground")
+
+/// A titled example with its content in a row.
+fn example_row(mut v: ui.View<Msg>, t: bloodyui.Theme, title: str, body: (mut ui.View<Msg>) -> ()) {
+    let frame = EXAMPLE.frame(mut v, t)
+    let preview = PREVIEW_ROW.frame(mut v, t)
+    v.col(title, frame) { mut v =>
+        bloodyui.text(mut v, t, "title", title, EXAMPLE_TITLE)
+        v.describe_heading()
+        v.row("preview", preview) { mut v => body(mut v) }
+    }
+}
+
+/// A titled example with its content in a column.
+fn example(mut v: ui.View<Msg>, t: bloodyui.Theme, title: str, body: (mut ui.View<Msg>) -> ()) {
+    let frame = EXAMPLE.frame(mut v, t)
+    let preview = PREVIEW.frame(mut v, t)
+    v.col(title, frame) { mut v =>
+        bloodyui.text(mut v, t, "title", title, EXAMPLE_TITLE)
+        v.describe_heading()
+        v.col("preview", preview) { mut v => body(mut v) }
+    }
+}
+
+fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    match s.page {
+        .Colors => draw_colors(mut v, t)
+        .Typography => draw_typography(mut v, t)
+        .Icons => draw_icons(mut v, t)
+        .Button => draw_button_page(s, mut v, t)
+        .Checkbox => example(mut v, t, "Default") { mut v =>
+            bloodyui.checkbox(mut v, t, "checkbox", "Email me about new sign-ins", s.is_checked, .ToggleCheckbox)
+        }
+        .Input => draw_input_page(s, mut v, t)
+        .RadioGroup => example(mut v, t, "Default") { mut v =>
+            bloodyui.radio_group(mut v, t, "radio", ["Everyone", "Workspace members", "Only me"], s.radio, { i => .PickRadio(i) })
+        }
+        .Select => draw_select_page(s, mut v, t)
+        .Switch => draw_switch_page(s, mut v, t)
+        .Avatar => example_row(mut v, t, "Sizes") { mut v =>
+            bloodyui.avatar(mut v, t, "small", "Ada Lovelace", "AL", 24.0)
+            bloodyui.avatar(mut v, t, "medium", "Grace Hopper", "GH", 32.0)
+            bloodyui.avatar(mut v, t, "large", "Alan Turing", "AT", 44.0)
+        }
+        .Badge => example_row(mut v, t, "Tones") { mut v =>
+            bloodyui.badge(mut v, t, "neutral", "Draft", .Neutral)
+            bloodyui.badge(mut v, t, "info", "In review", .Info)
+            bloodyui.badge(mut v, t, "success", "Paid", .Success)
+            bloodyui.badge(mut v, t, "warning", "Due soon", .Warning)
+            bloodyui.badge(mut v, t, "destructive", "Failed", .Destructive)
+        }
+        .Card => draw_card_page(s, mut v, t)
+        .Kbd => example_row(mut v, t, "Keys") { mut v =>
+            bloodyui.kbd(mut v, t, "ctrl", "Ctrl")
+            bloodyui.kbd(mut v, t, "k", "K")
+            bloodyui.kbd(mut v, t, "esc", "Esc")
+        }
+        .Separator => example(mut v, t, "Default") { mut v =>
+            bloodyui.text(mut v, t, "above", "Checking", BODY)
+            bloodyui.separator(mut v, t, "line")
+            bloodyui.text(mut v, t, "below", "Savings", BODY)
+        }
+        .Table => draw_table_page(mut v, t)
+        .Alert => draw_alert_page(mut v, t)
+        .Progress => example(mut v, t, "Values") { mut v =>
+            bloodyui.progress(mut v, t, "low", "Upload", 0.2)
+            bloodyui.progress(mut v, t, "high", "Import", 0.7)
+            bloodyui.progress(mut v, t, "full", "Export", 1.0)
+        }
+        .Skeleton => draw_skeleton_page(mut v, t)
+        .Spinner => example_row(mut v, t, "Sizes") { mut v =>
+            bloodyui.spinner(mut v, t, "small", "Loading", 16.0)
+            bloodyui.spinner(mut v, t, "medium", "Loading", 24.0)
+            bloodyui.spinner(mut v, t, "large", "Loading", 32.0)
+        }
+        .Toast => example_row(mut v, t, "Default") { mut v =>
+            bloodyui.button(mut v, t, "show", "Save changes", bloodyui.ButtonOptions { variant: .Outline }, .ToggleToast)
+        }
+        .Sidebar => draw_sidebar_page(s, mut v, t)
+        .Tabs => draw_tabs_page(s, mut v, t)
+        .Dialog => example_row(mut v, t, "Default") { mut v =>
+            bloodyui.button(mut v, t, "open", "Delete project", bloodyui.ButtonOptions { variant: .Outline }, .ToggleDialog)
+        }
+        .Tooltip => example_row(mut v, t, "Default") { mut v =>
+            bloodyui.tooltip(mut v, t, "tooltip", "Notifications", 32.0) { mut v =>
+                bloodyui.icon_button(mut v, t, "bell", "Notifications", .Bell, bloodyui.ButtonOptions { variant: .Outline }, .Press)
+            }
+        }
+    }
+}
+
+const SWATCH: bloodyui.Class = bloodyui.css("w-full h-14 rounded-lg border")
+const SWATCH_CELL: bloodyui.Class = bloodyui.css("w-full gap-1.5")
+const SWATCH_NAME: bloodyui.Class = bloodyui.css("text-xs text-muted-foreground")
+const COLOR_GRID: bloodyui.Class = bloodyui.css("w-full gap-4")
+
+fn draw_swatches(mut v: ui.View<Msg>, t: bloodyui.Theme, title: str, names: [str]) {
+    let grid = COLOR_GRID.frame(mut v, t)
+    let cell = SWATCH_CELL.frame(mut v, t)
+    let columns: Vec<ui.GridTrack> = [ui.GridTrack.Fr { n: 1.0 } for _ in 0..4]
+    let section = EXAMPLE.frame(mut v, t)
+    v.col(title, section) { mut v =>
+        bloodyui.text(mut v, t, "title", title, EXAMPLE_TITLE)
+        v.describe_heading()
+        v.grid("grid", grid, columns) { mut v =>
+            for name in names {
+                let .Some(token) = bloodyui.Token.from_name(name) else { continue }
+                let swatch = bloodyui.Class { bg: bloodyui.Tint { token }, ..SWATCH.clone() }.frame(mut v, t)
+                v.col(name, cell) { mut v =>
+                    v.rect("swatch", swatch)
+                    v.decorative()
+                    bloodyui.text(mut v, t, "name", name, SWATCH_NAME)
+                }
+            }
+        }
+    }
+}
+
+fn draw_colors(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    draw_swatches(mut v, t, "Surfaces", ["background", "card", "popover", "sidebar", "muted", "secondary", "accent", "sidebar-accent"])
+    draw_swatches(mut v, t, "Text and controls", ["foreground", "muted-foreground", "primary", "primary-foreground", "border", "input", "ring", "brand"])
+    draw_swatches(mut v, t, "Status", ["success", "warning", "info", "destructive", "destructive-text"])
+}
+
+const TYPE_3XL: bloodyui.Class = bloodyui.css("text-3xl font-semibold")
+const TYPE_2XL: bloodyui.Class = bloodyui.css("text-2xl font-semibold")
+const TYPE_XL: bloodyui.Class = bloodyui.css("text-xl font-semibold")
+const TYPE_LG: bloodyui.Class = bloodyui.css("text-lg font-medium")
+const TYPE_BASE: bloodyui.Class = bloodyui.css("text-base")
+const TYPE_SM: bloodyui.Class = bloodyui.css("text-sm")
+const TYPE_XS: bloodyui.Class = bloodyui.css("text-xs")
+const TYPE_MONO: bloodyui.Class = bloodyui.css("text-sm font-mono")
+
+fn draw_typography(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example(mut v, t, "Sizes") { mut v =>
+        bloodyui.text(mut v, t, "3xl", "text-3xl font-semibold", TYPE_3XL)
+        bloodyui.text(mut v, t, "2xl", "text-2xl font-semibold", TYPE_2XL)
+        bloodyui.text(mut v, t, "xl", "text-xl font-semibold", TYPE_XL)
+        bloodyui.text(mut v, t, "lg", "text-lg font-medium", TYPE_LG)
+        bloodyui.text(mut v, t, "base", "text-base", TYPE_BASE)
+        bloodyui.text(mut v, t, "sm", "text-sm", TYPE_SM)
+        bloodyui.text(mut v, t, "xs", "text-xs", TYPE_XS)
+        bloodyui.text(mut v, t, "mono", "text-sm font-mono", TYPE_MONO)
+    }
+}
+
+const ICON_CELL: bloodyui.Class = bloodyui.css("w-full h-20 gap-2.5 items-center justify-center rounded-lg border")
+const ICON_GRID: bloodyui.Class = bloodyui.css("w-full gap-3")
+
+fn draw_icons(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let grid = ICON_GRID.frame(mut v, t)
+    let cell = ICON_CELL.frame(mut v, t)
+    let columns: Vec<ui.GridTrack> = [ui.GridTrack.Fr { n: 1.0 } for _ in 0..5]
+    v.grid("icons", grid, columns) { mut v =>
+        for name in bloodyui.ICONS {
+            let label = "${name}"
+            let short = label["Icon.".len()..label.len()].clone()
+            v.col(short, cell) { mut v =>
+                bloodyui.icon(mut v, "icon", name, 20.0, t.foreground)
+                bloodyui.text(mut v, t, "name", short, SWATCH_NAME)
+            }
+        }
+    }
+}
+
+fn draw_button_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let label = if s.presses == 0 { "Primary" } else { "Pressed ${s.presses}" }
+    example_row(mut v, t, "Variants") { mut v =>
+        bloodyui.button(mut v, t, "primary", label, bloodyui.ButtonOptions {}, .Press)
+        bloodyui.button(mut v, t, "secondary", "Secondary", bloodyui.ButtonOptions { variant: .Secondary }, .Press)
+        bloodyui.button(mut v, t, "outline", "Outline", bloodyui.ButtonOptions { variant: .Outline }, .Press)
+        bloodyui.button(mut v, t, "ghost", "Ghost", bloodyui.ButtonOptions { variant: .Ghost }, .Press)
+        bloodyui.button(mut v, t, "destructive", "Destructive", bloodyui.ButtonOptions { variant: .Destructive }, .Press)
+    }
+    example_row(mut v, t, "Sizes") { mut v =>
+        bloodyui.button(mut v, t, "small", "Small", bloodyui.ButtonOptions { size: .Small }, .Press)
+        bloodyui.button(mut v, t, "medium", "Medium", bloodyui.ButtonOptions {}, .Press)
+        bloodyui.button(mut v, t, "large", "Large", bloodyui.ButtonOptions { size: .Large }, .Press)
+    }
+    example_row(mut v, t, "Icons") { mut v =>
+        bloodyui.button(mut v, t, "new", "New issue", bloodyui.ButtonOptions { icon: .Some(.Plus) }, .Press)
+        bloodyui.button(mut v, t, "copy", "Copy link", bloodyui.ButtonOptions { variant: .Outline, icon: .Some(.Copy) }, .Press)
+        bloodyui.icon_button(mut v, t, "settings", "Settings", .Settings, bloodyui.ButtonOptions { variant: .Outline }, .Press)
+        bloodyui.icon_button(mut v, t, "more", "More", .More, bloodyui.ButtonOptions { variant: .Ghost }, .Press)
+    }
+    example_row(mut v, t, "Disabled") { mut v =>
+        bloodyui.button(mut v, t, "primary-off", "Primary", bloodyui.ButtonOptions { is_disabled: true }, .Press)
+        bloodyui.button(mut v, t, "outline-off", "Outline", bloodyui.ButtonOptions { variant: .Outline, is_disabled: true }, .Press)
+    }
+}
+
+fn draw_input_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let name = bloodyui.Field { label: "Name", value: s.name.clone(), placeholder: "Full name" }
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.input(mut v, t, "name", name, { move name => .EditName(move name) })
+        }
+    }
+    let email_error = if s.email.contains("@") && !s.email.ends_with("@") { "" } else { "Enter an address like ada@example.com" }
+    let email = bloodyui.Field { label: "Email", value: s.email.clone(), placeholder: "ada@example.com", error: email_error }
+    example(mut v, t, "Error") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.input(mut v, t, "email", email, { move email => .EditEmail(move email) })
+        }
+    }
+}
+
+fn draw_select_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.select(
+                mut v, t, "status", "Status", ["Backlog", "In progress", "In review", "Done"], s.select,
+                s.is_select_open, .ToggleSelect, { i => .PickSelect(i) },
+            )
+        }
+    }
+}
+
+fn draw_switch_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.switch(mut v, t, "switch", "Two-factor authentication", s.is_switched, .ToggleSwitch)
+        }
+    }
+}
+
+const BALANCE: bloodyui.Class = bloodyui.css("text-3xl font-semibold")
+
+fn draw_card_page(_s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("cards", ui.Box { gap: 16.0 }) { mut v =>
+        bloodyui.card(mut v, t, "balance", "Balance", .Full) { mut v =>
+            bloodyui.text(mut v, t, "amount", "$12,480.50", BALANCE)
+            bloodyui.badge(mut v, t, "change", "Up 2.4% this month", .Success)
+        }
+        bloodyui.card(mut v, t, "plan", "Plan", .Full) { mut v =>
+            bloodyui.text(mut v, t, "usage", "7 of 10 seats used", BODY_MUTED)
+            bloodyui.progress(mut v, t, "seats", "Seats used", 0.7)
+            bloodyui.button(mut v, t, "add", "Add seats", bloodyui.ButtonOptions { variant: .Outline, size: .Small }, .Press)
+        }
+    }
+}
+
+fn draw_table_page(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let columns: Vec<bloodyui.Column> = [
+        bloodyui.Column { title: "Customer", weight: 2.0 }
+        bloodyui.Column { title: "Status" }
+        bloodyui.Column { title: "Amount", is_right: true }
+    ]
+    let customers: [str; 5] = ["Northwind", "Acme", "Globex", "Initech", "Umbrella"]
+    let amounts: [str; 5] = ["$1,250.00", "$840.00", "$3,920.00", "$96.50", "$410.00"]
+    bloodyui.table(mut v, t, "invoices", columns, 5) { mut v, row, column =>
+        match column {
+            0 => bloodyui.text(mut v, t, "customer", customers[row], BODY)
+            1 => match row {
+                0 | 3 => bloodyui.badge(mut v, t, "status", "Paid", .Success)
+                1 => bloodyui.badge(mut v, t, "status", "Due soon", .Warning)
+                2 => bloodyui.badge(mut v, t, "status", "Failed", .Destructive)
+                _ => bloodyui.badge(mut v, t, "status", "Draft", .Neutral)
+            }
+            _ => bloodyui.text(mut v, t, "amount", amounts[row], BODY)
+        }
+    }
+}
+
+fn draw_alert_page(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("alerts", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.alert(mut v, t, "neutral", .Neutral, "Payouts pause on public holidays", "")
+        bloodyui.alert(mut v, t, "success", .Success, "Bank account linked", "Your first transfer can take three business days.")
+        bloodyui.alert(mut v, t, "warning", .Warning, "Your trial ends on Friday", "Add a card to keep your projects.")
+        bloodyui.alert(mut v, t, "destructive", .Destructive, "Payment failed", "Your bank declined the charge. Try another card.")
+    }
+}
+
+const SKELETON_AVATAR: bloodyui.Class = bloodyui.css("size-10 rounded-full")
+const SKELETON_TITLE: bloodyui.Class = bloodyui.css("w-40 h-3 rounded-sm")
+const SKELETON_LINE: bloodyui.Class = bloodyui.css("w-64 h-3 rounded-sm")
+
+fn draw_skeleton_page(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example_row(mut v, t, "Default") { mut v =>
+        bloodyui.skeleton(mut v, t, "avatar", SKELETON_AVATAR)
+        v.col("lines", ui.Box { gap: 8.0 }) { mut v =>
+            bloodyui.skeleton(mut v, t, "title", SKELETON_TITLE)
+            bloodyui.skeleton(mut v, t, "line", SKELETON_LINE)
+        }
+    }
+}
+
+const SIDEBAR_FRAME: bloodyui.Class = bloodyui.css("w-full h-72 rounded-xl border bg-background overflow-hidden")
+const SIDEBAR_BODY: bloodyui.Class = bloodyui.css("w-full p-2 gap-3")
+
+fn draw_sidebar_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let frame = SIDEBAR_FRAME.frame(mut v, t)
+    let body = SIDEBAR_BODY.frame(mut v, t)
+    let items: [str; 3] = ["Inbox", "My issues", "Projects"]
+    v.row("example", frame) { mut v =>
+        bloodyui.sidebar(mut v, t, "demo") { mut v =>
+            v.col("body", body) { mut v =>
+                bloodyui.sidebar_group(mut v, t, "Workspace") { mut v =>
+                    for i in 0..items.len() {
+                        bloodyui.sidebar_item(mut v, t, items[i], i == s.tab, .PickTab(i))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_tabs_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let labels: [str; 3] = ["Overview", "Activity", "Settings"]
+    example(mut v, t, "Default") { mut v =>
+        bloodyui.tabs(mut v, t, "tabs", labels, s.tab, { i => .PickTab(i) })
+        bloodyui.text(mut v, t, "panel", labels[s.tab], BODY_MUTED)
+    }
+}
+
+const DIALOG_ACTIONS: bloodyui.Class = bloodyui.css("w-full gap-2 justify-end")
+
+fn draw_dialog(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let actions = DIALOG_ACTIONS.frame(mut v, t)
+    bloodyui.dialog(mut v, t, "dialog", "Delete Apollo?", .ToggleDialog) { mut v =>
+        bloodyui.text(mut v, t, "body", "This deletes its 24 issues for everyone. You can't undo it.", BODY_MUTED)
+        v.row("actions", actions) { mut v =>
+            bloodyui.button(mut v, t, "cancel", "Cancel", bloodyui.ButtonOptions { variant: .Outline }, .ToggleDialog)
+            bloodyui.button(mut v, t, "delete", "Delete project", bloodyui.ButtonOptions { variant: .Destructive }, .ToggleDialog)
+        }
+    }
+}

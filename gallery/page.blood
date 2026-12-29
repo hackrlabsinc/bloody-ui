@@ -1,0 +1,85 @@
+/// The gallery's pages, in sidebar order.
+namespace gallery
+
+@derive(Copy, Eq, Show)
+pub enum Page {
+    Colors
+    Typography
+    Icons
+    Button
+    Checkbox
+    Input
+    RadioGroup
+    Select
+    Switch
+    Avatar
+    Badge
+    Card
+    Kbd
+    Separator
+    Table
+    Alert
+    Progress
+    Skeleton
+    Spinner
+    Toast
+    Sidebar
+    Tabs
+    Dialog
+    Tooltip
+}
+
+pub struct PageGroup {
+    pub title: str
+    pub pages: Vec<Page>
+}
+
+pub fn page_groups() -> Vec<PageGroup> {
+    [
+        PageGroup { title: "Foundations", pages: [.Colors, .Typography, .Icons] }
+        PageGroup { title: "Inputs", pages: [.Button, .Checkbox, .Input, .RadioGroup, .Select, .Switch] }
+        PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Kbd, .Separator, .Table] }
+        PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
+        PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
+        PageGroup { title: "Overlays", pages: [.Dialog, .Tooltip] }
+    ]
+}
+
+pub fn Page.title(page: Page) -> str {
+    match page {
+        .Colors => "Colors"
+        .Typography => "Typography"
+        .Icons => "Icons"
+        .Button => "Button"
+        .Checkbox => "Checkbox"
+        .Input => "Input"
+        .RadioGroup => "Radio group"
+        .Select => "Select"
+        .Switch => "Switch"
+        .Avatar => "Avatar"
+        .Badge => "Badge"
+        .Card => "Card"
+        .Kbd => "Kbd"
+        .Separator => "Separator"
+        .Table => "Table"
+        .Alert => "Alert"
+        .Progress => "Progress"
+        .Skeleton => "Skeleton"
+        .Spinner => "Spinner"
+        .Toast => "Toast"
+        .Sidebar => "Sidebar"
+        .Tabs => "Tabs"
+        .Dialog => "Dialog"
+        .Tooltip => "Tooltip"
+    }
+}
+
+/// The page titled `title`.
+pub fn Page.from_title(title: str) -> Option<Page> {
+    for group in page_groups() {
+        for page in group.pages {
+            if page.title() == title { return .Some(page) }
+        }
+    }
+    .None
+}

@@ -1,0 +1,49 @@
+namespace bloodyui
+
+const PANEL: Class = css("w-80 px-3 py-2 gap-2.5 rounded-md border bg-card hover:bg-accent/50")
+const WIDE_PANEL: Class = PANEL.with("px-6 text-[13px]")
+
+fn app_utilities(mut c: Class, word: str) -> bool {
+    match word {
+        "stack" => { c.gap = 32.0; true }
+        _ => false
+    }
+}
+
+const STACKED: Class = css("p-1").with_utilities("stack rounded-lg", app_utilities)
+
+test "classes parse in a const" {
+    assert PANEL.width == .Points(320.0)
+    assert PANEL.pad_left == 12.0
+    assert PANEL.pad_top == 8.0
+    assert PANEL.gap == 10.0
+    assert PANEL.border_width == 1.0
+    assert PANEL.bg.token == .Card
+    assert PANEL.hover_bg == Tint { token: .Accent, percent: 50 }
+}
+
+test "later classes win" {
+    assert WIDE_PANEL.pad_left == 24.0
+    assert WIDE_PANEL.pad_top == 8.0
+    assert WIDE_PANEL.text_size == 13.0
+}
+
+test "apps add their own classes" {
+    assert STACKED.gap == 32.0
+    assert STACKED.pad_left == 4.0
+    assert STACKED.radius == 8.0
+}
+
+test "unknown classes are refused" {
+    for word in ["bg-crad", "px-", "px-two", "text-13", "rounded-3", "hover:px-2", "bg-card/x", "p-1.2.3"] {
+        let c = Class {}
+        assert !c.apply(word)
+    }
+}
+
+test "an opacity scales the theme color" {
+    let theme = Theme.dark()
+    let .Some(color) = theme.tint(Tint { token: .Primary, percent: 50 }) else { assert false; return }
+    assert color.a == 0.5
+    assert color.r == theme.primary.r
+}

@@ -1,0 +1,71 @@
+/// Components that report progress and results.
+namespace bloodyui
+
+priv const ALERT: Class = css("w-full p-4 gap-3 rounded-lg border bg-card")
+priv const ALERT_TITLE: Class = css("text-[13px] font-medium")
+priv const ALERT_BODY: Class = css("w-full text-[13px] leading-5 text-muted-foreground")
+
+/// An inline message. `body` can be empty.
+pub fn alert<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, tone: Tone, title: str, body: str) {
+    let frame = ALERT.frame(mut v, t)
+    v.row(key, frame) { mut v =>
+        icon(mut v, "icon", tone.glyph(), 16.0, t.color(tone.token()))
+        v.col("content", ui.Box { gap: 4.0 }) { mut v =>
+            text(mut v, t, "title", title, ALERT_TITLE)
+            if !body.is_empty() { text(mut v, t, "body", body, ALERT_BODY) }
+        }
+    }
+}
+
+priv const PROGRESS: Class = css("w-full h-1.5 rounded-full bg-secondary overflow-hidden")
+
+/// A progress bar. `value` runs from 0 to 1.
+pub fn progress<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f32) {
+    let share = ui.clamp01(value)
+    let frame = PROGRESS.frame(mut v, t)
+    let bar = v.style(ui.Style { corners: .Capsule, bg: .Some(t.primary) })
+    let tracks: [ui.GridTrack; 2] = [ui.GridTrack.Fr { n: share }, ui.GridTrack.Fr { n: 1.0 - share }]
+    v.grid(key, frame, tracks) { mut v =>
+        v.describe_label(label)
+        v.describe_range(share * 100.0, 0.0, 100.0)
+        v.rect("bar", ui.Box { style: bar, h: .Fixed { pt: 6.0 } })
+        v.space()
+    }
+}
+
+/// A placeholder block for content that is loading.
+pub fn skeleton<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class) {
+    let frame = Class { bg: Tint { token: .Secondary }, ..c.clone() }.frame(mut v, t)
+    v.rect(key, frame)
+    v.decorative()
+}
+
+/// A spinning ring for work of unknown length.
+pub fn spinner<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, size: f32) {
+    let stroke = ui.canvas.StrokeStyle { width: size / 10.0, caps: ui.CAP_ROUND }
+    v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
+        let center = ui.canvas.Pt.new(size * 0.5, size * 0.5)
+        let radius = size * 0.4
+        c.arc(center, radius, 0.0, 6.2831, ui.canvas.StrokeStyle { ink: t.input, ..stroke })
+        c.arc(center, radius, 0.0, 1.7, ui.canvas.StrokeStyle { ink: t.foreground, drift: .Spin { rad_per_s: 6.5 }, ..stroke })
+    }
+    v.describe_image(label)
+}
+
+priv const TOAST: Class = css("w-80 p-3 pl-4 gap-3 items-center rounded-lg border bg-popover shadow-lg")
+
+/// A toast in the bottom right corner. Draw it last, in a stack that fills the window.
+pub fn toast<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, tone: Tone, title: str, move dismiss: Msg) {
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(20.0) })
+    let frame_style = ui.Style { overlay: true, enter_dy: 8.0, fade_enter: true, ..TOAST.style(t) }
+    let frame = TOAST.frame_with(mut v, frame_style)
+    v.col(key, ui.Box { style: layer, h: .Fill, align: .End, justify: .End }) { mut v =>
+        v.row("toast", frame) { mut v =>
+            v.describe_live_polite()
+            icon(mut v, "icon", tone.glyph(), 16.0, t.color(tone.token()))
+            text(mut v, t, "title", title, ALERT_TITLE)
+            v.space()
+            icon_button(mut v, t, "dismiss", "Dismiss", .X, ButtonOptions { variant: .Ghost, size: .Small }, move dismiss)
+        }
+    }
+}

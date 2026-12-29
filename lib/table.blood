@@ -1,0 +1,43 @@
+namespace bloodyui
+
+/// A table column. `weight` is its share of the width.
+pub struct Column {
+    pub title: str
+    pub weight: f32 = 1.0
+    pub is_right: bool = false
+}
+
+priv const TABLE: Class = css("w-full rounded-lg border bg-card overflow-hidden")
+priv const TABLE_HEAD: Class = css("w-full h-9 px-4 gap-4 items-center bg-muted/60")
+priv const TABLE_ROW: Class = css("w-full h-11 px-4 gap-4 items-center hover:bg-muted/50")
+priv const TABLE_TITLE: Class = css("text-xs font-medium text-muted-foreground")
+
+/// A table whose cells come from `cell(view, row, column)`.
+pub fn table<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, columns: [Column], rows: u64,
+    cell: (mut ui.View<Msg>, u64, u64) -> (),
+) {
+    let frame = TABLE.frame(mut v, t)
+    let head = TABLE_HEAD.frame(mut v, t)
+    let row = TABLE_ROW.frame(mut v, t)
+    let tracks: Vec<ui.GridTrack> = [ui.GridTrack.Fr { n: column.weight } for column in columns]
+    v.col(key, frame) { mut v =>
+        v.grid("head", head, tracks) { mut v =>
+            for i in 0..columns.len() {
+                v.row_ix(i, cell_box(columns[i])) { mut v => text(mut v, t, "title", columns[i].title, TABLE_TITLE) }
+            }
+        }
+        for i in 0..rows {
+            separator(mut v, t, "line${i}")
+            v.grid("row${i}", row, tracks) { mut v =>
+                for j in 0..columns.len() {
+                    v.row_ix(j, cell_box(columns[j])) { mut v => cell(mut v, i, j) }
+                }
+            }
+        }
+    }
+}
+
+priv fn cell_box(column: Column) -> ui.Box {
+    ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: if column.is_right { .End } else { .Start } }
+}

@@ -49,14 +49,44 @@
         buildInputs = map lib.getLib nativeLibraries;
         BLOOD_CC = "${clang}/bin/clang";
       };
+
+    # Draws `sans-serif` as Inter and `monospace` as Geist Mono on Linux.
+    fontsConf = pkgs:
+      pkgs.writeText "bloodyui-fonts.conf" ''
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+        <fontconfig>
+          <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+          <dir>${pkgs.inter}/share/fonts</dir>
+          <dir>${pkgs.geist-font}/share/fonts</dir>
+          <match target="pattern">
+            <test qual="any" name="family"><string>sans-serif</string></test>
+            <edit name="family" mode="prepend_first" binding="strong"><string>Inter</string></edit>
+          </match>
+          <match target="pattern">
+            <test qual="any" name="family"><string>monospace</string></test>
+            <edit name="family" mode="prepend_first" binding="strong"><string>Geist Mono</string></edit>
+          </match>
+        </fontconfig>
+      '';
   in {
-    packages = forAllSystems (system: {
+    packages = forAllSystems (system: let
+      pkgs = nixpkgs.legacyPackages.${system};
+    in {
       default = blood-nix.lib.${system}.buildBloodPackage ({
           pname = "bloodyui-gallery";
           version = "0.1.0";
           src = ./.;
           entry = "gallery.main";
           doLint = true;
+        }
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          nativeBuildInputs = [pkgs.makeWrapper];
+          postFixup = ''
+            for program in "$out"/bin/*; do
+              wrapProgram "$program" --set-default FONTCONFIG_FILE ${fontsConf pkgs}
+            done
+          '';
         }
         // uiToolchain system);
     });
@@ -65,8 +95,29 @@
       inherit (self.packages.${system}) default;
     });
 
-    devShells = forAllSystems (system: {
-      default = blood-nix.lib.${system}.mkDevShell ({src = ./.;} // uiToolchain system);
+    apps = forAllSystems (system: let
+      pkgs = nixpkgs.legacyPackages.${system};
+      dev = pkgs.writeShellApplication {
+        name = "bloodyui-dev";
+        runtimeInputs = [pkgs.fswatch];
+        text = builtins.readFile ./dev.sh;
+      };
+    in {
+      dev = {
+        type = "app";
+        program = lib.getExe dev;
+        meta.description = "Open the gallery and rebuild it on every save";
+      };
+    });
+
+    devShells = forAllSystems (system: let
+      pkgs = nixpkgs.legacyPackages.${system};
+    in {
+      default = blood-nix.lib.${system}.mkDevShell ({src = ./.;}
+        // uiToolchain system
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          FONTCONFIG_FILE = fontsConf pkgs;
+        });
     });
 
     formatter = forAllSystems (system: blood-nix.formatter.${system});

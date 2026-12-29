@@ -1,0 +1,53 @@
+/// Components that float above the page.
+namespace bloodyui
+
+priv const DIALOG: Class = css("w-[420px] p-5 gap-4 rounded-xl border bg-popover shadow-lg")
+priv const DIALOG_TITLE: Class = css("text-base font-semibold text-popover-foreground")
+
+/// A modal dialog. Draw it last, in a stack that fills the window. Escape and a click outside both
+/// send `close`.
+pub fn dialog<Msg: std.Clone>(
+    mut v: ui.View<Msg>, t: Theme, key: str, title: str, move close: Msg, body: (mut ui.View<Msg>) -> (),
+) {
+    let black = ui.Color.from_rgb(0x000000, 1.0)
+    let scrim = v.style(ui.Style {
+        overlay: true, fade_enter: true, bg: .Some(black.with_alpha(if t.is_dark { 0.6 } else { 0.32 }))
+    })
+    let panel_style = ui.Style { overlay: true, ..DIALOG.style(t) }
+    let panel = DIALOG.frame_with(mut v, panel_style)
+    v.stack(key, ui.Box { style: scrim, h: .Fill }) { mut v =>
+        v.key(.Escape, ui.Mods {}, close.clone())
+        v.rect("outside", ui.Box { h: .Fill })
+        v.on_click(move close)
+        v.decorative()
+        v.col("center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("panel", panel) { mut v =>
+                v.describe_dialog()
+                text(mut v, t, "title", title, DIALOG_TITLE)
+                v.describe_heading()
+                body(mut v)
+            }
+        }
+    }
+}
+
+priv const TOOLTIP: Class = css("w-fit h-7 px-2 gap-2 items-center rounded-md bg-primary shadow-md")
+priv const TOOLTIP_LABEL: Class = css("text-xs font-medium text-primary-foreground")
+
+/// Shows `label` under `body` while the pointer is over it. `height` is the height of `body`.
+pub fn tooltip<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, height: f32, body: (mut ui.View<Msg>) -> (),
+) {
+    let is_open = v.hover_within(v.scope_id().child(key))
+    let tip_style = ui.Style { overlay: true, blocks_input: false, ..TOOLTIP.style(t) }
+    let tip = TOOLTIP.frame_with(mut v, tip_style)
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: height } }) { mut v =>
+        body(mut v)
+        if is_open {
+            v.col("float", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+                v.spacer("offset", .Fixed { pt: 0.0 }, .Fixed { pt: height })
+                v.row("tip", tip) { mut v => text(mut v, t, "label", label, TOOLTIP_LABEL) }
+            }
+        }
+    }
+}

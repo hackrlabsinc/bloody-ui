@@ -1,0 +1,300 @@
+/// Utility classes, parsed at compile time when `css` initializes a `const`.
+namespace bloodyui
+
+/// One spacing step, in points: `p-1` is 4, `p-2` is 8.
+priv const STEP: f32 = 4.0
+
+/// A named color from the theme.
+@derive(Copy, Eq, Show)
+pub enum Token {
+    None
+    Transparent
+    Background
+    Foreground
+    Card
+    CardForeground
+    Popover
+    PopoverForeground
+    Primary
+    PrimaryForeground
+    Secondary
+    SecondaryForeground
+    Muted
+    MutedForeground
+    Accent
+    AccentForeground
+    Destructive
+    DestructiveForeground
+    DestructiveText
+    Success
+    Warning
+    Info
+    Brand
+    BrandForeground
+    Border
+    Input
+    Ring
+    Sidebar
+    SidebarAccent
+}
+
+/// A theme color with an opacity percentage, such as `primary/90`.
+@derive(Copy, Eq, Show)
+pub struct Tint {
+    pub token: Token = .None
+    pub percent: u32 = 100
+}
+
+/// A box dimension. `Auto` fills the width for containers and hugs everything else.
+@derive(Copy, Eq, Show)
+pub enum Length { Auto, Full, Fit, Points(f32) }
+
+/// The parsed form of a class string.
+@derive(Eq, Show)
+pub struct Class {
+    pub width: Length = .Auto
+    pub height: Length = .Auto
+    pub min_width: f32 = 0.0
+    pub max_width: f32 = 0.0
+    pub min_height: f32 = 0.0
+    pub max_height: f32 = 0.0
+    pub gap: f32 = 0.0
+    pub pad_left: f32 = 0.0
+    pub pad_top: f32 = 0.0
+    pub pad_right: f32 = 0.0
+    pub pad_bottom: f32 = 0.0
+    pub align: ui.Align = .Start
+    pub justify: ui.Justify = .Start
+    pub radius: f32 = 0.0
+    pub is_capsule: bool = false
+    pub border_width: f32 = 0.0
+    pub border: Tint = Tint {}
+    pub hover_border: Tint = Tint {}
+    pub bg: Tint = Tint {}
+    pub hover_bg: Tint = Tint {}
+    pub active_bg: Tint = Tint {}
+    pub color: Tint = Tint {}
+    pub hover_color: Tint = Tint {}
+    pub text_size: f32 = 14.0
+    pub leading: f32 = 0.0
+    pub face: u8 = ui.FACE_REGULAR
+    pub text_align: ui.TextAlign = .Left
+    pub shadow: Shadow = .None
+    pub opacity: f32 = 1.0
+    pub clips: bool = false
+    pub animates: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Shadow { None, Small, Medium, Large }
+
+/// Parses space-separated classes. An unknown class traps, so in a `const` it fails the build.
+pub fn css(classes: str) -> Class {
+    Class {}.with(classes)
+}
+
+/// `base` with more classes on top. Later classes win.
+pub fn Class.with(base: Class, classes: str) -> Class {
+    base.with_utilities(classes, { _, _ => false })
+}
+
+/// Like `with`, but asks `extend` about each class first. `extend` returns whether it handled it.
+pub fn Class.with_utilities(base: Class, classes: str, extend: (mut Class, str) -> bool) -> Class {
+    let class = base.clone()
+    let start: u64 = 0
+    for i in 0..classes.len() + 1 {
+        if i == classes.len() || classes.byte(i) == ' ' {
+            if i > start {
+                let word = classes[start..i].clone()
+                assert extend(mut class, word) || class.apply(word)
+            }
+            start = i + 1
+        }
+    }
+    class
+}
+
+/// Applies one class, and returns whether it exists.
+pub fn Class.apply(mut c: Class, word: str) -> bool {
+    if word.starts_with("hover:") { return apply_hover(mut c, word[6..word.len()].clone()) }
+    if word.starts_with("active:bg-") { return set_tint(mut c.active_bg, word[10..word.len()].clone()) }
+    apply_keyword(mut c, word) || apply_number(mut c, word) || apply_color(mut c, word)
+}
+
+priv fn apply_hover(mut c: Class, word: str) -> bool {
+    if word.starts_with("bg-") { return set_tint(mut c.hover_bg, word[3..word.len()].clone()) }
+    if word.starts_with("text-") { return set_tint(mut c.hover_color, word[5..word.len()].clone()) }
+    if word.starts_with("border-") { return set_tint(mut c.hover_border, word[7..word.len()].clone()) }
+    false
+}
+
+priv fn apply_keyword(mut c: Class, word: str) -> bool {
+    match word {
+        "w-full" => c.width = .Full
+        "w-fit" => c.width = .Fit
+        "h-full" => c.height = .Full
+        "h-fit" => c.height = .Fit
+        "items-start" => c.align = .Start
+        "items-center" => c.align = .Center
+        "items-end" => c.align = .End
+        "items-baseline" => c.align = .Baseline
+        "justify-start" => c.justify = .Start
+        "justify-center" => c.justify = .Center
+        "justify-end" => c.justify = .End
+        "justify-between" => c.justify = .SpaceBetween
+        "rounded-none" => { c.radius = 0.0; c.is_capsule = false }
+        "rounded-sm" => c.radius = 4.0
+        "rounded-md" => c.radius = 6.0
+        "rounded-lg" => c.radius = 8.0
+        "rounded-xl" => c.radius = 12.0
+        "rounded-full" => c.is_capsule = true
+        "border" => c.border_width = 1.0
+        "text-left" => c.text_align = .Left
+        "text-center" => c.text_align = .Center
+        "text-right" => c.text_align = .Right
+        "text-xs" => c.text_size = 12.0
+        "text-sm" => c.text_size = 14.0
+        "text-base" => c.text_size = 16.0
+        "text-lg" => c.text_size = 18.0
+        "text-xl" => c.text_size = 20.0
+        "text-2xl" => c.text_size = 24.0
+        "text-3xl" => c.text_size = 30.0
+        "font-normal" => c.face = ui.FACE_REGULAR
+        "font-medium" => c.face = ui.FACE_MEDIUM
+        "font-semibold" => c.face = ui.FACE_SEMIBOLD
+        "font-bold" => c.face = ui.FACE_BOLD
+        "font-mono" => c.face = ui.FACE_MONO
+        "shadow-none" => c.shadow = .None
+        "shadow-sm" => c.shadow = .Small
+        "shadow-md" => c.shadow = .Medium
+        "shadow-lg" => c.shadow = .Large
+        "overflow-hidden" => c.clips = true
+        "transition" => c.animates = true
+        _ => return false
+    }
+    true
+}
+
+/// Handles `name-value`, where the value is a spacing step or an exact `[13px]`.
+priv fn apply_number(mut c: Class, word: str) -> bool {
+    let .Some(dash) = last_dash(word) else { return false }
+    let name = word[0..dash].clone()
+    let raw = word[dash + 1..word.len()].clone()
+    let is_exact = raw.starts_with("[") && raw.ends_with("px]")
+    let digits = if is_exact { raw[1..raw.len() - 3].clone() } else { raw.clone() }
+    let .Some(number) = parse_number(digits) else { return false }
+    let points = if is_exact { number } else { number * STEP }
+    match name {
+        "p" => { c.pad_left = points; c.pad_right = points; c.pad_top = points; c.pad_bottom = points }
+        "px" => { c.pad_left = points; c.pad_right = points }
+        "py" => { c.pad_top = points; c.pad_bottom = points }
+        "pl" => c.pad_left = points
+        "pr" => c.pad_right = points
+        "pt" => c.pad_top = points
+        "pb" => c.pad_bottom = points
+        "gap" => c.gap = points
+        "w" => c.width = .Points(points)
+        "h" => c.height = .Points(points)
+        "size" => { c.width = .Points(points); c.height = .Points(points) }
+        "min-w" => c.min_width = points
+        "max-w" => c.max_width = points
+        "min-h" => c.min_height = points
+        "max-h" => c.max_height = points
+        "leading" => c.leading = points
+        "border" => c.border_width = number
+        "opacity" => c.opacity = number / 100.0
+        "text" => { if !is_exact { return false }; c.text_size = number }
+        "rounded" => { if !is_exact { return false }; c.radius = number }
+        _ => return false
+    }
+    true
+}
+
+priv fn apply_color(mut c: Class, word: str) -> bool {
+    if word.starts_with("bg-") { return set_tint(mut c.bg, word[3..word.len()].clone()) }
+    if word.starts_with("text-") { return set_tint(mut c.color, word[5..word.len()].clone()) }
+    if word.starts_with("border-") { return set_tint(mut c.border, word[7..word.len()].clone()) }
+    false
+}
+
+/// Reads `muted` or `muted/50` into `tint`.
+priv fn set_tint(mut tint: Tint, value: str) -> bool {
+    let name = value.clone()
+    let percent: u32 = 100
+    for i in 0..value.len() {
+        if value.byte(i) == '/' {
+            let .Some(number) = parse_number(value[i + 1..value.len()].clone()) else { return false }
+            name = value[0..i].clone()
+            percent = number.to_u32()
+        }
+    }
+    let .Some(token) = Token.from_name(name) else { return false }
+    tint = Tint { token, percent }
+    true
+}
+
+pub fn Token.from_name(name: str) -> Option<Token> {
+    match name {
+        "transparent" => .Some(.Transparent)
+        "background" => .Some(.Background)
+        "foreground" => .Some(.Foreground)
+        "card" => .Some(.Card)
+        "card-foreground" => .Some(.CardForeground)
+        "popover" => .Some(.Popover)
+        "popover-foreground" => .Some(.PopoverForeground)
+        "primary" => .Some(.Primary)
+        "primary-foreground" => .Some(.PrimaryForeground)
+        "secondary" => .Some(.Secondary)
+        "secondary-foreground" => .Some(.SecondaryForeground)
+        "muted" => .Some(.Muted)
+        "muted-foreground" => .Some(.MutedForeground)
+        "accent" => .Some(.Accent)
+        "accent-foreground" => .Some(.AccentForeground)
+        "destructive" => .Some(.Destructive)
+        "destructive-foreground" => .Some(.DestructiveForeground)
+        "destructive-text" => .Some(.DestructiveText)
+        "success" => .Some(.Success)
+        "warning" => .Some(.Warning)
+        "info" => .Some(.Info)
+        "brand" => .Some(.Brand)
+        "brand-foreground" => .Some(.BrandForeground)
+        "border" => .Some(.Border)
+        "input" => .Some(.Input)
+        "ring" => .Some(.Ring)
+        "sidebar" => .Some(.Sidebar)
+        "sidebar-accent" => .Some(.SidebarAccent)
+        _ => .None
+    }
+}
+
+priv fn last_dash(word: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..word.len() {
+        if word.byte(i) == '-' { found = .Some(i) }
+    }
+    found
+}
+
+/// Parses digits with an optional fraction, such as `2.5`.
+priv fn parse_number(digits: str) -> Option<f32> {
+    if digits.is_empty() { return .None }
+    let value: f32 = 0.0
+    let place: f32 = 0.0
+    for i in 0..digits.len() {
+        let byte = digits.byte(i)
+        if byte == '.' {
+            if place > 0.0 { return .None }
+            place = 1.0
+        } else {
+            if byte < '0' || byte > '9' { return .None }
+            let digit = (byte - '0').to_f32()
+            if place > 0.0 {
+                place = place * 0.1
+                value = value + digit * place
+            } else {
+                value = value * 10.0 + digit
+            }
+        }
+    }
+    .Some(value)
+}

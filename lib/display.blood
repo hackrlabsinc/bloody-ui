@@ -1,0 +1,86 @@
+/// Components that show content and take no input.
+namespace bloodyui
+
+@derive(Copy, Eq, Show)
+pub enum Tone { Neutral, Success, Warning, Info, Destructive }
+
+fn Tone.token(tone: Tone) -> Token {
+    match tone {
+        .Neutral => .MutedForeground
+        .Success => .Success
+        .Warning => .Warning
+        .Info => .Info
+        .Destructive => .DestructiveText
+    }
+}
+
+fn Tone.glyph(tone: Tone) -> Icon {
+    match tone {
+        .Neutral | .Info => .Info
+        .Success => .CircleCheck
+        .Warning => .TriangleAlert
+        .Destructive => .CircleAlert
+    }
+}
+
+priv const BADGE: Class = css("w-fit h-[22px] px-2 gap-1.5 items-center rounded-full border text-xs font-medium")
+priv const DOT: Class = css("size-1.5 rounded-full")
+
+/// A small status label. The tone colors its dot, so the text stays readable.
+pub fn badge<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, tone: Tone) {
+    let frame = BADGE.frame(mut v, t)
+    v.row(key, frame) { mut v =>
+        if !(tone is .Neutral) {
+            let dot = Class { bg: Tint { token: tone.token() }, ..DOT.clone() }.frame(mut v, t)
+            v.rect("dot", dot)
+            v.decorative()
+        }
+        text(mut v, t, "label", label, BADGE_LABEL)
+    }
+}
+priv const BADGE_LABEL: Class = css("text-xs font-medium")
+
+priv const AVATAR: Class = css("rounded-full bg-secondary items-center justify-center")
+
+/// A round avatar with up to two initials.
+pub fn avatar<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, name: str, initials: str, size: f32) {
+    let class = Class { width: .Points(size), height: .Points(size), ..AVATAR.clone() }
+    let frame = class.frame(mut v, t)
+    v.row(key, frame) { mut v =>
+        v.describe_image(name)
+        text(mut v, t, "initials", initials, Class { text_size: size * 0.38, ..AVATAR_LABEL.clone() })
+        v.decorative()
+    }
+}
+priv const AVATAR_LABEL: Class = css("font-medium text-secondary-foreground")
+
+priv const CARD: Class = css("p-5 gap-4 rounded-xl border bg-card shadow-sm")
+priv const CARD_TITLE: Class = css("text-sm font-semibold text-card-foreground")
+
+/// A bordered surface with a title.
+pub fn card<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, title: str, width: Length, body: (mut ui.View<Msg>) -> ()) {
+    let frame = Class { width, ..CARD.clone() }.frame(mut v, t)
+    v.col(key, frame) { mut v =>
+        text(mut v, t, "title", title, CARD_TITLE)
+        v.describe_heading()
+        body(mut v)
+    }
+}
+
+priv const SEPARATOR: Class = css("w-full h-[1px] bg-border")
+
+pub fn separator<Msg>(mut v: ui.View<Msg>, t: Theme, key: str) {
+    let frame = SEPARATOR.frame(mut v, t)
+    v.rect(key, frame)
+    v.decorative()
+}
+
+priv const KBD: Class = css("w-fit h-5 min-w-5 px-1.5 items-center justify-center rounded-sm border bg-muted")
+priv const KBD_LABEL: Class = css("text-[11px] font-medium text-muted-foreground")
+
+/// A keyboard key.
+pub fn kbd<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str) {
+    let frame = KBD.frame(mut v, t)
+    v.row(key, frame) { mut v => text(mut v, t, "label", label, KBD_LABEL) }
+}
+

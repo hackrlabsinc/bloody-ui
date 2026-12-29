@@ -1,0 +1,33 @@
+/// The event loop, which also matches the pointer's shape to what is under it.
+namespace bloodyui
+
+/// The pointer shape for the control under the pointer in `scene`: an I-beam over a text field, a
+/// hand over any other enabled control and an arrow elsewhere. A clickable node marked
+/// `decorative`, such as the area around a dialog, keeps the arrow.
+pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> ui.PointerCursor {
+    let .Some(node) = scene.a11y.node(scene.hovered()) else { return .Default }
+    if node.role is .TextField { .Text } else { .Pointer }
+}
+
+/// Runs `window` until it closes. Use this instead of `ui.Window.run_with`, which never changes
+/// the pointer.
+pub fn run<S, Msg: std.Clone + std.Storable>(
+    mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, draw: (S, mut ui.View<Msg>) -> (),
+    on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
+) needs { ui.WindowHost } {
+    let no_event = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
+    let events = std.buf.filled<ui.engine.HostEvent>(32, no_event)
+    let was_active = false
+    loop {
+        let frame = scene.step_host_with(state, mut window, draw)
+        let active = scene.wants_frame()
+        // One idle frame after an animation ends tells the host to stop its frame timer.
+        if !(frame is .Idle) || window.has_pending_submit() || was_active && !active {
+            let _ = window.present(mut scene, frame, active)
+        }
+        was_active = active
+        let _ = window.set_cursor(cursor(scene))
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 32)
+        if !window.poll_inputs_with(16, mut into, mut scene, mut state, ui.OutlineText {}, draw, on) { break }
+    }
+}

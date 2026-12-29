@@ -1,0 +1,153 @@
+/// Stroke icons on a 24-unit grid, drawn as vectors so they look the same on every platform.
+namespace bloodyui
+
+@derive(Copy, Eq, Show)
+pub enum Icon {
+    ArrowRight
+    Bell
+    Check
+    ChevronDown
+    ChevronRight
+    Circle
+    CircleAlert
+    CircleCheck
+    Copy
+    Inbox
+    Info
+    Layers
+    Minus
+    Moon
+    More
+    Plus
+    Search
+    Settings
+    Sun
+    Trash
+    TriangleAlert
+    User
+    X
+}
+
+pub const ICONS: [Icon; 23] = [
+    .ArrowRight, .Bell, .Check, .ChevronDown, .ChevronRight, .Circle, .CircleAlert, .CircleCheck,
+    .Copy, .Inbox, .Info, .Layers, .Minus, .Moon, .More, .Plus, .Search, .Settings, .Sun, .Trash,
+    .TriangleAlert, .User, .X,
+]
+
+/// One piece of an icon. Arc angles are degrees, clockwise from the right.
+@derive(Copy)
+priv enum Segment {
+    Line(f32, f32, f32, f32)
+    Curve(f32, f32, f32, f32, f32, f32)
+    Arc(f32, f32, f32, f32, f32)
+}
+
+priv const ARROW_RIGHT: [Segment; 3] = [.Line(5.0, 12.0, 19.0, 12.0), .Line(12.0, 5.0, 19.0, 12.0), .Line(19.0, 12.0, 12.0, 19.0)]
+priv const BELL: [Segment; 6] = [
+    .Arc(12.0, 9.0, 6.0, 180.0, 360.0), .Curve(6.0, 9.0, 6.0, 14.0, 4.0, 17.0), .Curve(18.0, 9.0, 18.0, 14.0, 20.0, 17.0),
+    .Line(4.0, 17.0, 20.0, 17.0), .Curve(10.0, 20.5, 12.0, 22.0, 14.0, 20.5), .Line(12.0, 2.5, 12.0, 3.0),
+]
+priv const CHECK: [Segment; 2] = [.Line(5.0, 12.5, 9.5, 17.0), .Line(9.5, 17.0, 19.0, 7.0)]
+priv const CHEVRON_DOWN: [Segment; 2] = [.Line(6.0, 9.0, 12.0, 15.0), .Line(12.0, 15.0, 18.0, 9.0)]
+priv const CHEVRON_RIGHT: [Segment; 2] = [.Line(9.0, 6.0, 15.0, 12.0), .Line(15.0, 12.0, 9.0, 18.0)]
+priv const CIRCLE: [Segment; 1] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0)]
+priv const CIRCLE_ALERT: [Segment; 3] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Line(12.0, 8.0, 12.0, 12.5), .Line(12.0, 16.0, 12.0, 16.1)]
+priv const CIRCLE_CHECK: [Segment; 3] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Line(8.5, 12.2, 11.0, 14.7), .Line(11.0, 14.7, 15.5, 9.8)]
+priv const COPY: [Segment; 12] = [
+    .Line(11.0, 9.0, 19.0, 9.0), .Arc(19.0, 11.0, 2.0, 270.0, 360.0), .Line(21.0, 11.0, 21.0, 19.0),
+    .Arc(19.0, 19.0, 2.0, 0.0, 90.0), .Line(19.0, 21.0, 11.0, 21.0), .Arc(11.0, 19.0, 2.0, 90.0, 180.0),
+    .Line(9.0, 19.0, 9.0, 11.0), .Arc(11.0, 11.0, 2.0, 180.0, 270.0),
+    .Curve(5.0, 15.0, 3.0, 15.0, 3.0, 13.0), .Line(3.0, 13.0, 3.0, 5.0), .Curve(3.0, 5.0, 3.0, 3.0, 5.0, 3.0),
+    .Line(5.0, 3.0, 13.0, 3.0),
+]
+priv const INBOX: [Segment; 11] = [
+    .Line(3.0, 13.0, 8.0, 13.0), .Line(8.0, 13.0, 10.0, 16.0), .Line(10.0, 16.0, 14.0, 16.0), .Line(14.0, 16.0, 16.0, 13.0),
+    .Line(16.0, 13.0, 21.0, 13.0), .Line(3.0, 13.0, 6.0, 5.0), .Line(6.0, 5.0, 18.0, 5.0), .Line(18.0, 5.0, 21.0, 13.0),
+    .Line(21.0, 13.0, 21.0, 19.0), .Line(21.0, 19.0, 3.0, 19.0), .Line(3.0, 19.0, 3.0, 13.0),
+]
+priv const INFO: [Segment; 3] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Line(12.0, 11.5, 12.0, 16.0), .Line(12.0, 8.0, 12.0, 8.1)]
+priv const LAYERS: [Segment; 8] = [
+    .Line(12.0, 3.0, 21.0, 8.0), .Line(21.0, 8.0, 12.0, 13.0), .Line(12.0, 13.0, 3.0, 8.0), .Line(3.0, 8.0, 12.0, 3.0),
+    .Line(3.0, 12.5, 12.0, 17.5), .Line(12.0, 17.5, 21.0, 12.5), .Line(3.0, 17.0, 12.0, 22.0), .Line(12.0, 22.0, 21.0, 17.0),
+]
+priv const MINUS: [Segment; 1] = [.Line(5.0, 12.0, 19.0, 12.0)]
+priv const MOON: [Segment; 2] = [.Arc(12.0, 12.0, 9.0, 0.0, 270.0), .Arc(16.5, 7.5, 6.36, 45.0, 225.0)]
+priv const MORE: [Segment; 3] = [.Arc(5.0, 12.0, 0.6, 0.0, 360.0), .Arc(12.0, 12.0, 0.6, 0.0, 360.0), .Arc(19.0, 12.0, 0.6, 0.0, 360.0)]
+priv const PLUS: [Segment; 2] = [.Line(12.0, 5.0, 12.0, 19.0), .Line(5.0, 12.0, 19.0, 12.0)]
+priv const SEARCH: [Segment; 2] = [.Arc(11.0, 11.0, 7.0, 0.0, 360.0), .Line(16.2, 16.2, 21.0, 21.0)]
+priv const SETTINGS: [Segment; 6] = [
+    .Line(3.0, 8.0, 12.0, 8.0), .Arc(15.0, 8.0, 3.0, 0.0, 360.0), .Line(18.0, 8.0, 21.0, 8.0),
+    .Line(3.0, 16.0, 6.0, 16.0), .Arc(9.0, 16.0, 3.0, 0.0, 360.0), .Line(12.0, 16.0, 21.0, 16.0),
+]
+priv const SUN: [Segment; 9] = [
+    .Arc(12.0, 12.0, 4.0, 0.0, 360.0), .Line(12.0, 2.5, 12.0, 4.5), .Line(12.0, 19.5, 12.0, 21.5), .Line(2.5, 12.0, 4.5, 12.0),
+    .Line(19.5, 12.0, 21.5, 12.0), .Line(5.3, 5.3, 6.7, 6.7), .Line(17.3, 17.3, 18.7, 18.7), .Line(5.3, 18.7, 6.7, 17.3),
+    .Line(17.3, 6.7, 18.7, 5.3),
+]
+priv const TRASH: [Segment; 9] = [
+    .Line(4.0, 6.0, 20.0, 6.0), .Line(6.0, 6.0, 7.0, 21.0), .Line(7.0, 21.0, 17.0, 21.0), .Line(17.0, 21.0, 18.0, 6.0),
+    .Line(9.0, 6.0, 9.0, 3.0), .Line(9.0, 3.0, 15.0, 3.0), .Line(15.0, 3.0, 15.0, 6.0), .Line(10.0, 11.0, 10.0, 16.5),
+    .Line(14.0, 11.0, 14.0, 16.5),
+]
+priv const TRIANGLE_ALERT: [Segment; 5] = [
+    .Line(12.0, 3.5, 21.5, 20.0), .Line(21.5, 20.0, 2.5, 20.0), .Line(2.5, 20.0, 12.0, 3.5), .Line(12.0, 9.5, 12.0, 13.5),
+    .Line(12.0, 16.8, 12.0, 16.9),
+]
+priv const USER: [Segment; 2] = [.Arc(12.0, 8.0, 4.0, 0.0, 360.0), .Arc(12.0, 21.0, 7.0, 180.0, 360.0)]
+priv const X: [Segment; 2] = [.Line(6.0, 6.0, 18.0, 18.0), .Line(18.0, 6.0, 6.0, 18.0)]
+
+priv fn paint_segments(mut c: ui.canvas.Ctx, segments: [Segment], unit: f32, stroke: ui.canvas.StrokeStyle) {
+    for segment in segments {
+        match segment {
+            .Line(x0, y0, x1, y1) => {
+                c.line(ui.canvas.Pt.new(x0 * unit, y0 * unit), ui.canvas.Pt.new(x1 * unit, y1 * unit), stroke)
+            }
+            .Curve(x0, y0, x1, y1, x2, y2) => {
+                c.quad_bezier(
+                    ui.canvas.Pt.new(x0 * unit, y0 * unit),
+                    ui.canvas.Pt.new(x1 * unit, y1 * unit),
+                    ui.canvas.Pt.new(x2 * unit, y2 * unit),
+                    stroke,
+                )
+            }
+            .Arc(x, y, radius, from, to) => {
+                let radians: f32 = 0.017453292
+                c.arc(ui.canvas.Pt.new(x * unit, y * unit), radius * unit, from * radians, to * radians, stroke)
+            }
+        }
+    }
+}
+
+/// Draws a decorative icon in a `size` point square. Label the control that holds it.
+pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui.Color) {
+    let unit = size / 24.0
+    let stroke = ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        match name {
+            .ArrowRight => paint_segments(mut c, ARROW_RIGHT, unit, stroke)
+            .Bell => paint_segments(mut c, BELL, unit, stroke)
+            .Check => paint_segments(mut c, CHECK, unit, stroke)
+            .ChevronDown => paint_segments(mut c, CHEVRON_DOWN, unit, stroke)
+            .ChevronRight => paint_segments(mut c, CHEVRON_RIGHT, unit, stroke)
+            .Circle => paint_segments(mut c, CIRCLE, unit, stroke)
+            .CircleAlert => paint_segments(mut c, CIRCLE_ALERT, unit, stroke)
+            .CircleCheck => paint_segments(mut c, CIRCLE_CHECK, unit, stroke)
+            .Copy => paint_segments(mut c, COPY, unit, stroke)
+            .Inbox => paint_segments(mut c, INBOX, unit, stroke)
+            .Info => paint_segments(mut c, INFO, unit, stroke)
+            .Layers => paint_segments(mut c, LAYERS, unit, stroke)
+            .Minus => paint_segments(mut c, MINUS, unit, stroke)
+            .Moon => paint_segments(mut c, MOON, unit, stroke)
+            .More => paint_segments(mut c, MORE, unit, stroke)
+            .Plus => paint_segments(mut c, PLUS, unit, stroke)
+            .Search => paint_segments(mut c, SEARCH, unit, stroke)
+            .Settings => paint_segments(mut c, SETTINGS, unit, stroke)
+            .Sun => paint_segments(mut c, SUN, unit, stroke)
+            .Trash => paint_segments(mut c, TRASH, unit, stroke)
+            .TriangleAlert => paint_segments(mut c, TRIANGLE_ALERT, unit, stroke)
+            .User => paint_segments(mut c, USER, unit, stroke)
+            .X => paint_segments(mut c, X, unit, stroke)
+        }
+    }
+    v.decorative()
+}

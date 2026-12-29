@@ -1,19 +1,84 @@
 namespace bloodyui
 
-/// Draws a filled button that sends `msg` when activated.
-pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let fill = ui.Color.from_rgb(0xb3122au32, 1.0)
-    let white = ui.Color.from_rgb(0xffffffu32, 1.0)
-    let black = ui.Color.from_rgb(0x000000u32, 1.0)
-    let style = v.style(ui.Style {
-        font: ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center)
-        color: .Some(white)
-        bg: .Some(fill)
-        hover_bg: .Some(ui.Color.over_srgb(fill, black, 0.12))
-        pressed_bg: .Some(ui.Color.over_srgb(fill, black, 0.24))
-        radius: 8.0
-        pad: ui.Insets.xy(16.0, 9.0)
-        focus_for: v.scope_id().child(key)
-    })
-    v.button_box(key, label, .Hug, .Fixed { pt: 40.0 }, style, move msg)
+@derive(Copy, Eq, Show)
+pub enum ButtonVariant { Primary, Secondary, Outline, Ghost, Destructive }
+
+@derive(Copy, Eq, Show)
+pub enum ButtonSize { Small, Medium, Large }
+
+@derive(Copy)
+pub struct ButtonOptions {
+    pub variant: ButtonVariant = .Primary
+    pub size: ButtonSize = .Medium
+    pub icon: Option<Icon> = .None
+    pub is_disabled: bool = false
+}
+
+priv const BUTTON: Class = css("w-fit items-center justify-center rounded-md font-medium")
+priv const BUTTON_PRIMARY: Class = BUTTON.with("bg-primary text-primary-foreground hover:bg-primary/88 active:bg-primary/76")
+priv const BUTTON_SECONDARY: Class = BUTTON.with("bg-secondary text-secondary-foreground hover:bg-input active:bg-input")
+priv const BUTTON_OUTLINE: Class = BUTTON.with("border border-input bg-background hover:bg-accent active:bg-input")
+priv const BUTTON_GHOST: Class = BUTTON.with("hover:bg-accent active:bg-input")
+priv const BUTTON_DESTRUCTIVE: Class = BUTTON.with("bg-destructive text-destructive-foreground hover:bg-destructive/88 active:bg-destructive/76")
+
+priv fn ButtonVariant.class(variant: ButtonVariant) -> Class {
+    match variant {
+        .Primary => BUTTON_PRIMARY
+        .Secondary => BUTTON_SECONDARY
+        .Outline => BUTTON_OUTLINE
+        .Ghost => BUTTON_GHOST
+        .Destructive => BUTTON_DESTRUCTIVE
+    }
+}
+
+/// A button that sends `msg`. A disabled button sends nothing.
+pub fn button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, options: ButtonOptions, move msg: Msg) {
+    let (height, pad, gap, text_size, icon_size): (f32, f32, f32, f32, f32) = match options.size {
+        .Small => (28.0, 10.0, 6.0, 12.0, 14.0)
+        .Medium => (32.0, 12.0, 6.0, 13.0, 16.0)
+        .Large => (40.0, 16.0, 8.0, 14.0, 18.0)
+    }
+    let class = Class {
+        height: .Points(height), pad_left: pad, pad_right: pad, gap, text_size
+        ..options.variant.class()
+    }
+    draw_button(mut v, t, key, label, class, icon_size, options, true, move msg)
+}
+
+/// A square button that shows only an icon. `label` names it for screen readers.
+pub fn icon_button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, name: Icon, options: ButtonOptions, move msg: Msg) {
+    let (side, icon_size): (f32, f32) = match options.size {
+        .Small => (28.0, 14.0)
+        .Medium => (32.0, 16.0)
+        .Large => (40.0, 18.0)
+    }
+    let class = Class { height: .Points(side), width: .Points(side), ..options.variant.class() }
+    draw_button(mut v, t, key, label, class, icon_size, ButtonOptions { icon: .Some(name), ..options }, false, move msg)
+}
+
+priv fn draw_button<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, class: Class, icon_size: f32,
+    options: ButtonOptions, shows_label: bool, move msg: Msg,
+) {
+    let base = class.style(t)
+    let ink = base.color ?? t.foreground
+    let style = if options.is_disabled {
+        ui.Style { opacity: 0.45, hover_bg: .None, pressed_bg: .None, ..base }
+    } else { base }
+    let frame = class.frame_with(mut v, style)
+    let label_style = v.style(ui.Style { color: .Some(ink), font: base.font })
+    v.row(key, frame) { mut v =>
+        if options.is_disabled {
+            let _ = move msg
+            v.describe(ui.DISABLED, "")
+        } else {
+            v.on_click(move msg)
+        }
+        v.describe_label(label)
+        if options.icon is .Some(name) { icon(mut v, "icon", name, icon_size, ink) }
+        if shows_label {
+            v.text("label", label, label_style)
+            v.decorative()
+        }
+    }
 }

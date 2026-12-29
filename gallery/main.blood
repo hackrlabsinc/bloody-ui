@@ -1,23 +1,147 @@
+/// A window with a page for every `bloodyui` component.
+///
+/// `--page "Radio group"` opens a page, `--light` starts in the light theme and `--open` starts
+/// with the menus and overlays open.
 namespace gallery
 
-@derive(Copy, Eq) enum Msg { Press }
-@derive(Copy) struct State { presses: u64 = 0 }
+pub enum Msg {
+    ShowPage(Page)
+    ToggleTheme
+    Press
+    ToggleCheckbox
+    ToggleSwitch
+    PickRadio(u64)
+    ToggleSelect
+    PickSelect(u64)
+    PickTab(u64)
+    EditName(str)
+    EditEmail(str)
+    ToggleDialog
+    ToggleToast
+}
 
-fn draw(s: State, mut v: ui.View<Msg>) {
-    let theme = ui.Theme.dark()
-    let root = v.style(ui.Style { bg: .Some(theme.bg), pad: ui.Insets.all(28.0) })
-    let label = if s.presses == 0 { "Press me" } else { "Pressed ${s.presses}" }
-    v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
-        v.text("button-title", "Button", ui.StyleId.none())
-        bloodyui.button(mut v, "button", label, .Press)
+pub struct State {
+    pub page: Page = .Button
+    pub is_dark: bool = true
+    pub presses: u64 = 0
+    pub is_checked: bool = true
+    pub is_switched: bool = true
+    pub radio: u64 = 0
+    pub select: u64 = 1
+    pub is_select_open: bool = false
+    pub tab: u64 = 0
+    pub name: str = "Ada Lovelace"
+    pub email: str = "ada@"
+    pub has_dialog: bool = false
+    pub has_toast: bool = false
+}
+
+const APP: bloodyui.Class = bloodyui.css("w-full h-full bg-background")
+const BRAND: bloodyui.Class = bloodyui.css("w-full h-12 px-4 gap-2 items-center")
+const BRAND_MARK: bloodyui.Class = bloodyui.css("size-4 rounded-sm bg-brand")
+const BRAND_NAME: bloodyui.Class = bloodyui.css("text-[13px] font-semibold")
+const NAV: bloodyui.Class = bloodyui.css("w-full h-full px-2 pb-4 gap-3")
+const CONTENT: bloodyui.Class = bloodyui.css("w-full h-full items-center px-10 pt-10 pb-16")
+const COLUMN: bloodyui.Class = bloodyui.css("w-full max-w-[720px] gap-8")
+const TITLE: bloodyui.Class = bloodyui.css("text-2xl font-semibold")
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = if s.is_dark { bloodyui.Theme.dark() } else { bloodyui.Theme.light() }
+    let app = APP.frame(mut v, t)
+    let content = CONTENT.frame(mut v, t)
+    let column = COLUMN.frame(mut v, t)
+    v.stack("root", app) { mut v =>
+        v.row("layout", ui.Box { h: .Fill }) { mut v =>
+            draw_sidebar(s, mut v, t)
+            v.scroll("content-${s.page.title()}", content) { mut v =>
+                v.col("column", column) { mut v =>
+                    bloodyui.text(mut v, t, "title", s.page.title(), TITLE)
+                    v.describe_heading()
+                    draw_page(s, mut v, t)
+                }
+            }
+        }
+        if s.has_dialog { draw_dialog(mut v, t) }
+        if s.has_toast { bloodyui.toast(mut v, t, "toast", .Success, "Changes saved", .ToggleToast) }
     }
 }
 
-fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    match msg { .Press => s.presses += 1 }
+fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let brand = BRAND.frame(mut v, t)
+    let mark = BRAND_MARK.frame(mut v, t)
+    let nav = NAV.frame(mut v, t)
+    let (theme_label, theme_icon): (str, bloodyui.Icon) = if s.is_dark { ("Use light theme", .Sun) } else { ("Use dark theme", .Moon) }
+    bloodyui.sidebar(mut v, t, "sidebar") { mut v =>
+        v.row("brand", brand) { mut v =>
+            v.rect("mark", mark)
+            v.decorative()
+            bloodyui.text(mut v, t, "name", "BloodyUI", BRAND_NAME)
+            v.space()
+            bloodyui.icon_button(
+                mut v, t, "theme", theme_label, theme_icon,
+                bloodyui.ButtonOptions { variant: .Ghost, size: .Small }, .ToggleTheme,
+            )
+        }
+        v.scroll("nav", nav) { mut v =>
+            for group in page_groups() {
+                bloodyui.sidebar_group(mut v, t, group.title) { mut v =>
+                    for page in group.pages {
+                        bloodyui.sidebar_item(mut v, t, page.title(), page == s.page, .ShowPage(page))
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .ShowPage(page) => { s.page = page; s.is_select_open = false }
+        .ToggleTheme => s.is_dark = !s.is_dark
+        .Press => s.presses += 1
+        .ToggleCheckbox => s.is_checked = !s.is_checked
+        .ToggleSwitch => s.is_switched = !s.is_switched
+        .PickRadio(index) => s.radio = index
+        .ToggleSelect => s.is_select_open = !s.is_select_open
+        .PickSelect(index) => { s.select = index; s.is_select_open = false }
+        .PickTab(index) => s.tab = index
+        .EditName(name) => s.name = move name
+        .EditEmail(email) => s.email = move email
+        .ToggleDialog => s.has_dialog = !s.has_dialog
+        .ToggleToast => s.has_toast = !s.has_toast
+    }
     move cmds
 }
 
+/// The starting state that the command line asks for, or `None` for an unknown page.
+fn State.from_args(args: [str]) -> Option<State> {
+    let s = State {}
+    for i in 0..args.len() {
+        match args[i] {
+            "--light" => s.is_dark = false
+            "--open" => { s.is_select_open = true; s.has_dialog = true; s.has_toast = true }
+            "--page" => {
+                if i + 1 == args.len() { return .None }
+                let .Some(page) = Page.from_title(args[i + 1]) else { return .None }
+                s.page = page
+            }
+            _ => ()
+        }
+    }
+    // `--open` opens only the overlay that the page is about.
+    s.has_dialog = s.has_dialog && s.page == .Dialog
+    s.has_toast = s.has_toast && s.page == .Toast
+    .Some(move s)
+}
+
 pub fn main() -> u8 {
-    provide { ui.WindowHost } { ui.run("BloodyUI gallery", 480.0, 320.0, State {}, draw, on) }
+    provide { std.sys.Host, ui.WindowHost } {
+        let .Some(state) = State.from_args(std.os.args()) else { return 2 }
+        let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let scene = ui.Scene.new<Msg>(1120.0, 880.0)
+        bloodyui.run(mut window, mut scene, mut state, draw, on)
+        0
+    }
 }
