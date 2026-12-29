@@ -2,7 +2,7 @@
 namespace bloodyui
 
 /// How far the pointer moves before a press turns into a drag, so that clicks stay clicks.
-priv const DRAG_DISTANCE: f32 = 4.0
+const DRAG_DISTANCE: f32 = 4.0
 
 /// `run` finds drag areas by this key, so nothing else may use it.
 priv const DRAG_MARKER: str = "bloodyui-window-drag"

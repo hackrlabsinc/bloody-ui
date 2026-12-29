@@ -25,6 +25,7 @@ pub enum Icon {
     Minus
     Moon
     More
+    PanelLeft
     Plus
     Search
     Settings
@@ -35,10 +36,10 @@ pub enum Icon {
     X
 }
 
-pub const ICONS: [Icon; 30] = [
+pub const ICONS: [Icon; 31] = [
     .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Check, .ChevronDown, .ChevronLeft, .ChevronRight,
     .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .Columns, .Copy, .Filter, .Grip,
-    .Inbox, .Info, .Layers, .Minus, .Moon, .More, .Plus, .Search,
+    .Inbox, .Info, .Layers, .Minus, .Moon, .More, .PanelLeft, .Plus, .Search,
     .Settings, .Sun, .Trash, .TriangleAlert, .User, .X,
 ]
 
@@ -97,6 +98,11 @@ priv const MINUS: [Segment; 1] = [.Line(5.0, 12.0, 19.0, 12.0)]
 priv const MOON: [Segment; 2] = [.Arc(12.0, 12.0, 9.0, 0.0, 270.0), .Arc(16.5, 7.5, 6.36, 45.0, 225.0)]
 priv const MORE: [Segment; 3] = [.Arc(5.0, 12.0, 0.6, 0.0, 360.0), .Arc(12.0, 12.0, 0.6, 0.0, 360.0), .Arc(19.0, 12.0, 0.6, 0.0, 360.0)]
 priv const PLUS: [Segment; 2] = [.Line(12.0, 5.0, 12.0, 19.0), .Line(5.0, 12.0, 19.0, 12.0)]
+priv const PANEL_LEFT: [Segment; 9] = [
+    .Line(6.0, 4.0, 18.0, 4.0), .Arc(18.0, 7.0, 3.0, 270.0, 360.0), .Line(21.0, 7.0, 21.0, 17.0), .Arc(18.0, 17.0, 3.0, 0.0, 90.0),
+    .Line(18.0, 20.0, 6.0, 20.0), .Arc(6.0, 17.0, 3.0, 90.0, 180.0), .Line(3.0, 17.0, 3.0, 7.0), .Arc(6.0, 7.0, 3.0, 180.0, 270.0),
+    .Line(9.0, 4.0, 9.0, 20.0),
+]
 priv const SEARCH: [Segment; 2] = [.Arc(11.0, 11.0, 7.0, 0.0, 360.0), .Line(16.2, 16.2, 21.0, 21.0)]
 priv const SETTINGS: [Segment; 6] = [
     .Line(3.0, 8.0, 12.0, 8.0), .Arc(15.0, 8.0, 3.0, 0.0, 360.0), .Line(18.0, 8.0, 21.0, 8.0),
@@ -169,6 +175,7 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui
             .Minus => paint_segments(mut c, MINUS, unit, stroke)
             .Moon => paint_segments(mut c, MOON, unit, stroke)
             .More => paint_segments(mut c, MORE, unit, stroke)
+            .PanelLeft => paint_segments(mut c, PANEL_LEFT, unit, stroke)
             .Plus => paint_segments(mut c, PLUS, unit, stroke)
             .Search => paint_segments(mut c, SEARCH, unit, stroke)
             .Settings => paint_segments(mut c, SETTINGS, unit, stroke)

@@ -1,0 +1,86 @@
+namespace bloodyui
+
+fn apply_sidebar(mut s: SidebarState, event: SidebarEvent) -> u64 {
+    let cmds = ui.Cmds.new<SidebarEvent>()
+    s.update(event, { event => event }, mut cmds)
+    cmds.len()
+}
+
+/// Drags the edge by `distance` in one second, and lets go after a rest.
+fn drag_sidebar(mut s: SidebarState, distance: f32) {
+    let _ = apply_sidebar(mut s, .Grab)
+    for i in 1..11 { let _ = apply_sidebar(mut s, .Drag { distance: distance * i.to_f32() / 10.0, at_ns: i * 100_000_000 }) }
+    let _ = apply_sidebar(mut s, .Drop { at_ns: 2_000_000_000 })
+}
+
+test "a drag resizes within the limits, and snaps to the default width" {
+    let s = SidebarState {}
+    drag_sidebar(mut s, 50.0)
+    assert s.width == 282.0 && s.mode == .Open
+    drag_sidebar(mut s, -45.0)
+    assert s.width == 232.0
+    drag_sidebar(mut s, 500.0)
+    assert s.width == 360.0
+    drag_sidebar(mut s, -200.0)
+    assert s.width == 180.0 && s.mode == .Open
+}
+
+test "a drag past the middle collapses, and dragging back opens at the last width" {
+    let s = SidebarState { width: 300.0 }
+    drag_sidebar(mut s, -220.0)
+    assert s.mode == .Icons && s.width == 300.0
+    drag_sidebar(mut s, -40.0)
+    assert s.mode == .Hidden
+    let _ = apply_sidebar(mut s, .Toggle)
+    assert s.mode == .Open && s.width == 300.0
+    let _ = apply_sidebar(mut s, .Toggle)
+    drag_sidebar(mut s, 200.0)
+    assert s.mode == .Open && s.width == 248.0
+}
+
+test "the thresholds depend on the direction" {
+    assert SidebarState { mode: .Open }.mode_at(114.0) == .Open
+    assert SidebarState { mode: .Icons }.mode_at(114.0) == .Icons
+}
+
+test "a flick to the left collapses, but not after a rest" {
+    let s = SidebarState {}
+    let _ = apply_sidebar(mut s, .Grab)
+    for i in 1..6 { let _ = apply_sidebar(mut s, .Drag { distance: -14.0 * i.to_f32(), at_ns: i * 10_000_000 }) }
+    let still = s
+    let _ = apply_sidebar(mut s, .Drop { at_ns: 55_000_000 })
+    assert s.mode == .Icons && s.width == 232.0
+    let _ = apply_sidebar(mut still, .Drop { at_ns: 500_000_000 })
+    assert still.mode == .Open && still.width == 180.0
+}
+
+test "a drag past a limit stretches a little" {
+    let s = SidebarState {}
+    let past = s.dragged_width(460.0)
+    assert past > s.max_width && past < s.max_width + STRETCH
+    assert s.dragged_width(300.0) == 300.0
+}
+
+test "a hidden sidebar floats until the pointer has been away for a while" {
+    let s = SidebarState { mode: .Hidden }
+    let _ = apply_sidebar(mut s, .Peek)
+    assert s.is_peeking
+    assert apply_sidebar(mut s, .Leave) == 1
+    let timer = s.timer
+    let _ = apply_sidebar(mut s, .Peek)
+    let _ = apply_sidebar(mut s, .EndPeek { timer })
+    assert s.is_peeking
+    let _ = apply_sidebar(mut s, .Leave)
+    let _ = apply_sidebar(mut s, .EndPeek { timer: s.timer })
+    assert !s.is_peeking && s.mode == .Hidden
+}
+
+test "hiding a sidebar with a drag to the edge doesn't bring it out" {
+    let s = SidebarState { mode: .Icons }
+    let _ = apply_sidebar(mut s, .Grab)
+    let _ = apply_sidebar(mut s, .Drag { distance: -44.0, at_ns: 1 })
+    let _ = apply_sidebar(mut s, .Peek)
+    assert !s.is_peeking
+    let _ = apply_sidebar(mut s, .Drop { at_ns: 1_000_000_000 })
+    assert s.mode == .Hidden && s.width == 232.0
+}

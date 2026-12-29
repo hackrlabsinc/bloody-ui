@@ -23,6 +23,10 @@ pub enum Msg {
     Toasts(bloodyui.ToastEvent)
     PickToastCorner(u64)
     ToggleToastStays
+    Sidebar(bloodyui.SidebarEvent)
+    PickSidebarItem(u64)
+    PickSidebarCollapse(u64)
+    ToggleSidebarFloat
     StepSetup { is_forward: bool }
     Command(bloodyui.CommandEvent)
     Invoices(bloodyui.TableEvent)
@@ -48,6 +52,8 @@ pub struct State {
     pub toast_corner: u64 = 3
     pub toast_stays: bool = false
     pub toasts: bloodyui.ToastState = bloodyui.ToastState {}
+    pub sidebar: bloodyui.SidebarState = bloodyui.SidebarState {}
+    pub sidebar_item: u64 = 0
     pub setup_steps: u64 = 1
     pub command: bloodyui.CommandState = bloodyui.CommandState {}
     pub invoices: bloodyui.TableState = new_invoice_table()
@@ -97,6 +103,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let column = COLUMN.frame(mut v, t)
     v.stack("root", app) { mut v =>
         if !s.command.is_open { bloodyui.command_shortcut(mut v, .Command(.Open)) }
+        if s.page == .Sidebar { bloodyui.sidebar_shortcut(mut v, .Sidebar(.Toggle)) }
         if s.invoices.has_menu() { bloodyui.click_away(mut v, "table-away", .Invoices(.CloseMenu)) }
         if s.is_select_open { bloodyui.click_away(mut v, "away", .ToggleSelect) }
         v.row("layout", ui.Box { h: .Fill }) { mut v =>
@@ -175,6 +182,13 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
             s.toasts.update(move event, { move event => Msg.Toasts(move event) }, mut cmds)
         }
+        .Sidebar(event) => s.sidebar.update(event, { event => Msg.Sidebar(event) }, mut cmds)
+        .PickSidebarItem(index) => s.sidebar_item = index
+        .PickSidebarCollapse(index) => {
+            s.sidebar.collapses_to = SIDEBAR_COLLAPSES[index]
+            if s.sidebar.mode != .Open { s.sidebar.mode = SIDEBAR_COLLAPSES[index] }
+        }
+        .ToggleSidebarFloat => s.sidebar.is_floating = !s.sidebar.is_floating
         .StepSetup { is_forward } => if is_forward {
             if s.setup_steps < SETUP_STEPS { s.setup_steps += 1 }
         } else if s.setup_steps > 0 { s.setup_steps -= 1 }

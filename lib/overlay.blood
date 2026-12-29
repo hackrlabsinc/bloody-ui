@@ -53,8 +53,8 @@ pub fn click_away<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, move close: Msg
     }
 }
 
-priv const TOOLTIP: Class = css("w-fit h-7 px-2 gap-2 items-center rounded-md bg-primary shadow-md")
-priv const TOOLTIP_LABEL: Class = css("text-xs font-medium text-primary-foreground")
+const TOOLTIP: Class = css("w-fit h-7 px-2 gap-2 items-center rounded-md bg-primary shadow-md")
+const TOOLTIP_LABEL: Class = css("text-xs font-medium text-primary-foreground")
 
 /// Shows `label` under `body` while the pointer is over it. `height` is the height of `body`.
 pub fn tooltip<Msg>(

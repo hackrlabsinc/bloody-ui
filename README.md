@@ -50,6 +50,18 @@ Keep a `ToastState` and pass each `ToastEvent` to its `update`. Send `.Show(Toas
 
 `command_shortcut` opens the command menu on ⌘K, or Ctrl+K on Linux and Windows. Pass each `CommandEvent` to `CommandState.update`, which returns the command to run.
 
+## Sidebar
+
+`sidebar_layout` puts a sidebar next to your content. Drag its edge to resize it, and click the edge to collapse it. A drag snaps to the default width, to the width of the icons, or out of view. A hidden sidebar floats over the content while the pointer is at the edge.
+
+Keep a `SidebarState` and pass each `SidebarEvent` to its `update`:
+
+- `collapses_to` is `.Icons` or `.Hidden`, for what `.Toggle` does. `sidebar_shortcut` sends that on ⌘B, or Ctrl+B on Linux and Windows.
+- `is_floating` makes it a card with space around it.
+- `min_width`, `max_width` and `snap_width` control the drag.
+
+Fill it with `sidebar_icon_group` and `sidebar_icon_item`. They get the `SidebarLook` that fades their labels when only the icons fit.
+
 ## Data tables
 
 `data_table` sorts, filters, selects, pages and expands rows, picks columns, and reorders rows and columns by dragging or with Alt and the arrow keys. Only the rows in view are drawn, so its frame time doesn't grow with the number of rows.

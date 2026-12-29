@@ -471,21 +471,59 @@ fn draw_skeleton_table(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     }
 }
 
-const SIDEBAR_FRAME: bloodyui.Class = bloodyui.css("w-full h-72 rounded-xl border bg-background overflow-hidden")
-const SIDEBAR_BODY: bloodyui.Class = bloodyui.css("w-full p-2 gap-3")
+const SIDEBAR_COLLAPSES: [bloodyui.SidebarMode; 2] = [.Icons, .Hidden]
+const SIDEBAR_FRAME: bloodyui.Class = bloodyui.css("w-full h-[440px] rounded-xl border bg-background overflow-hidden")
+const SIDEBAR_BODY: bloodyui.Class = bloodyui.css("w-full h-full p-2 gap-3")
+const SIDEBAR_BAR: bloodyui.Class = bloodyui.css("w-full h-12 px-3 gap-2 items-center")
+const SIDEBAR_TITLE: bloodyui.Class = bloodyui.css("text-[13px] font-medium")
+const SIDEBAR_CONTENT: bloodyui.Class = bloodyui.css("w-full px-5 py-2 gap-5")
+const SIDEBAR_LINES: bloodyui.Class = bloodyui.css("w-full gap-2")
+const SIDEBAR_LINE: bloodyui.Class = bloodyui.css("w-full h-2.5 rounded-sm bg-muted")
+const SIDEBAR_LINE_SHORT: bloodyui.Class = bloodyui.css("w-40 h-2.5 rounded-sm bg-muted")
 
 fn draw_sidebar_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let frame = SIDEBAR_FRAME.frame(mut v, t)
     let body = SIDEBAR_BODY.frame(mut v, t)
-    let items: [str; 3] = ["Inbox", "My issues", "Projects"]
+    let labels: [str; 5] = ["Inbox", "My issues", "Projects", "Members", "Settings"]
+    let icons: [bloodyui.Icon; 5] = [.Inbox, .CircleCheck, .Layers, .User, .Settings]
     v.row("example", frame) { mut v =>
-        bloodyui.sidebar(mut v, t, "demo") { mut v =>
+        bloodyui.sidebar_layout(mut v, t, "demo", s.sidebar, { event => .Sidebar(event) }, { mut v, look =>
             v.col("body", body) { mut v =>
-                bloodyui.sidebar_group(mut v, t, "Workspace") { mut v =>
-                    for i in 0..items.len() {
-                        bloodyui.sidebar_item(mut v, t, items[i], i == s.tab, .PickTab(i))
-                    }
+                bloodyui.sidebar_icon_group(mut v, t, look, "Workspace") { mut v =>
+                    for i in 0..3 { bloodyui.sidebar_icon_item(mut v, t, look, icons[i], labels[i], i == s.sidebar_item, .PickSidebarItem(i)) }
                 }
+                bloodyui.sidebar_icon_group(mut v, t, look, "Team") { mut v =>
+                    for i in 3..5 { bloodyui.sidebar_icon_item(mut v, t, look, icons[i], labels[i], i == s.sidebar_item, .PickSidebarItem(i)) }
+                }
+            }
+        }, { mut v => draw_sidebar_content(mut v, t, labels[s.sidebar_item]) })
+    }
+    example(mut v, t, "Options") { mut v =>
+        let collapse: u64 = if s.sidebar.collapses_to == .Hidden { 1 } else { 0 }
+        bloodyui.tabs(mut v, t, "collapse", ["Collapse to icons", "Hide completely"], collapse, { i => .PickSidebarCollapse(i) })
+        let form = FORM.frame(mut v, t)
+        v.col("form", form) { mut v => bloodyui.switch(mut v, t, "float", "Floating", s.sidebar.is_floating, .ToggleSidebarFloat) }
+    }
+}
+
+fn draw_sidebar_content(mut v: ui.View<Msg>, t: bloodyui.Theme, title: str) {
+    let bar = SIDEBAR_BAR.frame(mut v, t)
+    let content = SIDEBAR_CONTENT.frame(mut v, t)
+    let lines = SIDEBAR_LINES.frame(mut v, t)
+    let line = SIDEBAR_LINE.frame(mut v, t)
+    let short = SIDEBAR_LINE_SHORT.frame(mut v, t)
+    v.row("bar", bar) { mut v =>
+        let options = bloodyui.ButtonOptions { variant: .Ghost, size: .Small }
+        bloodyui.icon_button(mut v, t, "toggle", "Toggle sidebar", .PanelLeft, options, .Sidebar(.Toggle))
+        bloodyui.text(mut v, t, "title", title, SIDEBAR_TITLE)
+        v.space()
+        bloodyui.kbd(mut v, t, "modifier", bloodyui.command_key())
+        bloodyui.kbd(mut v, t, "b", "B")
+    }
+    v.col("text", content) { mut v =>
+        for i in 0..4 {
+            v.col_ix(i, lines) { mut v =>
+                for j in 0..3 { v.rect("line${j}", if j == 2 { short } else { line }) }
             }
         }
     }

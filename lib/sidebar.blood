@@ -1,0 +1,461 @@
+/// Sidebars. `sidebar` is a plain one with a fixed width. `sidebar_layout` puts one next to its
+/// content that can be resized, collapsed to its icons or hidden, and float.
+namespace bloodyui
+
+priv const SIDEBAR: Class = css("w-[232px] h-full bg-sidebar")
+priv const SIDEBAR_GROUP: Class = css("w-full gap-[1px]")
+priv const SIDEBAR_HEADING: Class = css("w-full h-7 px-2 items-center")
+priv const SIDEBAR_HEADING_LABEL: Class = css("text-[11px] font-medium text-muted-foreground")
+priv const SIDEBAR_ITEM: Class = css("w-full h-7 px-2 gap-2 items-center rounded-md hover:bg-sidebar-accent/70")
+priv const SIDEBAR_ITEM_ACTIVE: Class = SIDEBAR_ITEM.with("bg-sidebar-accent hover:bg-sidebar-accent")
+priv const SIDEBAR_LABEL: Class = css("text-[13px] text-foreground/80")
+priv const SIDEBAR_LABEL_ACTIVE: Class = css("text-[13px] font-medium text-foreground")
+
+/// A full-height sidebar with a line on its right edge.
+pub fn sidebar<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, body: (mut ui.View<Msg>) -> ()) {
+    let frame = SIDEBAR.frame(mut v, t)
+    let line = v.style(ui.Style { bg: .Some(t.border) })
+    v.col(key, frame) { mut v => body(mut v) }
+    v.rect("${key}-line", ui.Box { style: line, w: .Fixed { pt: 1.0 }, h: .Fill })
+    v.decorative()
+}
+
+priv const SIDEBAR_SEARCH: Class = css("w-full h-8 px-2 gap-2 items-center rounded-md border bg-background hover:bg-accent")
+priv const SIDEBAR_SEARCH_LABEL: Class = css("text-[13px] text-muted-foreground")
+
+/// A search box for the sidebar that opens a `command_menu`, labeled with its shortcut.
+pub fn sidebar_search<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, move open: Msg) {
+    let frame = SIDEBAR_SEARCH.frame(mut v, t)
+    v.row(key, frame) { mut v =>
+        v.on_click(move open)
+        v.describe_label(label)
+        icon(mut v, "icon", .Search, 14.0, t.muted_foreground)
+        text(mut v, t, "label", label, SIDEBAR_SEARCH_LABEL)
+        v.decorative()
+        v.space()
+        text(mut v, t, "shortcut", "${command_key()} K", SIDEBAR_HEADING_LABEL)
+        v.decorative()
+    }
+}
+
+/// A titled group of `sidebar_item`s.
+pub fn sidebar_group<Msg>(mut v: ui.View<Msg>, t: Theme, title: str, body: (mut ui.View<Msg>) -> ()) {
+    let frame = SIDEBAR_GROUP.frame(mut v, t)
+    let heading = SIDEBAR_HEADING.frame(mut v, t)
+    v.col(title, frame) { mut v =>
+        v.row("heading", heading) { mut v =>
+            text(mut v, t, "label", title, SIDEBAR_HEADING_LABEL)
+            v.describe_heading()
+        }
+        body(mut v)
+    }
+}
+
+/// A sidebar row that sends `msg`.
+pub fn sidebar_item<Msg>(mut v: ui.View<Msg>, t: Theme, label: str, is_active: bool, move msg: Msg) {
+    let frame = if is_active { SIDEBAR_ITEM_ACTIVE.frame(mut v, t) } else { SIDEBAR_ITEM.frame(mut v, t) }
+    v.row(label, frame) { mut v =>
+        v.on_click(move msg)
+        describe_item(mut v, label, is_active)
+        text(mut v, t, "label", label, if is_active { SIDEBAR_LABEL_ACTIVE } else { SIDEBAR_LABEL })
+        v.decorative()
+    }
+}
+
+priv fn describe_item<Msg>(mut v: ui.View<Msg>, label: str, is_active: bool) {
+    v.describe_label(label)
+    v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+}
+
+@derive(Copy, Eq, Show)
+pub enum SidebarMode {
+    Open
+    /// Only as wide as its icons.
+    Icons
+    /// Out of view. It floats over the content while the pointer is at the edge.
+    Hidden
+}
+
+/// What a sidebar reports. Pass each one to `SidebarState.update`, and send `Toggle` to collapse or
+/// open it.
+@derive(Copy)
+pub enum SidebarEvent {
+    Toggle
+    Grab
+    /// The pointer moved this far to the right since `Grab`.
+    Drag { distance: f32, at_ns: u64 }
+    Drop { at_ns: u64 }
+    /// The system took the pointer away, which undoes the drag.
+    Cancel
+    /// The pointer reached the edge or the floating sidebar.
+    Peek
+    Leave
+    /// The pointer has been away for a while, unless `timer` was stopped.
+    EndPeek { timer: u64 }
+}
+
+@derive(Copy)
+priv struct SidebarDrag {
+    /// The width at the start.
+    from: f32
+    /// The mode at the start.
+    mode: SidebarMode
+    /// Whether it went far enough to not be a click.
+    has_moved: bool = false
+    distance: f32 = 0.0
+    /// Points per second, to the right.
+    speed: f32 = 0.0
+    at_ns: u64 = 0
+}
+
+/// A sidebar's width and mode, which the app keeps.
+@derive(Copy)
+pub struct SidebarState {
+    /// Its width while open.
+    pub width: f32 = 232.0
+    pub min_width: f32 = 180.0
+    pub max_width: f32 = 360.0
+    /// A width that a drag snaps to when it comes close.
+    pub snap_width: f32 = 232.0
+    pub mode: SidebarMode = .Open
+    /// What `Toggle` turns an open sidebar into. A drag can reach every mode.
+    pub collapses_to: SidebarMode = .Icons
+    /// Whether it is a card with space around it instead of a part of the window's edge.
+    pub is_floating: bool = false
+    drag: Option<SidebarDrag> = .None
+    is_peeking: bool = false
+    /// Whether the pointer left the floating sidebar, which is about to go away.
+    is_leaving: bool = false
+    /// Goes up to stop the timer that is running.
+    timer: u64 = 0
+}
+
+/// Fits a 16 point icon with the padding of a row and of the sidebar on both sides.
+const SIDEBAR_ICONS_WIDTH: f32 = 48.0
+/// A drag to less than this hides the sidebar, and one from hidden shows its icons a bit later.
+priv const HIDE_WIDTH: f32 = 20.0
+/// How far past a threshold a drag has to go, so that a shaky hand doesn't flip between modes.
+priv const HYSTERESIS: f32 = 10.0
+priv const SNAP_DISTANCE: f32 = 10.0
+/// The most that a drag stretches the sidebar past its limits.
+priv const STRETCH: f32 = 24.0
+/// A drop counts as this much further along, in seconds, so that a flick is enough to collapse.
+priv const FLICK: f32 = 0.12
+/// A pointer that rested this long before the drop didn't flick.
+priv const FLICK_REST_NS: u64 = 80_000_000
+priv const PEEK_MS: i64 = 220
+
+/// Applies `event`. `send` wraps the event of the timer it can start.
+pub fn SidebarState.update<Msg>(mut s: SidebarState, event: SidebarEvent, send: (SidebarEvent) -> Msg, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Toggle => s.toggle()
+        .Grab => {
+            let from = if s.mode == .Icons { SIDEBAR_ICONS_WIDTH } else { s.width }
+            s.drag = .Some(SidebarDrag { from, mode: s.mode })
+        }
+        .Drag { distance, at_ns } => {
+            let .Some(drag) = s.drag else { return }
+            if at_ns > drag.at_ns && drag.at_ns > 0 {
+                let speed = (distance - drag.distance) / ((at_ns - drag.at_ns).to_f32() / 1_000_000_000.0)
+                drag.speed = mix(drag.speed, speed, 0.6)
+            }
+            if std.f32.abs(distance) >= DRAG_DISTANCE { drag.has_moved = true }
+            drag.distance = distance
+            drag.at_ns = at_ns
+            s.drag = .Some(drag)
+            if !s.is_peeking { s.mode = s.mode_at(drag.from + distance) }
+        }
+        .Drop { at_ns } => {
+            let .Some(drag) = s.drag else { return }
+            s.drag = .None
+            // `ui` doesn't report clicks on something that can be dragged.
+            if !drag.has_moved { return s.toggle() }
+            let width = drag.from + drag.distance
+            let is_flick = at_ns < drag.at_ns + FLICK_REST_NS
+            if !s.is_peeking && is_flick {
+                let next = s.mode_at(width + drag.speed * FLICK)
+                // However fast it was, a flick on an open sidebar doesn't skip its collapsed mode.
+                s.mode = if s.mode == .Open && next != .Open { s.collapses_to } else { next }
+            }
+            // A sidebar that was collapsed opens at its last width.
+            if s.mode == .Open || s.is_peeking { s.width = s.resting_width(width) }
+        }
+        .Cancel => if s.drag is .Some(drag) {
+            s.mode = drag.mode
+            s.drag = .None
+        }
+        // The drag that hides a sidebar ends at the edge, which must not bring it back.
+        .Peek => if s.drag is .None {
+            s.is_peeking = s.mode == .Hidden
+            s.is_leaving = false
+            s.timer += 1
+        }
+        .Leave => {
+            s.is_leaving = true
+            s.timer += 1
+            cmds.after(std.time.millis(PEEK_MS), send(.EndPeek { timer: s.timer }))
+        }
+        .EndPeek { timer } => if timer == s.timer && s.drag is .None { s.stop_peek() }
+    }
+}
+
+priv fn SidebarState.toggle(mut s: SidebarState) {
+    s.mode = if s.mode == .Open { s.collapses_to } else { .Open }
+    s.stop_peek()
+}
+
+priv fn SidebarState.stop_peek(mut s: SidebarState) {
+    s.is_peeking = false
+    s.is_leaving = false
+    s.timer += 1
+}
+
+/// The mode after a drag to `width`, which depends on the current one because of `HYSTERESIS`.
+fn SidebarState.mode_at(s: SidebarState, width: f32) -> SidebarMode {
+    let middle = (SIDEBAR_ICONS_WIDTH + s.min_width) * 0.5
+    let opens_at = if s.mode == .Open { middle - HYSTERESIS } else { middle + HYSTERESIS }
+    let shows_at = if s.mode == .Hidden { HIDE_WIDTH + HYSTERESIS } else { HIDE_WIDTH }
+    if width >= opens_at { .Open } else if width >= shows_at { .Icons } else { .Hidden }
+}
+
+priv fn SidebarState.is_near_snap(s: SidebarState, width: f32) -> bool { std.f32.abs(width - s.snap_width) < SNAP_DISTANCE }
+
+/// The width that an open sidebar keeps after a drop at `width`.
+fn SidebarState.resting_width(s: SidebarState, width: f32) -> f32 {
+    if s.is_near_snap(width) { return s.snap_width }
+    if width < s.min_width { s.min_width } else if width > s.max_width { s.max_width } else { width }
+}
+
+/// The width of an open sidebar during a drag to `width`. It follows the pointer between its limits
+/// and resists more and more past them.
+fn SidebarState.dragged_width(s: SidebarState, width: f32) -> f32 {
+    if width < s.min_width { return s.min_width - stretch(s.min_width - width) }
+    if width > s.max_width { return s.max_width + stretch(width - s.max_width) }
+    width
+}
+
+priv fn stretch(past: f32) -> f32 { STRETCH * past / (past + 4.0 * STRETCH) }
+
+/// How a sidebar looks in this frame, for the rows in it.
+@derive(Copy)
+pub struct SidebarLook {
+    /// How visible labels are, from 1 to 0 when there is only room for icons.
+    pub labels: f32
+}
+
+/// Everything about a sidebar in this frame, in points unless it says otherwise.
+@derive(Copy)
+priv struct SidebarPlace {
+    width: f32
+    /// The space between a floating sidebar and the edges.
+    margin: f32
+    /// How much of it is a floating card, from 0 to 1.
+    floating: f32
+    /// How far it is out over the content, from 0 to 1.
+    over: f32
+    /// Where its right edge is.
+    end: f32
+    /// Where the content starts.
+    content: f32
+    look: SidebarLook
+}
+
+priv const FLOAT_MARGIN: f32 = 8.0
+/// Hides the shadow too.
+priv const SHADOW_ROOM: f32 = 24.0
+/// The strip at the edge that brings a hidden sidebar out.
+priv const PEEK_WIDTH: f32 = 10.0
+priv const EDGE_WIDTH: f32 = 9.0
+
+priv fn SidebarState.place<Msg>(s: SidebarState, mut v: ui.View<Msg>, key: str) -> SidebarPlace {
+    let (open, is_near) = match s.drag {
+        .Some(drag) => (s.dragged_width(drag.from + drag.distance), s.is_near_snap(drag.from + drag.distance))
+        .None => (s.width, false)
+    }
+    // The pointer moves it without delay, but it glides to and from the width it snaps to.
+    let followed = spring_unless_held(mut v, "${key}-width", open, s.drag is .Some(_))
+    let snapped = spring(mut v, "${key}-snap", is_near)
+    let icons = spring(mut v, "${key}-icons", s.mode == .Icons)
+    let hidden = spring(mut v, "${key}-hidden", s.mode == .Hidden)
+    let over = spring(mut v, "${key}-over", s.is_peeking)
+    let card = spring(mut v, "${key}-card", s.is_floating)
+    let width = mix(mix(followed, s.snap_width, snapped), SIDEBAR_ICONS_WIDTH, icons)
+    let floating = if over > card { over } else { card }
+    let margin = FLOAT_MARGIN * floating
+    // When a sidebar that floats out is opened for good, both change together and it stays put.
+    let gone = ui.clamp01(hidden - over)
+    SidebarPlace {
+        width, margin, floating, over
+        end: margin + width - gone * (margin + width + SHADOW_ROOM * floating)
+        content: (width + FLOAT_MARGIN * card) * (1.0 - hidden)
+        look: SidebarLook { labels: ui.clamp01(1.0 - 1.8 * icons) }
+    }
+}
+
+priv fn spring<Msg>(mut v: ui.View<Msg>, name: str, is_on: bool) -> f32 {
+    ui.clamp01(v.spring(name, if is_on { 1.0 } else { 0.0 }, motion.SETTLE))
+}
+
+/// Like `ui.View.spring`, but exactly at `target` while `is_held`.
+priv fn spring_unless_held<Msg>(mut v: ui.View<Msg>, name: str, target: f32, is_held: bool) -> f32 {
+    let value = v.spring(name, target, motion.SETTLE)
+    if !is_held { return value }
+    let id = v.scope_id().child(name)
+    for item in mut v.springs.items { if item.id == id { item.track = ui.motion.Track.rest(target) } }
+    target
+}
+
+/// A sidebar next to `content`, filling the space they are in. `side` draws the sidebar's rows, with
+/// `sidebar_icon_group` and `sidebar_icon_item` for those that collapse to icons.
+///
+/// Dragging its edge resizes it, and clicking the edge toggles it.
+pub fn sidebar_layout<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, s: SidebarState, send: (SidebarEvent) -> Msg,
+    side: (mut ui.View<Msg>, SidebarLook) -> (), content: (mut ui.View<Msg>) -> (),
+) {
+    let place = s.place(mut v, key)
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack(key, ui.Box { style: clip, h: .Fill }) { mut v =>
+        v.row("page", ui.Box { h: .Fill }) { mut v =>
+            v.spacer("room", .Fixed { pt: place.content }, .Fill)
+            v.col("content", ui.Box { style: clip, h: .Fill }) { mut v => content(mut v) }
+        }
+        // A fast pointer can get here from the edge without ever being over the sidebar.
+        if s.is_peeking { v.on_input_masked(ui.InputMask.of(.Move)) { move _ => if s.is_leaving { .Pass } else { .Send(send(.Leave)) } } }
+        if s.mode == .Hidden && !s.is_peeking && s.drag is .None {
+            v.rect("peek", ui.Box { w: .Fixed { pt: PEEK_WIDTH }, h: .Fill })
+            v.on_input_masked(ui.InputMask.of(.Move)) { move _ => .Send(send(.Peek)) }
+            v.decorative()
+        }
+        // A drag needs its edge to stay, even when the sidebar is out of view.
+        if place.end > 0.0 || s.drag is .Some(_) {
+            let end = place.end + EDGE_WIDTH * 0.5
+            let slot = v.style(ui.Style {
+                overlay: place.over > 0.0, blocks_input: false
+                pad: ui.Insets { left: 0.0, top: place.margin, right: 0.0, bottom: place.margin }
+            })
+            // This one blocks the page behind it. The panel lets the pointer through to it, or it would
+            // not know that the pointer left.
+            let area = v.style(ui.Style { overlay: place.over > 0.0 })
+            v.col("slot", ui.Box { style: slot, w: .Fixed { pt: positive(end) }, h: .Fill, align: .End }) { mut v =>
+                v.stack("sidebar", ui.Box { style: area, w: .Fixed { pt: place.width + EDGE_WIDTH * 0.5 }, h: .Fill }) { mut v =>
+                    draw_sidebar_panel(mut v, t, place, side)
+                    draw_sidebar_edge(mut v, t, s, place, send)
+                }
+                // In every mode, because `ui` ends a drag when a node around it starts to handle input.
+                v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move event =>
+                    match event.kind {
+                        .Move => if s.mode != .Hidden || s.is_peeking && !s.is_leaving { .Pass } else { .Send(send(.Peek)) }
+                        .Leave => if s.is_peeking { .Send(send(.Leave)) } else { .Pass }
+                        _ => .Pass
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_sidebar_panel<Msg>(
+    mut v: ui.View<Msg>, t: Theme, place: SidebarPlace, side: (mut ui.View<Msg>, SidebarLook) -> (),
+) {
+    // Without labels nothing sticks out, except for the name of the icon under the pointer.
+    let style = v.style(ui.Style {
+        overlay: place.over > 0.0, blocks_input: false
+        bg: .Some(t.sidebar), clip_children: place.look.labels > 0.0, radius: 10.0 * place.floating
+        border: .Some(t.border.scale_alpha(place.floating)), border_w: 1.0
+        shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: mix(0.06 * place.floating, 0.24, place.over)
+    })
+    v.col("panel", ui.Box { style, w: .Fixed { pt: place.width }, h: .Fill }) { mut v => side(mut v, place.look) }
+}
+
+/// The line on the right of the sidebar, which lights up under the pointer, and the strip around it
+/// that resizes.
+priv fn draw_sidebar_edge<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: SidebarState, place: SidebarPlace, send: (SidebarEvent) -> Msg,
+) {
+    v.row("edge", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        let is_held = s.drag is .Some(_)
+        let lit = progress_to(mut v, "lit", is_held || v.hover_within(v.scope_id().child("grip")))
+        // A card has a border of its own.
+        let rest = t.border.scale_alpha(1.0 - place.floating)
+        let round = 10.0 * place.floating
+        let line = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(rest, t.ring, lit)) })
+        let grip = v.style(ui.Style { pad: ui.Insets { left: EDGE_WIDTH * 0.5 - 1.0 - lit, top: round, right: 0.0, bottom: round } })
+        v.row("grip", ui.Box { style: grip, w: .Fixed { pt: EDGE_WIDTH }, h: .Fill }) { mut v =>
+            v.on_click(send(.Toggle))
+            v.on_drag { event =>
+                match event.kind {
+                    .Start => .Some(send(.Grab))
+                    .Move => .Some(send(.Drag { distance: event.x - event.start_x, at_ns: v.now_ns }))
+                    .Cancel => .Some(send(.Cancel))
+                    .End => .Some(send(.Drop { at_ns: v.now_ns }))
+                }
+            }
+            v.describe_label(if s.mode == .Open { "Collapse sidebar" } else { "Open sidebar" })
+            v.rect("line", ui.Box { style: line, w: .Fixed { pt: 1.0 + lit }, h: .Fill })
+            v.spacer(if is_held { RESIZING_MARKER } else { RESIZE_MARKER }, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+        }
+    }
+}
+
+/// Wide enough for any label. The sidebar clips it, so that labels don't move while it resizes.
+priv const LABEL_ROOM: f32 = 400.0
+
+/// Like `sidebar_group`, but its title turns into a line when there is only room for icons.
+pub fn sidebar_icon_group<Msg>(mut v: ui.View<Msg>, t: Theme, look: SidebarLook, title: str, body: (mut ui.View<Msg>) -> ()) {
+    let frame = SIDEBAR_GROUP.frame(mut v, t)
+    let heading = SIDEBAR_HEADING.frame(mut v, t)
+    let title_style = ui.Style { opacity: look.labels, ..SIDEBAR_HEADING.style(t) }
+    let title_frame = SIDEBAR_HEADING.frame_with(mut v, title_style)
+    let line = v.style(ui.Style { bg: .Some(t.border), opacity: 1.0 - look.labels })
+    v.col(title, frame) { mut v =>
+        v.stack("heading", ui.Box { h: heading.h }) { mut v =>
+            v.row("title", ui.Box { w: .Fixed { pt: LABEL_ROOM }, ..title_frame }) { mut v =>
+                text(mut v, t, "label", title, SIDEBAR_HEADING_LABEL)
+                v.describe_heading()
+            }
+            v.row("line", heading) { mut v =>
+                v.rect("line", ui.Box { style: line, w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 1.0 } })
+                v.decorative()
+            }
+        }
+        body(mut v)
+    }
+}
+
+/// A sidebar row with an icon, which stays where it is while the label fades. Without a label, its
+/// name appears next to it under the pointer.
+pub fn sidebar_icon_item<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, look: SidebarLook, name: Icon, label: str, is_active: bool, move msg: Msg,
+) {
+    let class = if is_active { SIDEBAR_ITEM_ACTIVE } else { SIDEBAR_ITEM }
+    let row_style = ui.Style { clip_children: true, inherit_hover: true, ..class.style(t) }
+    let frame = class.frame_with(mut v, row_style)
+    let faded = v.style(ui.Style { opacity: look.labels })
+    let ink = if is_active { t.foreground } else { t.muted_foreground }
+    let is_named = look.labels == 0.0 && v.hover_within(v.scope_id().child(label))
+    v.stack(label, ui.Box { h: frame.h }) { mut v =>
+        v.on_click(move msg)
+        describe_item(mut v, label, is_active)
+        v.row("row", frame) { mut v =>
+            icon(mut v, "icon", name, 16.0, ink)
+            v.row("room", ui.Box { style: faded, w: .Fixed { pt: LABEL_ROOM }, h: .Hug }) { mut v =>
+                text(mut v, t, "label", label, if is_active { SIDEBAR_LABEL_ACTIVE } else { SIDEBAR_LABEL })
+                v.decorative()
+            }
+        }
+        if is_named {
+            let tip_style = ui.Style { overlay: true, blocks_input: false, fade_enter: true, ..TOOLTIP.style(t) }
+            let tip = TOOLTIP.frame_with(mut v, tip_style)
+            floating(mut v, "name", SIDEBAR_ICONS_WIDTH - 4.0, 0.0) { mut v =>
+                v.row("tip", tip) { mut v => text(mut v, t, "label", label, TOOLTIP_LABEL) }
+            }
+        }
+    }
+}
+
+/// Toggles the sidebar on ⌘B on a Mac, or Ctrl+B elsewhere. Call it in the window's root container.
+pub fn sidebar_shortcut<Msg>(mut v: ui.View<Msg>, move toggle: Msg) {
+    let is_mac = std.os.target_os() == 1
+    v.key(.Char { ch: 'b' }, ui.Mods { cmd: is_mac, ctrl: !is_mac }, move toggle)
+}

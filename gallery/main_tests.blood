@@ -821,3 +821,79 @@ test "a toast's button does its action and closes the toast" {
     assert scene.rect_of(toast_card(.BottomRight, 0)) is .None
     assert scene.rect_of(toast_card(.BottomRight, 1)) is .Some(_)
 }
+
+fn demo_sidebar(path: [str]) -> ui.Id {
+    let id = on_page(.Sidebar, ["example", "demo"])
+    for key in path { id = id.child(key) }
+    id
+}
+
+fn width_of(scene: ui.Scene<Msg>, id: ui.Id) -> f32 { if scene.rect_of(id) is .Some(rect) { rect.w } else { 0.0 } }
+
+test "dragging the sidebar's edge resizes it at once, and clicking it collapses it" {
+    let s = State {}
+    let scene = open_page(mut s, .Sidebar)
+    let panel = demo_sidebar(["slot", "sidebar", "panel"])
+    let grip = demo_sidebar(["slot", "sidebar", "edge", "grip"])
+    let icon = panel.child("body").child("Workspace").child("Inbox").child("row").child("icon")
+    let .Some(edge) = scene.rect_of(grip) else { assert false; return }
+    let .Some(icon_before) = scene.rect_of(icon) else { assert false; return }
+    let (x, y) = (edge.x + 4.0, edge.y + 100.0)
+    scene.input_with(mut s, .Down { x, y }, draw, on)
+    scene.input_with(mut s, .Move { x: x + 60.0, y }, draw, on)
+    step(mut scene, s)
+    assert std.f32.abs(width_of(scene, panel) - 292.0) < 0.5
+    assert bloodyui.cursor(scene) == .Resize
+    scene.input_with(mut s, .Up { x: x + 60.0, y }, draw, on)
+    settle(mut scene, mut s)
+    assert std.f32.abs(s.sidebar.width - 292.0) < 0.5 && s.sidebar.mode == .Open
+    click(mut scene, mut s, grip)
+    assert s.sidebar.mode == .Icons
+    settle(mut scene, mut s)
+    assert width_of(scene, panel) == 48.0
+    assert scene.rect_of(icon) == .Some(icon_before)
+}
+
+test "a hidden sidebar floats over the content from the edge" {
+    let s = State {}
+    s.sidebar.collapses_to = .Hidden
+    let scene = open_page(mut s, .Sidebar)
+    let content = demo_sidebar(["page", "content"])
+    let before = width_of(scene, content)
+    scene.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: std.os.target_os() == 1, ctrl: std.os.target_os() != 1 } }, draw, on)
+    settle(mut scene, mut s)
+    assert s.sidebar.mode == .Hidden && width_of(scene, content) == before + 232.0
+    let .Some(area) = scene.rect_of(content) else { assert false; return }
+    scene.input_with(mut s, .Move { x: area.x + 4.0, y: area.y + 200.0 }, draw, on)
+    settle(mut scene, mut s)
+    let panel = demo_sidebar(["slot", "sidebar", "panel"])
+    let .Some(rect) = scene.rect_of(panel) else { assert false; return }
+    assert rect.x == area.x + 8.0 && rect.w == 232.0
+    assert width_of(scene, content) == before + 232.0
+    click(mut scene, mut s, panel.child("body").child("Workspace").child("Projects"))
+    assert s.sidebar_item == 2 && !s.sidebar.is_leaving
+    scene.input_with(mut s, .Move { x: area.x + 400.0, y: area.y + 200.0 }, draw, on)
+    assert s.sidebar.is_leaving
+}
+
+test "a sidebar dragged out of view lets go, and floats out again" {
+    let s = State {}
+    s.sidebar.mode = .Icons
+    let scene = open_page(mut s, .Sidebar)
+    let .Some(edge) = scene.rect_of(demo_sidebar(["slot", "sidebar", "edge", "grip"])) else { assert false; return }
+    let (x, y) = (edge.x + 4.0, edge.y + 200.0)
+    scene.input_with(mut s, .Down { x, y }, draw, on)
+    for i in 1..12 {
+        scene.input_with(mut s, .Move { x: x - 4.0 * i.to_f32(), y }, draw, on)
+        settle(mut scene, mut s)
+    }
+    assert s.sidebar.mode == .Hidden
+    scene.input_with(mut s, .Up { x: x - 44.0, y }, draw, on)
+    settle(mut scene, mut s)
+    scene.input_with(mut s, .Move { x: x + 200.0, y }, draw, on)
+    settle(mut scene, mut s)
+    assert bloodyui.cursor(scene) == .Default
+    scene.input_with(mut s, .Move { x: x - 44.0, y }, draw, on)
+    settle(mut scene, mut s)
+    assert scene.rect_of(demo_sidebar(["slot", "sidebar", "panel"])) is .Some(_)
+}

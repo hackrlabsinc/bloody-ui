@@ -228,7 +228,7 @@ fn ToastState.places(
     (move places, if total > room { room } else { total }, hidden)
 }
 
-priv fn mix(from: f32, to: f32, part: f32) -> f32 { from + (to - from) * part }
+fn mix(from: f32, to: f32, part: f32) -> f32 { from + (to - from) * part }
 
 /// How much of its time `shown` has left in this frame, from 1 to 0.
 priv fn time_left<Msg>(mut v: ui.View<Msg>, name: str, shown: ShownToast, is_paused: bool) -> f32 {

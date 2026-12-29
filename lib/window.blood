@@ -10,16 +10,21 @@ pub enum Cursor {
     Grab
     /// A closed hand during a drag.
     Grabbing
+    /// Arrows to the left and right, over an edge that resizes.
+    Resize
 }
 
 /// `run` finds what can be dragged, and whether something is, by these keys.
 const GRAB_MARKER: str = "bloodyui-grab"
 const GRABBING_MARKER: str = "bloodyui-grabbing"
+const RESIZE_MARKER: str = "bloodyui-resize"
+const RESIZING_MARKER: str = "bloodyui-resizing"
 
 /// The pointer shape for the control under the pointer in `scene`: an I-beam over a text field, a
 /// hand over any other enabled control and an arrow elsewhere. A clickable node marked
 /// `decorative`, such as the area around a dialog, keeps the arrow.
 pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> Cursor {
+    if has_marker(scene, RESIZING_MARKER, .None) || has_marker(scene, RESIZE_MARKER, .Some(scene.hovered())) { return .Resize }
     let role: Option<ui.engine.Role> = if scene.a11y.node(scene.hovered()) is .Some(node) { .Some(node.role) } else { .None }
     match role {
         .Some(.TextField) => return .Text
@@ -31,11 +36,14 @@ pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> Cursor {
     if role is .Some(_) && grip_at_pointer(scene) is .Some(_) { .Grab } else { .Default }
 }
 
-priv fn is_dragging<Msg>(scene: ui.Scene<Msg>) -> bool {
+priv fn is_dragging<Msg>(scene: ui.Scene<Msg>) -> bool { has_marker(scene, GRABBING_MARKER, .None) }
+
+/// Whether there is a node called `marker`, in the node called `inside` if there is one.
+priv fn has_marker<Msg>(scene: ui.Scene<Msg>, marker: str, inside: Option<ui.Id>) -> bool {
     let decl = scene.slab.v.decl
     for i in 0..decl.id.len() {
         let parent = decl.parent[i].to_u64()
-        if parent < i && decl.id[i] == decl.id[parent].child(GRABBING_MARKER) { return true }
+        if parent < i && decl.id[i] == decl.id[parent].child(marker) && (inside ?? decl.id[parent]) == decl.id[parent] { return true }
     }
     false
 }
@@ -71,7 +79,7 @@ priv fn show_cursor(mut window: ui.Window, shown: Cursor, next: Cursor) needs { 
     let had_hand = shown == .Grab || shown == .Grabbing
     // `ui` skips a cursor it already set, so another one goes first to replace the hand.
     if had_hand && kind == 0 { let _ = window.set_cursor(.ResizeNS) }
-    let _ = window.set_cursor(match next { .Default => .Default, .Text => .Text, _ => .Pointer })
+    let _ = window.set_cursor(match next { .Default => .Default, .Text => .Text, .Resize => .ResizeEW, _ => .Pointer })
     if kind != 0 || had_hand { let _ = NativeHost.set_hand(window.core.host_handle(), kind) }
 }
 
