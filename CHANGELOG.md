@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A license: the GNU General Public License, version 3 or later.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

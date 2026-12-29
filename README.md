@@ -354,3 +354,9 @@ Add notes to `Unreleased` with each change that matters to people who use the li
 1. Change `toolchain` in `workspace.blood`, and the version in this file.
 2. Run `nix flake update blood-nix` if you use Nix.
 3. Run `blood pkg update`, then `blood rewrite --to X.Y.Z` to preview the migration. Add `--apply` to write it.
+
+## License
+
+Copyright © 2026 hackrlabs inc.
+
+BloodyUI is free software under the [GNU General Public License](LICENSE), version 3 or, at your option, any later version. It comes without any warranty. The icons have [their own license](lib/licenses/lucide.txt).
