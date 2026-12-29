@@ -1,0 +1,114 @@
+namespace gallery
+
+fn field_on(page: Page, title: str, key: str) -> ui.Id {
+    on_page(page, [title.clone(), "preview", "form", key.clone(), "box", "input"])
+}
+
+fn type_text(mut scene: ui.Scene<Msg>, mut s: State, text: str) {
+    scene.input_with(mut s, .Commit { text: text.clone() }, draw, on)
+    step(mut scene, s)
+}
+
+fn press_key(mut scene: ui.Scene<Msg>, mut s: State, key: ui.KeyIn, mods: ui.Mods) {
+    scene.input_with(mut s, .Key { key, mods }, draw, on)
+    step(mut scene, s)
+}
+
+fn focus(mut scene: ui.Scene<Msg>, mut s: State, id: ui.Id) {
+    scene.input_with(mut s, .Focus { id }, draw, on)
+    step(mut scene, s)
+}
+
+test "a password shows dots, takes edits between them and can be revealed" {
+    let s = State {}
+    let scene = open_page(mut s, .Input)
+    focus(mut scene, mut s, field_on(.Input, "Password", "password"))
+    for key in ["s", "e", "é", "r"] { type_text(mut scene, mut s, key) }
+    assert s.inputs.password.value == "seér"
+    press_key(mut scene, mut s, .Left, ui.Mods {})
+    press_key(mut scene, mut s, .Backspace, ui.Mods {})
+    type_text(mut scene, mut s, "xy")
+    assert s.inputs.password.value == "sexyr"
+    press_key(mut scene, mut s, .Backspace, ui.Mods {})
+    assert s.inputs.password.value == "sexr"
+    let reveal = on_page(.Input, ["Password", "preview", "form", "password", "box", "controls", "reveal"])
+    scene.input_with(mut s, .Activate { id: reveal }, draw, on)
+    assert s.inputs.password.is_shown
+    assert s.inputs.password.value == "sexr"
+}
+
+test "search clears with its button and with escape" {
+    let s = State {}
+    let scene = open_page(mut s, .Input)
+    focus(mut scene, mut s, field_on(.Input, "Search", "search"))
+    type_text(mut scene, mut s, "acme")
+    assert s.inputs.search == "acme"
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert s.inputs.search == ""
+    type_text(mut scene, mut s, "b")
+    let clear = on_page(.Input, ["Search", "preview", "form", "search", "box", "controls", "clear"])
+    click(mut scene, mut s, clear)
+    assert s.inputs.search == ""
+}
+
+test "a number groups its digits as they are typed, and arrow keys step it" {
+    let s = State {}
+    s.inputs.amount.set(.None)
+    let scene = open_page(mut s, .NumberInput)
+    focus(mut scene, mut s, field_on(.NumberInput, "Money", "amount"))
+    for key in ["1", "2", "x", "3", "4", ".", "5", "6", "7"] { type_text(mut scene, mut s, key) }
+    assert s.inputs.amount.amount == .Some(123456)
+    press_key(mut scene, mut s, .Up, ui.Mods {})
+    assert s.inputs.amount.amount == .Some(123556)
+    press_key(mut scene, mut s, .Down, ui.Mods { shift: true })
+    assert s.inputs.amount.amount == .Some(122556)
+}
+
+test "a number goes into its limits when the field loses focus" {
+    let s = State {}
+    let scene = open_page(mut s, .NumberInput)
+    focus(mut scene, mut s, field_on(.NumberInput, "Default", "quantity"))
+    type_text(mut scene, mut s, "00")
+    assert s.inputs.quantity.amount == .Some(300)
+    focus(mut scene, mut s, field_on(.NumberInput, "Money", "amount"))
+    assert s.inputs.quantity.amount == .Some(99)
+}
+
+test "a code takes typing, pasting and backspace, and ignores the rest" {
+    let s = State {}
+    let scene = open_page(mut s, .CodeInput)
+    let .Some(box) = scene.rect_of(on_page(.CodeInput, ["Code", "preview", "form", "code", "box"])) else { assert false; return }
+    // The fourth box, which passes focus on to the first empty one.
+    let (x, y) = (box.x + 160.0, box.y + 20.0)
+    scene.input_with(mut s, .Down { x, y }, draw, on)
+    scene.input_with(mut s, .Up { x, y }, draw, on)
+    step(mut scene, s)
+    for key in ["1", "a", "2"] { type_text(mut scene, mut s, key) }
+    assert s.inputs.code.code == "12"
+    press_key(mut scene, mut s, .Backspace, ui.Mods {})
+    assert s.inputs.code.code == "1"
+    type_text(mut scene, mut s, "234-5678")
+    assert s.inputs.code.code == "123456"
+    assert s.inputs.code.is_complete()
+}
+
+test "the buttons at the ends of a number step it, and stop at its limits" {
+    let s = State {}
+    let scene = open_page(mut s, .NumberInput)
+    let stepper = on_page(.NumberInput, ["Default", "preview", "form", "quantity", "box", "stepper"])
+    click(mut scene, mut s, stepper.child("Increase"))
+    assert s.inputs.quantity.amount == .Some(4)
+    for _ in 0..6 { click(mut scene, mut s, stepper.child("Decrease")) }
+    assert s.inputs.quantity.amount == .Some(0)
+}
+
+test "the first character after a backspace that did nothing is kept" {
+    let s = State {}
+    let scene = open_page(mut s, .NumberInput)
+    focus(mut scene, mut s, field_on(.NumberInput, "Default", "quantity"))
+    press_key(mut scene, mut s, .Home, ui.Mods {})
+    press_key(mut scene, mut s, .Backspace, ui.Mods {})
+    type_text(mut scene, mut s, "1")
+    type_text(mut scene, mut s, "2")
+    assert s.inputs.quantity.amount == .Some(123)
+}

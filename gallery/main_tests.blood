@@ -77,7 +77,7 @@ test "the pointer is an arrow over a disabled button and over plain text" {
 }
 
 test "the pointer is an I-beam over a text field" {
-    assert cursor_over(.Input, ["Default", "preview", "form", "name", "input"]) == .Text
+    assert cursor_over(.Input, ["Default", "preview", "form", "name", "box", "input"]) == .Text
 }
 
 test "the pointer is an arrow around an open dialog" {
@@ -200,7 +200,7 @@ const SECOND: u64 = 1_000_000_000
 
 /// Presses, moves and releases in the name field, at distances from the left edge of its text.
 fn drag_name(mut drag: bloodyui.TextDrag, mut scene: ui.Scene<Msg>, mut s: State, from: f32, to: f32, mods: u32, t_ns: u64) -> bloodyui.Span {
-    let field = on_page(.Input, ["Default", "preview", "form", "name", "input"])
+    let field = on_page(.Input, ["Default", "preview", "form", "name", "box", "input"])
     let .Some(rect) = scene.rect_of(field) else { assert false; return bloodyui.Span {} }
     let left = rect.x + 10.0
     let y = rect.y + rect.h * 0.5
@@ -220,17 +220,17 @@ fn drag_name(mut drag: bloodyui.TextDrag, mut scene: ui.Scene<Msg>, mut s: State
 }
 
 test "dragging selects text in either direction, and typing replaces it" {
-    let s = State { name: "Ada Lovelace" }
+    let s = State { inputs: Inputs { name: "Ada Lovelace" } }
     let scene = open_page(mut s, .Input)
     let drag = bloodyui.TextDrag {}
     assert drag_name(mut drag, mut scene, mut s, 0.0, 900.0, 0, SECOND) == bloodyui.Span { anchor: 0, caret: 12 }
     assert drag_name(mut drag, mut scene, mut s, 280.0, -50.0, 0, 3 * SECOND) == bloodyui.Span { anchor: 12, caret: 0 }
     scene.input_with(mut s, .Commit { text: "Bo" }, draw, on)
-    assert s.name == "Bo"
+    assert s.inputs.name == "Bo"
 }
 
 test "clicks select a word, then everything, and shift extends" {
-    let s = State { name: "Ada Lovelace" }
+    let s = State { inputs: Inputs { name: "Ada Lovelace" } }
     let scene = open_page(mut s, .Input)
     let drag = bloodyui.TextDrag {}
     assert drag_name(mut drag, mut scene, mut s, 8.0, 8.0, 0, SECOND).start() == drag_name(mut drag, mut scene, mut s, 8.0, 8.0, 0, 5 * SECOND).end()

@@ -9,6 +9,8 @@ pub enum Page {
     Button
     Checkbox
     Input
+    NumberInput
+    CodeInput
     RadioGroup
     Select
     Switch
@@ -38,7 +40,7 @@ pub struct PageGroup {
 pub fn page_groups() -> Vec<PageGroup> {
     [
         PageGroup { title: "Foundations", pages: [.Colors, .Typography, .Icons] }
-        PageGroup { title: "Inputs", pages: [.Button, .Checkbox, .Input, .RadioGroup, .Select, .Switch] }
+        PageGroup { title: "Inputs", pages: [.Button, .Checkbox, .Input, .NumberInput, .CodeInput, .RadioGroup, .Select, .Switch] }
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
@@ -54,6 +56,8 @@ pub fn Page.title(page: Page) -> str {
         .Button => "Button"
         .Checkbox => "Checkbox"
         .Input => "Input"
+        .NumberInput => "Number input"
+        .CodeInput => "One-time code"
         .RadioGroup => "Radio group"
         .Select => "Select"
         .Switch => "Switch"
@@ -94,6 +98,8 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .Button => .Rectangle
         .Checkbox => .SquareCheck
         .Input => .TextField
+        .NumberInput => .Hash
+        .CodeInput => .Lock
         .RadioGroup => .CircleDot
         .Select => .ChevronsUpDown
         .Switch => .Toggle

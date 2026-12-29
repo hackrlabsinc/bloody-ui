@@ -39,6 +39,16 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 
 `bloodyui.run` needs `bloodyui.NativeHost` next to `ui.WindowHost` in your `provide` block, and your `package.blood` needs `allow_ffi: true` on the `bloodyui` dependency. Dragging the window works on Wayland, macOS and Windows. On X11, use the window manager's title bar.
 
+## Text fields
+
+`input`, `search_input`, `password_input` and `number_input` all take a `Field`: a label, placeholder, description, error, icon, and a prefix or suffix such as `$` or `%`.
+
+`input` and `search_input` send you the new text. The others need more than text, so keep their state in your app and pass each event to its `update`:
+
+- `PasswordState` has the password in `value`. The field shows dots until someone reveals it.
+- `NumberState` has the number in `amount`, counted in its last decimal, so with `decimals: 2` an amount of 1250 is 12.50. `NumberOptions` sets the limits, the step and the decimals. The field groups digits while you type, and goes back within its limits when you leave it. The buttons at its ends and the Up and Down keys step it, and Shift makes a step ten times as big.
+- `CodeState` has the digits of a `code_input` for one-time codes, and its `update` returns `true` once the code is complete. Pasting a code fills every box.
+
 ## Menus and overlays
 
 Draw these in a stack that fills the window, from state your app keeps:

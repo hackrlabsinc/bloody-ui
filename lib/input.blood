@@ -1,0 +1,549 @@
+/// Text fields, and the ones for passwords, numbers and one-time codes. The app owns every value.
+namespace bloodyui
+
+priv const FIELD: Class = css("w-full gap-1.5")
+priv const FIELD_LABEL: Class = css("text-[13px] font-medium")
+const FIELD_ERROR: Class = css("text-xs text-destructive-text")
+priv const FIELD_DESCRIPTION: Class = css("w-full text-xs leading-4 text-muted-foreground")
+priv const INPUT: Class = css("w-full h-8 px-2.5 rounded-md border border-input bg-background text-[13px]")
+priv const AFFIX: Class = css("text-[13px] text-muted-foreground")
+priv const FIELD_PAD: f32 = 10.0
+priv const FIELD_ICON: f32 = 14.0
+/// Between a value and what is next to it in the same field.
+priv const AFFIX_GAP: f32 = 8.0
+
+/// What an `input` shows. `error` stays empty while the value is valid.
+pub struct Field {
+    /// Can stay empty when the placeholder says enough.
+    pub label: str = ""
+    pub value: str = ""
+    pub placeholder: str = ""
+    pub error: str = ""
+    /// A hint under the field, which an error replaces.
+    pub description: str = ""
+    pub icon: Option<Icon> = .None
+    /// Fixed text around the value, such as a currency or a unit.
+    pub prefix: str = ""
+    pub suffix: str = ""
+    pub is_disabled: bool = false
+}
+
+/// The text color for a field. `ui` draws the placeholder in it too, so an empty field is muted.
+fn field_ink(t: Theme, value: str) -> ui.Color { if value.is_empty() { t.muted_foreground } else { t.foreground } }
+
+/// The room that controls take at both ends inside a field.
+@derive(Copy)
+struct ControlRoom { left: f32 = 0.0, right: f32 = 0.0 }
+
+/// How much room the icon and prefix of a field take, and its suffix.
+priv fn affix_room<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, field: Field) -> (f32, f32) {
+    let font = AFFIX.style(t).font
+    let start: f32 = if field.icon is .Some(_) { FIELD_ICON + AFFIX_GAP } else { 0.0 }
+    let end: f32 = 0.0
+    if !field.prefix.is_empty() { start += v.measure_text(field.prefix, font) + 4.0 }
+    if !field.suffix.is_empty() { end = v.measure_text(field.suffix, font) + AFFIX_GAP }
+    (start, end)
+}
+
+/// The spec of a text field that shows `value`, with room for what else `field` shows and for
+/// `controls`.
+fn field_spec<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, field: Field, value: str, controls: ControlRoom) -> ui.FieldSpec {
+    let (start, end) = affix_room(mut v, t, field)
+    // Between two buttons, a value without anything next to it goes in the middle.
+    let is_centered = controls.left > 0.0 && start + end == 0.0
+    let base = INPUT.style(t)
+    let style = v.style(ui.Style {
+        color: .Some(field_ink(t, value))
+        caret_ink: .Some(t.foreground)
+        border: if field.error.is_empty() { base.border } else { .Some(t.destructive_text) }
+        pressed_border: .Some(if field.error.is_empty() { t.ring } else { t.destructive_text })
+        text_align: if is_centered { .Some(.Center) } else { .None }
+        pad: ui.Insets { left: controls.left + FIELD_PAD + start, top: 7.0, right: FIELD_PAD + end + controls.right, bottom: 7.0 }
+        ..base
+    })
+    ui.FieldSpec { h: .Fixed { pt: 32.0 }, style }
+}
+
+/// Everything around a text field: its label, what is inside its border, and its hint or error.
+/// `body` draws the text field, then any controls, which take up `controls`.
+fn field_frame<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, controls: ControlRoom, body: (mut ui.View<Msg>) -> (),
+) {
+    let style = ui.Style { opacity: if field.is_disabled { DISABLED_OPACITY } else { 1.0 }, ..FIELD.style(t) }
+    let frame = FIELD.frame_with(mut v, style)
+    v.col(key, frame) { mut v =>
+        if !field.label.is_empty() {
+            text(mut v, t, "label", field.label, FIELD_LABEL)
+            v.decorative()
+        }
+        v.stack("box", ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
+            body(mut v)
+            draw_affixes(mut v, t, field, controls)
+        }
+        if !field.error.is_empty() {
+            text(mut v, t, "error", field.error, FIELD_ERROR)
+        } else if !field.description.is_empty() {
+            text(mut v, t, "description", field.description, FIELD_DESCRIPTION)
+        }
+    }
+}
+
+priv fn draw_affixes<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, field: Field, controls: ControlRoom) {
+    if field.icon is .None && field.prefix.is_empty() && field.suffix.is_empty() { return }
+    let pad = v.style(ui.Style { pad: ui.Insets { left: controls.left + FIELD_PAD, top: 0.0, right: FIELD_PAD + controls.right, bottom: 0.0 } })
+    v.row("affixes", ui.Box { style: pad, h: .Fill, align: .Center }) { mut v =>
+        if field.icon is .Some(name) {
+            icon(mut v, "icon", name, FIELD_ICON, t.muted_foreground)
+            v.spacer("gap", .Fixed { pt: AFFIX_GAP }, .Fixed { pt: 1.0 })
+        }
+        if !field.prefix.is_empty() { text(mut v, t, "prefix", field.prefix, AFFIX) }
+        v.space()
+        if !field.suffix.is_empty() { text(mut v, t, "suffix", field.suffix, AFFIX) }
+    }
+}
+
+/// Controls at the right end inside a field. Leave room for them with `field_spec`.
+fn field_controls<Msg: std.Storable>(mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0) })
+    v.row("controls", ui.Box { style: pad, h: .Fill, align: .Center, justify: .End, gap: 2.0 }) { mut v => body(mut v) }
+}
+
+const FIELD_CONTROL_SIZE: f32 = 24.0
+priv const FIELD_CONTROL: Class = css("w-[24px] h-[24px] items-center justify-center rounded-sm hover:bg-accent active:bg-input")
+
+/// A small button for `field_controls`.
+fn field_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, name: Icon, move msg: Msg) {
+    let frame = FIELD_CONTROL.frame(mut v, t)
+    let is_hovered = v.hover_within(v.scope_id().child(key))
+    v.row(key, frame) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        icon(mut v, "icon", name, FIELD_ICON, if is_hovered { t.foreground } else { t.muted_foreground })
+    }
+}
+
+/// What a disabled field shows instead of one that takes text.
+fn disabled_field<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, field: Field, value: str) {
+    let (start, _) = affix_room(mut v, t, field)
+    let base = INPUT.style(t)
+    let box = v.style(ui.Style { pad: ui.Insets { left: FIELD_PAD + start, top: 0.0, right: FIELD_PAD, bottom: 0.0 }, ..base })
+    v.row("input", ui.Box { style: box, h: .Fill, align: .Center }) { mut v =>
+        v.describe_label(field.label)
+        v.describe(ui.DISABLED, value)
+        let shown = if value.is_empty() { field.placeholder } else { value }
+        text(mut v, t, "value", shown, if value.is_empty() { AFFIX } else { INPUT_TEXT })
+        v.decorative()
+    }
+}
+
+priv const INPUT_TEXT: Class = css("text-[13px]")
+
+/// A single-line text field under its label. `send` gets the text after each edit.
+pub fn input<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, field: Field, send: (move str) -> Msg) {
+    field_frame(mut v, t, key, field, ControlRoom {}) { mut v =>
+        if field.is_disabled { disabled_field(mut v, t, field, field.value) } else {
+            let spec = field_spec(mut v, t, field, field.value, ControlRoom {})
+            v.field("input", field.placeholder, field.value, spec, send)
+            v.describe_label(field.label)
+        }
+    }
+}
+
+/// An `input` with a magnifying glass, and a button that clears it. Escape clears it too.
+pub fn search_input<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, field: Field, send: (move str) -> Msg) {
+    let search = Field { icon: .Some(.Search), ..field.clone() }
+    let has_text = !field.value.is_empty()
+    let controls = ControlRoom { right: if has_text { FIELD_CONTROL_SIZE } else { 0.0 } }
+    field_frame(mut v, t, key, search, controls) { mut v =>
+        let spec = field_spec(mut v, t, search, field.value, controls)
+        v.field("input", field.placeholder, field.value, spec, send)
+        v.describe_label(if field.label.is_empty() { field.placeholder } else { field.label })
+        if has_text {
+            v.on_key(.Escape, ui.Mods {}, send(""))
+            field_controls(mut v) { mut v => field_button(mut v, t, "clear", "Clear", .X, send("")) }
+        }
+    }
+}
+
+/// Shows `shown` in `f` instead of what someone just typed, with the caret behind the same number of
+/// characters that `counts`. Undo still works.
+fn reformat(mut f: ui.TextField, shown: str, counts: (u8) -> bool) {
+    if f.value == shown { return }
+    let is_at_end = f.selection.caret >= f.value.len()
+    let before: u64 = 0
+    for i in 0..f.selection.caret { if counts(f.value.byte(i)) { before += 1 } }
+    let caret: u64 = 0
+    while caret < shown.len() && before > 0 {
+        if counts(shown.byte(caret)) { before -= 1 }
+        caret += 1
+    }
+    if is_at_end { caret = shown.len() }
+    f.value = shown.clone()
+    f.rev += 1
+    f.selection.anchor = caret
+    f.selection.caret = caret
+    f.line.dirty = true
+}
+
+fn is_digit(byte: u8) -> bool { byte >= '0' && byte <= '9' }
+
+/// What a `password_input` reports. Pass each one to `PasswordState.update`.
+pub enum PasswordEvent {
+    Edit(ui.FieldChange)
+    /// Shows or hides the password.
+    Reveal
+}
+
+/// The state of a `password_input`, which the app keeps.
+pub struct PasswordState {
+    pub value: str = ""
+    pub is_shown: bool = false
+    /// The dots, or the password while it is shown.
+    text: ui.TextField = ui.TextField {}
+}
+
+priv const PASSWORD_DOT: str = "•"
+
+pub fn PasswordState.update(mut s: PasswordState, move event: PasswordEvent) {
+    match move event {
+        .Edit(change) => {
+            if s.text.apply_change(change) != .Changed { return }
+            if s.is_shown { s.value = s.text.value.clone() } else { s.apply_to_dots() }
+        }
+        .Reveal => {
+            s.is_shown = !s.is_shown
+            s.text.set(if s.is_shown { s.value.clone() } else { PASSWORD_DOT.repeat(s.value.char_count()) })
+        }
+    }
+}
+
+/// Works out the new password from the edited dots, and hides what was typed between them.
+priv fn PasswordState.apply_to_dots(mut s: PasswordState) {
+    let edited = s.text.value.clone()
+    let caret = edited[0..s.text.selection.caret].clone().char_count()
+    let after = edited.char_count() - caret
+    let before: u64 = 0
+    while before < caret && edited.matches_at(before * PASSWORD_DOT.len(), PASSWORD_DOT) { before += 1 }
+    let old = s.value.clone()
+    let length = old.char_count()
+    if before + after > length { s.text.set(PASSWORD_DOT.repeat(length)); return }
+    let typed = edited[before * PASSWORD_DOT.len()..s.text.selection.caret].clone()
+    s.value = "${old[0..char_offset(old, before)]}${typed}${old[char_offset(old, length - after)..old.len()]}"
+    // `set` also drops the undo history, which would only have dots.
+    s.text.set(PASSWORD_DOT.repeat(s.value.char_count()))
+    s.text.select(caret * PASSWORD_DOT.len(), caret * PASSWORD_DOT.len())
+}
+
+/// The byte where character `index` of `value` starts.
+fn char_offset(value: str, index: u64) -> u64 {
+    let at: u64 = 0
+    for (offset, _) in value.char_indices() {
+        if at == index { return offset }
+        at += 1
+    }
+    value.len()
+}
+
+/// An `input` that shows dots, with a button that reveals the password. Its value is in `s`.
+pub fn password_input<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: PasswordState, send: (move PasswordEvent) -> Msg,
+) {
+    let controls = ControlRoom { right: FIELD_CONTROL_SIZE }
+    field_frame(mut v, t, key, field, controls) { mut v =>
+        let spec = field_spec(mut v, t, field, s.value, controls)
+        v.text_field("input", field.placeholder, s.text, spec) { move change => send(.Edit(move change)) }
+        v.describe_label(field.label)
+        field_controls(mut v) { mut v =>
+            let (label, name): (str, Icon) = if s.is_shown { ("Hide password", .EyeOff) } else { ("Show password", .Eye) }
+            field_button(mut v, t, "reveal", label, name, send(.Reveal))
+        }
+    }
+}
+
+/// How a `number_input` counts. Every amount is in units of its last decimal, so with 2 decimals,
+/// 1250 is 12.50. That keeps money exact.
+@derive(Copy)
+pub struct NumberOptions {
+    pub min: Option<i64> = .None
+    pub max: Option<i64> = .None
+    /// What the buttons and arrow keys add. Shift makes it ten times as much.
+    pub step: i64 = 1
+    pub decimals: u64 = 0
+    /// Puts a comma between thousands.
+    pub has_groups: bool = true
+}
+
+/// What a `number_input` reports. Pass each one to `NumberState.update`.
+pub enum NumberEvent {
+    Edit(ui.FieldChange)
+    /// Adds this many steps.
+    Step(i64)
+    /// Brings the number into its limits, once someone is done typing.
+    Settle
+}
+
+/// The state of a `number_input`, which the app keeps. Make one with `NumberState.of`.
+pub struct NumberState {
+    pub options: NumberOptions = NumberOptions {}
+    /// In units of the last decimal, or `None` while the field is empty.
+    pub amount: Option<i64> = .None
+    text: ui.TextField = ui.TextField {}
+}
+
+/// More digits than this could overflow.
+priv const MAX_DIGITS: u64 = 16
+
+pub fn NumberState.of(amount: i64, options: NumberOptions) -> NumberState {
+    let s = NumberState { options }
+    s.set(.Some(amount))
+    s
+}
+
+pub fn NumberState.update(mut s: NumberState, move event: NumberEvent) {
+    match move event {
+        .Edit(change) => {
+            if s.text.apply_change(change) != .Changed { return }
+            let shown = s.options.clean(s.text.value)
+            reformat(mut s.text, shown) { byte => is_digit(byte) || byte == '.' || byte == '-' }
+            s.amount = s.options.parse(shown)
+        }
+        .Step(count) => {
+            let from = s.amount ?? 0
+            s.set(.Some(s.options.clamp(from + count * s.options.step)))
+        }
+        .Settle => if s.amount is .Some(amount) { s.set(.Some(s.options.clamp(amount))) } else { s.set(.None) }
+    }
+}
+
+/// Changes the number from the app.
+pub fn NumberState.set(mut s: NumberState, amount: Option<i64>) {
+    s.amount = amount
+    let shown = if amount is .Some(number) { s.options.format(number) } else { "" }
+    if s.text.value != shown { s.text.set(shown) }
+}
+
+priv fn NumberOptions.clamp(o: NumberOptions, amount: i64) -> i64 {
+    if o.min is .Some(min) && amount < min { return min }
+    if o.max is .Some(max) && amount > max { return max }
+    amount
+}
+
+/// `amount` as the field shows it, such as `-1,234.50`.
+pub fn NumberOptions.format(o: NumberOptions, amount: i64) -> str {
+    let size = if amount < 0 { (0 - amount).to_u64() } else { amount.to_u64() }
+    let digits = "${size}"
+    while digits.len() <= o.decimals { digits = "0${digits}" }
+    let whole = digits.len() - o.decimals
+    let sign = if amount < 0 { "-" } else { "" }
+    let fraction = if o.decimals > 0 { ".${digits[whole..digits.len()]}" } else { "" }
+    "${sign}${o.group(digits[0..whole].clone())}${fraction}"
+}
+
+priv fn NumberOptions.group(o: NumberOptions, digits: str) -> str {
+    if !o.has_groups { return digits.clone() }
+    let shown = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { shown.push(",") }
+        shown.push(digits[i..i + 1])
+    }
+    shown
+}
+
+/// Keeps only what belongs in the number from `typed`, and groups its digits. It may still be
+/// unfinished, such as `1,234.`.
+fn NumberOptions.clean(o: NumberOptions, typed: str) -> str {
+    let can_be_negative = if o.min is .Some(min) { min < 0 } else { true }
+    let (whole, fraction): (str, str) = ("", "")
+    let (is_negative, has_point): (bool, bool) = (false, false)
+    for i in 0..typed.len() {
+        let byte = typed.byte(i)
+        if byte == '-' && whole.is_empty() && !has_point {
+            is_negative = can_be_negative
+        } else if byte == '.' && o.decimals > 0 {
+            has_point = true
+        } else if byte == '.' {
+            // The rest of a pasted `12.50`, where only whole numbers go.
+            break
+        } else if is_digit(byte) && has_point {
+            if fraction.len() < o.decimals { fraction.push(typed[i..i + 1]) }
+        } else if is_digit(byte) && whole.len() + o.decimals < MAX_DIGITS {
+            if whole == "0" { whole = "" }
+            whole.push(typed[i..i + 1])
+        }
+    }
+    let sign = if is_negative { "-" } else { "" }
+    let point = if has_point { "." } else { "" }
+    if has_point && whole.is_empty() { whole = "0" }
+    "${sign}${o.group(whole)}${point}${fraction}"
+}
+
+/// The amount in cleaned text, or `None` without a digit.
+fn NumberOptions.parse(o: NumberOptions, shown: str) -> Option<i64> {
+    let amount: i64 = 0
+    let (decimals, has_digit, has_point): (u64, bool, bool) = (0, false, false)
+    for i in 0..shown.len() {
+        let byte = shown.byte(i)
+        if byte == '.' { has_point = true }
+        if !is_digit(byte) { continue }
+        has_digit = true
+        amount = amount * 10 + (byte - '0').to_i64()
+        if has_point { decimals += 1 }
+    }
+    if !has_digit { return .None }
+    while decimals < o.decimals { amount *= 10; decimals += 1 }
+    .Some(if shown.starts_with("-") { 0 - amount } else { amount })
+}
+
+/// An `input` for a number, with buttons that step it. So do Up and Down. For money, set `prefix` on
+/// the field and `decimals` in the options.
+pub fn number_input<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: NumberState, send: (move NumberEvent) -> Msg,
+) {
+    let controls = ControlRoom { left: STEPPER_WIDTH, right: STEPPER_WIDTH }
+    field_frame(mut v, t, key, field, controls) { mut v =>
+        let spec = field_spec(mut v, t, field, s.text.value, controls)
+        v.text_field("input", field.placeholder, s.text, spec) { move change => send(.Edit(move change)) }
+        v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Settle)) }
+        v.describe_label(field.label)
+        v.on_key(.Up, ui.Mods {}, send(.Step(1)))
+        v.on_key(.Down, ui.Mods {}, send(.Step(-1)))
+        v.on_key(.Up, ui.Mods { shift: true }, send(.Step(10)))
+        v.on_key(.Down, ui.Mods { shift: true }, send(.Step(-10)))
+        v.on_key(.Enter, ui.Mods {}, send(.Settle))
+        let inset = v.style(ui.Style { pad: ui.Insets.all(1.0) })
+        v.row("stepper", ui.Box { style: inset, h: .Fill }) { mut v =>
+            let can_subtract = if s.options.min is .Some(min) { (s.amount ?? 0) > min } else { true }
+            let can_add = if s.options.max is .Some(max) { (s.amount ?? 0) < max } else { true }
+            draw_step(mut v, t, StepButton { label: "Decrease", icon: .Minus, is_first: true, is_enabled: can_subtract }, send(.Step(-1)))
+            draw_divider(mut v, t, "left")
+            v.space()
+            draw_divider(mut v, t, "right")
+            draw_step(mut v, t, StepButton { label: "Increase", icon: .Plus, is_first: false, is_enabled: can_add }, send(.Step(1)))
+        }
+    }
+}
+
+/// How wide a button and the line next to it are.
+priv const STEPPER_WIDTH: f32 = 33.0
+priv const STEP_BUTTON: Class = css("w-8 h-full items-center justify-center hover:bg-accent active:bg-input")
+priv const DIVIDER: Class = css("w-[1px] h-full bg-input")
+
+priv struct StepButton { label: str, icon: Icon, is_first: bool, is_enabled: bool }
+
+priv fn draw_divider<Msg>(mut v: ui.View<Msg>, t: Theme, key: str) {
+    let frame = DIVIDER.frame(mut v, t)
+    v.rect(key, frame)
+    v.decorative()
+}
+
+priv fn draw_step<Msg>(mut v: ui.View<Msg>, t: Theme, b: StepButton, move msg: Msg) {
+    // Just inside the corners of the field.
+    let radii = if b.is_first { ui.CornerRadii { tl: 5.0, bl: 5.0 } } else { ui.CornerRadii { tr: 5.0, br: 5.0 } }
+    let base = ui.Style { radii: .Some(radii), ..STEP_BUTTON.style(t) }
+    let style = if b.is_enabled { base } else { ui.Style { opacity: DISABLED_OPACITY, hover_bg: .None, pressed_bg: .None, ..base } }
+    let frame = STEP_BUTTON.frame_with(mut v, style)
+    let is_hovered = b.is_enabled && v.hover_within(v.scope_id().child(b.label))
+    v.row(b.label, frame) { mut v =>
+        v.describe_label(b.label)
+        if b.is_enabled { v.on_click(move msg) } else { let _ = move msg; v.describe(ui.DISABLED, "") }
+        icon(mut v, "icon", b.icon, FIELD_ICON, if is_hovered { t.foreground } else { t.muted_foreground })
+    }
+}
+
+/// What a `code_input` reports. Pass each one to `CodeState.update`.
+pub enum CodeEvent {
+    Edit(ui.FieldChange)
+    Delete
+    /// Starts over.
+    Clear
+    Focus
+}
+
+/// The state of a `code_input`, which the app keeps.
+@derive(Eq, Show)
+pub struct CodeState {
+    pub code: str = ""
+    pub length: u64 = 6
+}
+
+pub fn CodeState.is_complete(s: CodeState) -> bool { s.code.len() == s.length }
+
+/// Applies `event`, and returns whether it completed the code. `input` is the id of the
+/// `code_input`, for keyboard focus.
+pub fn CodeState.update<Msg>(mut s: CodeState, move event: CodeEvent, input: ui.Id, mut cmds: ui.Cmds<Msg>) -> bool {
+    let was_complete = s.is_complete()
+    match move event {
+        .Edit(change) => for i in 0..change.text.len() {
+            if is_digit(change.text.byte(i)) && !s.is_complete() { s.code.push(change.text[i..i + 1]) }
+        }
+        .Delete => if !s.code.is_empty() { s.code = s.code[0..s.code.len() - 1].clone() }
+        .Clear => { s.code = ""; cmds.focus(code_field(input)) }
+        .Focus => cmds.focus(code_field(input))
+    }
+    s.is_complete() && !was_complete
+}
+
+fn code_field(input: ui.Id) -> ui.Id { input.child("box").child("at").child("input") }
+
+priv const CODE_SLOT: Class = css("w-[36px] h-[40px] items-center justify-center rounded-md border border-input bg-background")
+priv const CODE_DIGIT: Class = css("text-lg font-medium")
+priv const SLOT_WIDTH: f32 = 36.0
+priv const SLOT_GAP: f32 = 6.0
+/// The room between the two halves of a code.
+priv const CODE_BREAK: f32 = 12.0
+
+priv fn slot_left(index: u64, length: u64) -> f32 {
+    let extra: f32 = if has_break(length) && index >= length / 2 { CODE_BREAK } else { 0.0 }
+    index.to_f32() * (SLOT_WIDTH + SLOT_GAP) + extra
+}
+
+priv fn has_break(length: u64) -> bool { length >= 6 && length % 2 == 0 }
+
+/// A one-time code, with a box for each digit. Typing moves on to the next box, and pasting fills
+/// all of them. `error` stays empty while the code could be right.
+pub fn code_input<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, s: CodeState, error: str, send: (move CodeEvent) -> Msg,
+) {
+    let frame = FIELD.frame(mut v, t)
+    let border = if error.is_empty() { CODE_SLOT.style(t).border } else { Option.Some(t.destructive_text) }
+    let slot_style = ui.Style { border, ..CODE_SLOT.style(t) }
+    let slot = CODE_SLOT.frame_with(mut v, slot_style)
+    let active = if s.is_complete() { s.length - 1 } else { s.code.len() }
+    let offset = v.style(ui.Style { pad: ui.Insets { left: slot_left(active, s.length), top: 0.0, right: 0.0, bottom: 0.0 } })
+    // The real field is empty and over the box that comes next, so its focus ring shows which.
+    let field_style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), radius: 6.0, font: CODE_DIGIT.style(t).font
+        border_w: 1.0, border: .Some(ui.Color.clear())
+        pressed_border: .Some(if error.is_empty() { t.ring } else { t.destructive_text })
+        color: .Some(ui.Color.clear())
+        caret_ink: .Some(if s.is_complete() { ui.Color.clear() } else { t.foreground })
+        pad: ui.Insets.xy(SLOT_WIDTH * 0.5 - 0.5, 8.0)
+    })
+    let empty = ui.TextField {}
+    v.col(key, frame) { mut v =>
+        text(mut v, t, "label", label, FIELD_LABEL)
+        v.decorative()
+        v.stack("box", ui.Box { h: .Fixed { pt: 40.0 } }) { mut v =>
+            for i in 0..s.length {
+                let left = v.style(ui.Style { pad: ui.Insets { left: slot_left(i, s.length), top: 0.0, right: 0.0, bottom: 0.0 } })
+                v.row_ix(i, ui.Box { style: left, w: .Hug, h: .Fill }) { mut v => draw_slot(mut v, t, slot, s, i, send(.Focus)) }
+            }
+            v.row("at", ui.Box { style: offset, h: .Fill }) { mut v =>
+                let spec = ui.FieldSpec { w: .Fixed { pt: SLOT_WIDTH }, h: .Fixed { pt: 40.0 }, style: field_style }
+                v.text_field("input", "", empty, spec) { move change => send(.Edit(move change)) }
+                v.describe_label(label)
+                v.on_key(.Backspace, ui.Mods {}, send(.Delete))
+            }
+        }
+        if !error.is_empty() { text(mut v, t, "error", error, FIELD_ERROR) }
+    }
+}
+
+priv fn draw_slot<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, slot: ui.Box, s: CodeState, index: u64, move focus: Msg) {
+    let digit_style = v.style(ui.Style { fade_enter: true, ..CODE_DIGIT.style(t) })
+    v.row("slot", slot) { mut v =>
+        v.on_click(move focus)
+        v.decorative()
+        if index < s.code.len() { v.text("digit", s.code[index..index + 1], digit_style) }
+    }
+}

@@ -1,0 +1,35 @@
+namespace bloodyui
+
+const MONEY: NumberOptions = NumberOptions { decimals: 2 }
+
+test "amounts are formatted with groups and decimals" {
+    assert MONEY.format(5) == "0.05"
+    assert MONEY.format(123456789) == "1,234,567.89"
+    assert MONEY.format(-100000) == "-1,000.00"
+    assert NumberOptions {}.format(999) == "999"
+}
+
+test "typed numbers keep only what belongs in them" {
+    assert MONEY.clean("$1234.567") == "1,234.56"
+    assert MONEY.clean(".5") == "0.5"
+    assert MONEY.clean("007") == "7"
+    assert MONEY.clean("-12.") == "-12."
+    assert NumberOptions { min: .Some(0) }.clean("-12.50") == "12"
+}
+
+test "unfinished numbers have an amount once there is a digit" {
+    assert MONEY.parse("-") == .None
+    assert MONEY.parse("12.") == .Some(1200)
+    assert MONEY.parse("-1,234.5") == .Some(-123450)
+}
+
+test "the caret stays behind the digit that was typed when groups move" {
+    let field = ui.TextField {}
+    field.set("1,2934")
+    field.select(4, 4)
+    reformat(mut field, "12,934", is_digit)
+    assert field.selection.caret == 4
+    field.set("1234")
+    reformat(mut field, "1,234", is_digit)
+    assert field.selection.caret == 5
+}

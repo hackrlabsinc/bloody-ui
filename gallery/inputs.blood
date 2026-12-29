@@ -1,0 +1,129 @@
+/// The gallery's pages for text, numbers and codes.
+namespace gallery
+
+pub enum InputMsg {
+    Name(str)
+    Email(str)
+    Search(str)
+    Website(str)
+    Password(bloodyui.PasswordEvent)
+    Quantity(bloodyui.NumberEvent)
+    Amount(bloodyui.NumberEvent)
+    Discount(bloodyui.NumberEvent)
+    Code(bloodyui.CodeEvent)
+    Pin(bloodyui.CodeEvent)
+}
+
+/// The values of every text field in the gallery.
+pub struct Inputs {
+    pub name: str = "Ada Lovelace"
+    pub email: str = "ada@"
+    pub search: str = ""
+    pub website: str = "acme"
+    pub password: bloodyui.PasswordState = bloodyui.PasswordState {}
+    pub quantity: bloodyui.NumberState = bloodyui.NumberState.of(3, bloodyui.NumberOptions { min: .Some(0), max: .Some(99) })
+    pub amount: bloodyui.NumberState = bloodyui.NumberState.of(125000, bloodyui.NumberOptions { min: .Some(0), decimals: 2, step: 100 })
+    pub discount: bloodyui.NumberState = bloodyui.NumberState.of(75, bloodyui.NumberOptions { min: .Some(0), max: .Some(1000), decimals: 1, step: 5 })
+    pub code: bloodyui.CodeState = bloodyui.CodeState {}
+    pub pin: bloodyui.CodeState = bloodyui.CodeState { length: 4 }
+}
+
+/// The code that the gallery accepts.
+const RIGHT_CODE: str = "123456"
+
+fn Inputs.update(mut s: Inputs, move msg: InputMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Name(name) => s.name = move name
+        .Email(email) => s.email = move email
+        .Search(search) => s.search = move search
+        .Website(website) => s.website = move website
+        .Password(event) => s.password.update(move event)
+        .Quantity(event) => s.quantity.update(move event)
+        .Amount(event) => s.amount.update(move event)
+        .Discount(event) => s.discount.update(move event)
+        .Code(event) => { let _ = s.code.update(move event, code_id("Code", "code"), mut cmds) }
+        .Pin(event) => { let _ = s.pin.update(move event, code_id("Four digits", "pin"), mut cmds) }
+    }
+}
+
+fn code_id(title: str, key: str) -> ui.Id { page_column(.CodeInput).child(title).child("preview").child("form").child(key) }
+
+fn draw_input_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let name = bloodyui.Field { label: "Name", value: s.name.clone(), placeholder: "Full name", description: "As it appears on your card" }
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.input(mut v, t, "name", name, { move name => .Inputs(.Name(move name)) })
+        }
+    }
+    let search = bloodyui.Field { value: s.search.clone(), placeholder: "Search customers" }
+    example(mut v, t, "Search") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.search_input(mut v, t, "search", search, { move search => .Inputs(.Search(move search)) })
+        }
+    }
+    let password = bloodyui.Field { label: "Password", placeholder: "At least 12 characters" }
+    example(mut v, t, "Password") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.password_input(mut v, t, "password", password, s.password, { move event => .Inputs(.Password(move event)) })
+        }
+    }
+    let website = bloodyui.Field { label: "Website", value: s.website.clone(), prefix: "https://", suffix: ".com" }
+    let invite = bloodyui.Field { label: "Invite", value: s.email.clone(), placeholder: "ada@example.com", icon: .Some(.Mail) }
+    example(mut v, t, "Around the value") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.input(mut v, t, "website", website, { move website => .Inputs(.Website(move website)) })
+            bloodyui.input(mut v, t, "invite", invite, { move email => .Inputs(.Email(move email)) })
+        }
+    }
+    let email_error = if s.email.contains("@") && !s.email.ends_with("@") { "" } else { "Enter an address like ada@example.com" }
+    let email = bloodyui.Field { label: "Email", value: s.email.clone(), placeholder: "ada@example.com", error: email_error }
+    example(mut v, t, "Error") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.input(mut v, t, "email", email, { move email => .Inputs(.Email(move email)) })
+        }
+    }
+    let workspace = bloodyui.Field { label: "Workspace", value: "acme", icon: .Some(.Lock), is_disabled: true }
+    example(mut v, t, "Disabled") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.input(mut v, t, "workspace", workspace, { move name => .Inputs(.Name(move name)) })
+        }
+    }
+}
+
+fn draw_number_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let quantity = bloodyui.Field { label: "Seats", description: "Up to 99" }
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.number_input(mut v, t, "quantity", quantity, s.quantity, { move event => .Inputs(.Quantity(move event)) })
+        }
+    }
+    let amount = bloodyui.Field { label: "Amount", placeholder: "0.00", prefix: "$", suffix: "USD" }
+    example(mut v, t, "Money") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.number_input(mut v, t, "amount", amount, s.amount, { move event => .Inputs(.Amount(move event)) })
+        }
+    }
+    let discount = bloodyui.Field { label: "Discount", placeholder: "0.0", suffix: "%" }
+    example(mut v, t, "Percent") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.number_input(mut v, t, "discount", discount, s.discount, { move event => .Inputs(.Discount(move event)) })
+        }
+    }
+}
+
+fn draw_code_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let error = if s.code.is_complete() && s.code.code != RIGHT_CODE { "That code is wrong. Try ${RIGHT_CODE}." } else { "" }
+    example(mut v, t, "Code") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.code_input(mut v, t, "code", "Verification code", s.code, error, { move event => .Inputs(.Code(move event)) })
+        }
+    }
+    example(mut v, t, "Four digits") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.code_input(mut v, t, "pin", "PIN", s.pin, "", { move event => .Inputs(.Pin(move event)) })
+        }
+    }
+}

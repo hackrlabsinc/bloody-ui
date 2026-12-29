@@ -7,33 +7,42 @@ pub enum Icon {
     ArrowRight
     ArrowUp
     Bell
+    Calendar
     Card
     Check
     ChevronDown
     ChevronLeft
     ChevronRight
+    ChevronUp
     ChevronsUpDown
     Circle
     CircleAlert
     CircleCheck
     CircleDot
     CircleUser
+    Clock
     Columns
     Command
     Copy
+    Eye
+    EyeOff
     Filter
     Grip
+    Hash
     Inbox
     Info
     Keyboard
     Layers
     Loader
+    Lock
+    Mail
     Message
     Minus
     Moon
     More
     Palette
     PanelLeft
+    Phone
     Plus
     ProgressBar
     Rectangle
@@ -42,6 +51,7 @@ pub enum Icon {
     Settings
     Shapes
     Skeleton
+    Sliders
     SquareCheck
     Sun
     Table
@@ -57,14 +67,15 @@ pub enum Icon {
     X
 }
 
-pub const ICONS: [Icon; 52] = [
-    .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Card, .Check, .ChevronDown, .ChevronLeft,
-    .ChevronRight, .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .CircleDot, .CircleUser, .Columns,
-    .Command, .Copy, .Filter, .Grip, .Inbox, .Info, .Keyboard, .Layers,
-    .Loader, .Message, .Minus, .Moon, .More, .Palette, .PanelLeft, .Plus,
-    .ProgressBar, .Rectangle, .Rows, .Search, .Settings, .Shapes, .Skeleton, .SquareCheck,
-    .Sun, .Table, .Tabs, .Tag, .TextField, .Toggle, .Trash, .TriangleAlert,
-    .Type, .User, .Window, .X,
+pub const ICONS: [Icon; 62] = [
+    .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Calendar, .Card, .Check, .ChevronDown,
+    .ChevronLeft, .ChevronRight, .ChevronUp, .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .CircleDot,
+    .CircleUser, .Clock, .Columns, .Command, .Copy, .Eye, .EyeOff, .Filter,
+    .Grip, .Hash, .Inbox, .Info, .Keyboard, .Layers, .Loader, .Lock,
+    .Mail, .Message, .Minus, .Moon, .More, .Palette, .PanelLeft, .Phone,
+    .Plus, .ProgressBar, .Rectangle, .Rows, .Search, .Settings, .Shapes, .Skeleton,
+    .Sliders, .SquareCheck, .Sun, .Table, .Tabs, .Tag, .TextField, .Toggle,
+    .Trash, .TriangleAlert, .Type, .User, .Window, .X,
 ]
 
 /// One piece of an icon. Arc angles are degrees, clockwise from the right.
@@ -193,6 +204,26 @@ priv const TYPE: [Segment; 5] = [
     .Line(5.0, 5.5, 19.0, 5.5), .Line(5.0, 5.5, 5.0, 8.5), .Line(19.0, 5.5, 19.0, 8.5), .Line(12.0, 5.5, 12.0, 19.0), .Line(9.5, 19.0, 14.5, 19.0),
 ]
 priv const WINDOW: [Segment; 3] = [.Box(3.0, 4.0, 21.0, 20.0, 2.5), .Line(3.0, 9.0, 21.0, 9.0), .Arc(6.6, 6.6, 0.3, 0.0, 360.0)]
+priv const CALENDAR_ICON: [Segment; 4] = [
+    .Box(3.5, 5.0, 20.5, 20.5, 2.5), .Line(3.5, 10.0, 20.5, 10.0), .Line(8.0, 3.0, 8.0, 6.5), .Line(16.0, 3.0, 16.0, 6.5),
+]
+priv const CHEVRON_UP: [Segment; 2] = [.Line(6.0, 15.0, 12.0, 9.0), .Line(12.0, 9.0, 18.0, 15.0)]
+priv const CLOCK: [Segment; 3] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Line(12.0, 7.0, 12.0, 12.0), .Line(12.0, 12.0, 15.5, 14.0)]
+priv const EYE: [Segment; 3] = [
+    .Curve(2.5, 12.0, 12.0, 0.5, 21.5, 12.0), .Curve(2.5, 12.0, 12.0, 23.5, 21.5, 12.0), .Arc(12.0, 12.0, 2.8, 0.0, 360.0),
+]
+priv const EYE_OFF: [Segment; 4] = [
+    .Curve(2.5, 12.0, 12.0, 0.5, 21.5, 12.0), .Curve(2.5, 12.0, 12.0, 23.5, 21.5, 12.0), .Arc(12.0, 12.0, 2.8, 0.0, 360.0), .Line(4.0, 20.0, 20.0, 4.0),
+]
+priv const HASH: [Segment; 4] = [
+    .Line(4.5, 9.0, 20.0, 9.0), .Line(4.0, 15.0, 19.5, 15.0), .Line(10.0, 4.0, 8.0, 20.0), .Line(16.0, 4.0, 14.0, 20.0),
+]
+priv const LOCK: [Segment; 4] = [
+    .Box(4.5, 11.0, 19.5, 20.5, 2.5), .Line(8.0, 11.0, 8.0, 7.5), .Arc(12.0, 7.5, 4.0, 180.0, 360.0), .Line(16.0, 7.5, 16.0, 11.0),
+]
+priv const MAIL: [Segment; 3] = [.Box(3.0, 5.0, 21.0, 19.0, 2.5), .Line(3.8, 7.5, 12.0, 13.0), .Line(12.0, 13.0, 20.2, 7.5)]
+priv const PHONE: [Segment; 2] = [.Box(6.5, 2.5, 17.5, 21.5, 2.5), .Line(10.5, 18.0, 13.5, 18.0)]
+priv const SLIDERS: [Segment; 3] = [.Line(3.0, 12.0, 8.5, 12.0), .Arc(11.0, 12.0, 2.5, 0.0, 360.0), .Line(13.5, 12.0, 21.0, 12.0)]
 
 priv fn paint_segments(mut c: ui.canvas.Ctx, segments: [Segment], unit: f32, stroke: ui.canvas.StrokeStyle) {
     for segment in segments {
@@ -277,6 +308,16 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui
             .Toggle => paint_segments(mut c, TOGGLE, unit, stroke)
             .Type => paint_segments(mut c, TYPE, unit, stroke)
             .Window => paint_segments(mut c, WINDOW, unit, stroke)
+            .Calendar => paint_segments(mut c, CALENDAR_ICON, unit, stroke)
+            .ChevronUp => paint_segments(mut c, CHEVRON_UP, unit, stroke)
+            .Clock => paint_segments(mut c, CLOCK, unit, stroke)
+            .Eye => paint_segments(mut c, EYE, unit, stroke)
+            .EyeOff => paint_segments(mut c, EYE_OFF, unit, stroke)
+            .Hash => paint_segments(mut c, HASH, unit, stroke)
+            .Lock => paint_segments(mut c, LOCK, unit, stroke)
+            .Mail => paint_segments(mut c, MAIL, unit, stroke)
+            .Phone => paint_segments(mut c, PHONE, unit, stroke)
+            .Sliders => paint_segments(mut c, SLIDERS, unit, stroke)
             .X => paint_segments(mut c, X, unit, stroke)
         }
     }

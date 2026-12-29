@@ -17,8 +17,7 @@ pub enum Msg {
     ToggleSelect
     PickSelect(u64)
     PickTab(u64)
-    EditName(str)
-    EditEmail(str)
+    Inputs(InputMsg)
     ToggleDialog
     Toasts(bloodyui.ToastEvent)
     PickToastCorner(u64)
@@ -48,8 +47,7 @@ pub struct State {
     pub select: u64 = 1
     pub is_select_open: bool = false
     pub tab: u64 = 0
-    pub name: str = "Ada Lovelace"
-    pub email: str = "ada@"
+    pub inputs: Inputs = Inputs {}
     pub has_dialog: bool = false
     pub toast_corner: u64 = 3
     pub toast_stays: bool = false
@@ -180,8 +178,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .ToggleSelect => s.is_select_open = !s.is_select_open
         .PickSelect(index) => { s.select = index; s.is_select_open = false }
         .PickTab(index) => s.tab = index
-        .EditName(name) => s.name = move name
-        .EditEmail(email) => s.email = move email
+        .Inputs(edit) => s.inputs.update(move edit, mut cmds)
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .PickToastCorner(index) => s.toast_corner = index
         .ToggleToastStays => s.toast_stays = !s.toast_stays
