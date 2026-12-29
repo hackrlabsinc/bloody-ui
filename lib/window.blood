@@ -19,16 +19,22 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     let event = std.buf.filled<ui.engine.HostEvent>(1, no_event)
     let text_drag = TextDrag {}
     let scroll_bars = ScrollBars {}
+    let skeletons = Skeletons {}
     let was_active = false
     loop {
         scroll_bars.fade(mut scene)
+        if skeletons.are_moving(scene) { scene.pending = scene.pending.join(.Paint) }
         let frame = scene.step_host_with_deferred(state, mut window, draw)
         if !(frame is .Idle) {
-            if frame is .Rebuild { .. } { scroll_bars.collect(scene) }
+            if frame is .Rebuild { .. } {
+                scroll_bars.collect(scene)
+                skeletons.collect(scene)
+            }
             scroll_bars.place(mut scene)
+            skeletons.pulse(mut scene)
             window.encode(scene, frame)
         }
-        let active = scene.wants_frame() || scroll_bars.is_fading
+        let active = scene.wants_frame() || scroll_bars.is_fading || skeletons.are_moving(scene)
         // One idle frame after an animation ends tells the host to stop its frame timer.
         if !(frame is .Idle) || window.has_pending_submit() || was_active && !active {
             let _ = window.present(mut scene, frame, active)

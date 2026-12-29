@@ -33,11 +33,55 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, value:
     }
 }
 
-/// A placeholder block for content that is loading.
+/// A placeholder block that pulses while its content loads.
 pub fn skeleton<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class) {
     let frame = Class { bg: Tint { token: .Secondary }, ..c.clone() }.frame(mut v, t)
-    v.rect(key, frame)
-    v.decorative()
+    v.stack(key, ui.Box { w: frame.w, h: frame.h, min_w: frame.min_w, max_w: frame.max_w, min_h: frame.min_h, max_h: frame.max_h }) { mut v =>
+        v.decorative()
+        v.rect("skeleton", ui.Box { style: frame.style, w: .Fill, h: .Fill })
+        v.decorative()
+    }
+}
+
+priv const PULSE_NS: u64 = 2_000_000_000
+priv const PULSE_LOW: f32 = 0.5
+
+/// The rows of every skeleton in the window. `run` pulses them after layout, so a pulse repaints
+/// without rebuilding the view.
+struct Skeletons {
+    rows: Vec<u64> = []
+}
+
+/// Finds the skeletons again after the view was rebuilt.
+fn Skeletons.collect<Msg>(mut k: Skeletons, scene: ui.Scene<Msg>) {
+    k.rows.clear()
+    let decl = scene.slab.v.decl
+    for i in 0..decl.id.len() {
+        let parent = decl.parent[i].to_u64()
+        if parent < i && decl.id[i] == decl.id[parent].child("skeleton") { k.rows.push(i) }
+    }
+}
+
+/// Whether a skeleton needs the next frame.
+fn Skeletons.are_moving<Msg>(k: Skeletons, scene: ui.Scene<Msg>) -> bool {
+    k.rows.len() > 0 && scene.motion.pref is .Full
+}
+
+/// Sets every skeleton's opacity for the current time. Call it between a step and its encode.
+fn Skeletons.pulse<Msg>(k: Skeletons, mut scene: ui.Scene<Msg>) {
+    if !k.are_moving(scene) { return }
+    let opacity = pulse_at(scene.now_ns)
+    for row in k.rows {
+        if row >= scene.slab.shown.alpha.len() { continue }
+        let parent = scene.slab.v.decl.parent[row].to_u64()
+        scene.slab.shown.alpha[row] = scene.slab.shown.alpha[parent] * opacity
+    }
+}
+
+/// Runs from 1 down to `PULSE_LOW` and back.
+fn pulse_at(now_ns: u64) -> f32 {
+    let turn = (now_ns % PULSE_NS).to_f32() / PULSE_NS.to_f32()
+    PULSE_LOW + (1.0 - PULSE_LOW) * (0.5 + 0.5 * std.f32.cos(turn * motion.TAU))
 }
 
 /// A spinning ring for work of unknown length.

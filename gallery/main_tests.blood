@@ -371,3 +371,34 @@ test "the tab highlight slides between every pair of tabs" {
     let path: [u64; 7] = [0, 2, 0, 1, 2, 1, 0]
     for i in 1..path.len() { check_highlight_slides(mut scene, mut s, path[i - 1], path[i]) }
 }
+
+/// What `run` does for skeletons on a frame that only repaints. Traps if it allocates.
+@budget(max_heap_allocs: 0)
+fn pulse(skeletons: bloodyui.Skeletons, mut scene: ui.Scene<Msg>) { skeletons.pulse(mut scene) }
+
+test "skeletons pulse without moving, and pages without them stay idle" {
+    let s = State {}
+    let skeletons = bloodyui.Skeletons {}
+    let idle = open_page(mut s, .Button)
+    skeletons.collect(idle)
+    assert !skeletons.are_moving(idle)
+
+    let scene = open_page(mut s, .Skeleton)
+    skeletons.collect(scene)
+    assert skeletons.rows.len() == 3
+    assert skeletons.are_moving(scene)
+    let row = skeletons.rows[0]
+    let rect = scene.slab.shown.presented[row]
+    assert rect.w == 40.0 && rect.h == 40.0
+    let (low, high): (f32, f32) = (1.0, 0.0)
+    for _ in 0..130 {
+        scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
+        step(mut scene, s)
+        pulse(skeletons, mut scene)
+        let opacity = scene.slab.shown.alpha[row]
+        if opacity < low { low = opacity }
+        if opacity > high { high = opacity }
+    }
+    assert low < 0.51 && high > 0.99
+    assert scene.slab.shown.presented[row] == rect
+}
