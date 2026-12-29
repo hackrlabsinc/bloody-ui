@@ -1,0 +1,50 @@
+/// The "!@#$" in front of the name, which drips blood. It is drawn as lines rather than text, so
+/// that the drips start at the letters with every system font.
+namespace gallery
+
+const BRAND_MARK_SIZE: ui.Size = ui.Size { w: 36.0, h: 22.0 }
+/// Darker than the brand color of the dark theme, which is closer to coral.
+const BLOOD_RED: u32 = 0xc8102e
+
+fn draw_brand_mark(mut v: ui.View<Msg>) {
+    let blood = ui.Color.from_rgb(BLOOD_RED, 1.0)
+    let bold = ui.canvas.StrokeStyle { width: 1.7, ink: blood, caps: ui.CAP_ROUND }
+    let thin = ui.canvas.StrokeStyle { width: 1.3, ..bold }
+    v.canvas_static("mark", BRAND_MARK_SIZE) { mut c =>
+        // !
+        c.line(point(2.0, 6.0), point(2.0, 12.2), bold)
+        draw_drop(mut c, 2.0, 15.4, 2.2, blood)
+        // @
+        let center = point(10.5, 11.0)
+        c.arc(center, 1.9, 0.0, 6.2831, thin)
+        c.arc(center, 4.9, 0.9, 6.2831, thin)
+        c.cubic_bezier(point(15.4, 11.0), point(15.4, 13.8), point(12.4, 13.8), point(12.4, 11.0), thin)
+        // #
+        c.line(point(21.3, 6.0), point(20.1, 16.0), thin)
+        c.line(point(25.1, 6.0), point(23.9, 16.0), thin)
+        c.line(point(18.8, 9.2), point(26.6, 9.2), thin)
+        c.line(point(18.4, 12.8), point(26.2, 12.8), thin)
+        // $
+        c.cubic_bezier(point(34.4, 8.4), point(33.8, 6.2), point(29.4, 6.2), point(29.4, 8.7), bold)
+        c.cubic_bezier(point(29.4, 8.7), point(29.4, 11.4), point(34.6, 10.6), point(34.6, 13.3), bold)
+        c.cubic_bezier(point(34.6, 13.3), point(34.6, 15.8), point(29.8, 15.8), point(29.2, 13.6), bold)
+        c.line(point(32.0, 4.8), point(32.0, 16.8), thin)
+
+        draw_drip(mut c, 9.4, 15.8, 18.6, blood)
+        draw_drip(mut c, 20.1, 16.0, 17.6, blood)
+        draw_drip(mut c, 32.0, 16.8, 20.2, blood)
+    }
+    v.decorative()
+}
+
+fn point(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+/// Blood that runs down from `top`, with a drop at its end.
+fn draw_drip(mut c: ui.canvas.Ctx, x: f32, top: f32, bottom: f32, ink: ui.Color) {
+    c.line(point(x, top), point(x, bottom), ui.canvas.StrokeStyle { width: 1.2, ink, caps: ui.CAP_ROUND })
+    draw_drop(mut c, x, bottom, 2.1, ink)
+}
+
+fn draw_drop(mut c: ui.canvas.Ctx, x: f32, y: f32, width: f32, ink: ui.Color) {
+    c.line(point(x, y), point(x, y + 0.2), ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND })
+}

@@ -84,7 +84,6 @@ fn command_msg(index: u64) -> Msg {
 
 const APP: bloodyui.Class = bloodyui.css("w-full h-full bg-background")
 const BRAND: bloodyui.Class = bloodyui.css("w-full h-12 px-4 gap-2 items-center")
-const BRAND_MARK: bloodyui.Class = bloodyui.css("size-4 rounded-sm bg-brand")
 const BRAND_NAME: bloodyui.Class = bloodyui.css("text-[13px] font-semibold")
 const SEARCH: bloodyui.Class = bloodyui.css("w-full px-2 pb-3")
 const NAV: bloodyui.Class = bloodyui.css("w-full h-full pl-2 pr-3 pb-4 gap-3")
@@ -119,14 +118,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
-    let mark = BRAND_MARK.frame(mut v, t)
     let search = SEARCH.frame(mut v, t)
     let (theme_label, theme_icon): (str, bloodyui.Icon) = if s.is_dark { ("Use light theme", .Sun) } else { ("Use dark theme", .Moon) }
     bloodyui.sidebar(mut v, t, "sidebar") { mut v =>
         bloodyui.window_drag_area(mut v, t, "brand", BRAND) { mut v =>
-            v.rect("mark", mark)
-            v.decorative()
-            bloodyui.text(mut v, t, "name", "BloodyUI", BRAND_NAME)
+            draw_brand_mark(mut v)
+            bloodyui.text(mut v, t, "name", "Bloody UI", BRAND_NAME)
             v.space()
             bloodyui.icon_button(
                 mut v, t, "theme", theme_label, theme_icon,
