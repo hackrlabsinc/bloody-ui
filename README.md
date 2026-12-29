@@ -343,14 +343,14 @@ After you change a file in `gallery/samples`, run `blood run gallery.samples.mai
 Versions follow [Semantic Versioning](https://semver.org). A new version of Blood is a breaking change, because apps have to move to it too.
 
 1. Move the notes under `Unreleased` in `CHANGELOG.md` to the new version, and update the links at the end.
-2. Set the version in `lib/package.blood` and `gallery/package.blood`.
+2. Set the version in `lib/package.blood`, `gallery/package.blood` and `www/public/index.html`.
 3. Run `nix flake check`, commit, and push a tag such as `v1.0.0`.
 
 Add notes to `Unreleased` with each change that matters to people who use the library.
 
 ## Update Blood
 
-1. Change `toolchain` in `workspace.blood`, and the version in this file.
+1. Change `toolchain` in `workspace.blood`, and the version in this file and in `www/public/index.html`.
 2. Run `nix flake update blood-nix` if you use Nix.
 3. Run `blood pkg update`, then `blood rewrite --to X.Y.Z` to preview the migration. Add `--apply` to write it.
 
