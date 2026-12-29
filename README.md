@@ -69,7 +69,7 @@ let invoices = bloodyui.TableState.new(move columns, move options, rows.len(), v
 - `data_table` takes one function that draws a cell, and one that draws the content under an expanded row. A cell can hold any component.
 - To show images, upload them with `ui.Window.upload_image` and draw them with `image` or `picture_avatar`. `round_corners` rounds their pixels first.
 
-`gallery/invoices.blood` is a complete example with 10,000 rows. Use `table` for a plain table without state.
+`gallery/invoices.blood` is a complete example with 10,000 rows.
 
 ## Fonts
 

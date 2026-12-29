@@ -17,7 +17,6 @@ pub enum Page {
     Card
     Kbd
     Separator
-    Table
     DataTable
     Alert
     Progress
@@ -40,7 +39,7 @@ pub fn page_groups() -> Vec<PageGroup> {
     [
         PageGroup { title: "Foundations", pages: [.Colors, .Typography, .Icons] }
         PageGroup { title: "Inputs", pages: [.Button, .Checkbox, .Input, .RadioGroup, .Select, .Switch] }
-        PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Kbd, .Separator, .Table, .DataTable] }
+        PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
@@ -63,7 +62,6 @@ pub fn Page.title(page: Page) -> str {
         .Card => "Card"
         .Kbd => "Kbd"
         .Separator => "Separator"
-        .Table => "Table"
         .DataTable => "Data table"
         .Alert => "Alert"
         .Progress => "Progress"

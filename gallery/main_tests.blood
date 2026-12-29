@@ -44,9 +44,9 @@ test "every page has a unique title and draws" {
 test "a sidebar item opens its page" {
     let s = State {}
     let scene = open_page(mut s, .Button)
-    let item = ui.key("root").child("layout").child("sidebar").child("nav").child("scroll").child("Display").child("Table")
+    let item = ui.key("root").child("layout").child("sidebar").child("nav").child("scroll").child("Display").child("Data table")
     scene.input_with(mut s, .Activate { id: item }, draw, on)
-    assert s.page == .Table
+    assert s.page == .DataTable
 }
 
 test "escape closes the dialog" {
@@ -152,7 +152,7 @@ test "the shortcut opens the menu, and typing and enter open a page" {
     step(mut scene, s)
     assert s.command.query == "tAbl"
     press(mut scene, mut s, .Enter)
-    assert s.page == .Table
+    assert s.page == .DataTable
     assert !s.command.is_open
 }
 

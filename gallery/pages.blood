@@ -114,7 +114,6 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.text(mut v, t, "below", "Savings", BODY)
         }
         .DataTable => draw_data_table_page(s, mut v, t)
-        .Table => draw_table_page(mut v, t)
         .Alert => draw_alert_page(mut v, t)
         .Progress => draw_progress_page(s, mut v, t)
         .Skeleton => draw_skeleton_page(mut v, t)
@@ -341,28 +340,6 @@ fn draw_card_page(_s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     }
 }
 
-fn draw_table_page(mut v: ui.View<Msg>, t: bloodyui.Theme) {
-    let columns: Vec<bloodyui.Column> = [
-        bloodyui.Column { title: "Customer", weight: 2.0 }
-        bloodyui.Column { title: "Status" }
-        bloodyui.Column { title: "Amount", is_right: true }
-    ]
-    let customers: [str; 5] = ["Northwind", "Acme", "Globex", "Initech", "Umbrella"]
-    let amounts: [str; 5] = ["$1,250.00", "$840.00", "$3,920.00", "$96.50", "$410.00"]
-    bloodyui.table(mut v, t, "invoices", columns, 5) { mut v, row, column =>
-        match column {
-            0 => bloodyui.text(mut v, t, "customer", customers[row], BODY)
-            1 => match row {
-                0 | 3 => bloodyui.badge(mut v, t, "status", "Paid", .Success)
-                1 => bloodyui.badge(mut v, t, "status", "Due soon", .Warning)
-                2 => bloodyui.badge(mut v, t, "status", "Failed", .Destructive)
-                _ => bloodyui.badge(mut v, t, "status", "Draft", .Neutral)
-            }
-            _ => bloodyui.text(mut v, t, "amount", amounts[row], BODY)
-        }
-    }
-}
-
 fn draw_alert_page(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     v.col("alerts", ui.Box { gap: 12.0 }) { mut v =>
         bloodyui.alert(mut v, t, "neutral", .Neutral, "Payouts pause on public holidays", "")
@@ -460,21 +437,35 @@ fn draw_skeleton_page(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     }
 }
 
+const SKELETON_TABLE: bloodyui.Class = bloodyui.css("w-full rounded-lg border bg-card overflow-hidden")
+const SKELETON_HEAD: bloodyui.Class = bloodyui.css("w-full h-9 px-4 gap-4 items-center bg-muted/60")
+const SKELETON_ROW: bloodyui.Class = bloodyui.css("w-full h-11 px-4 gap-4 items-center")
+const SKELETON_LABEL: bloodyui.Class = bloodyui.css("text-xs font-medium text-muted-foreground")
+
 fn draw_skeleton_table(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let frame = EXAMPLE.frame(mut v, t)
-    let columns: Vec<bloodyui.Column> = [
-        bloodyui.Column { title: "Customer", weight: 2.0 }
-        bloodyui.Column { title: "Status" }
-        bloodyui.Column { title: "Amount", is_right: true }
-    ]
+    let table = SKELETON_TABLE.frame(mut v, t)
+    let head = SKELETON_HEAD.frame(mut v, t)
+    let row = SKELETON_ROW.frame(mut v, t)
+    let columns: [ui.GridTrack; 3] = [.Fr { n: 2.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]
+    let left = ui.Box { h: .Fill, align: .Center }
+    let right = ui.Box { justify: .End, ..left }
     v.col("Table", frame) { mut v =>
         bloodyui.text(mut v, t, "title", "Table", EXAMPLE_TITLE)
         v.describe_heading()
-        bloodyui.table(mut v, t, "rows", columns, 4) { mut v, _, column =>
-            match column {
-                0 => bloodyui.skeleton(mut v, t, "customer", SKELETON_TITLE)
-                1 => bloodyui.skeleton(mut v, t, "status", SKELETON_BADGE)
-                _ => bloodyui.skeleton(mut v, t, "amount", SKELETON_META)
+        v.col("rows", table) { mut v =>
+            v.grid("head", head, columns) { mut v =>
+                v.row("customer", left) { mut v => bloodyui.text(mut v, t, "title", "Customer", SKELETON_LABEL) }
+                v.row("status", left) { mut v => bloodyui.text(mut v, t, "title", "Status", SKELETON_LABEL) }
+                v.row("amount", right) { mut v => bloodyui.text(mut v, t, "title", "Amount", SKELETON_LABEL) }
+            }
+            for i in 0..4 {
+                bloodyui.separator(mut v, t, "line${i}")
+                v.grid("row${i}", row, columns) { mut v =>
+                    v.row("customer", left) { mut v => bloodyui.skeleton(mut v, t, "value", SKELETON_TITLE) }
+                    v.row("status", left) { mut v => bloodyui.skeleton(mut v, t, "value", SKELETON_BADGE) }
+                    v.row("amount", right) { mut v => bloodyui.skeleton(mut v, t, "value", SKELETON_META) }
+                }
             }
         }
     }

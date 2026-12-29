@@ -5,6 +5,8 @@ namespace bloodyui
 /// The width of the grip, checkbox and expander in front of a row's cells.
 priv const TOOL_WIDTH: f32 = 16.0
 priv const TABLE_PAD: f32 = 16.0
+/// The space between columns.
+const TABLE_GAP: f32 = 16.0
 priv const HEAD_HEIGHT: f32 = 36.0
 priv const BAR_HEIGHT: f32 = 32.0
 priv const BAR_GAP: f32 = 12.0
@@ -25,6 +27,7 @@ priv const ROW_COLOR: Class = css("w-full h-full hover:bg-muted/50")
 priv const ROW_COLOR_SELECTED: Class = css("w-full h-full bg-accent/70 hover:bg-accent")
 priv const ROW_COPY: Class = css("rounded-md border border-ring bg-popover shadow-lg")
 priv const COLUMN_COPY: Class = css("rounded-lg border border-ring bg-popover shadow-lg overflow-hidden")
+priv const TABLE_TITLE: Class = css("text-xs font-medium text-muted-foreground")
 priv const TITLE_ACTIVE: Class = TABLE_TITLE.with("text-foreground")
 priv const NOTE: Class = css("text-xs text-muted-foreground")
 priv const EMPTY: Class = css("w-full h-32 gap-3 items-center justify-center")
@@ -120,6 +123,10 @@ priv fn table_tracks(s: TableState, columns: [u64]) -> Vec<ui.GridTrack> {
     let tracks: Vec<ui.GridTrack> = [ui.GridTrack.Fixed { pt: TOOL_WIDTH } for _ in 0..tool_count(s)]
     for column in columns { tracks.push(ui.GridTrack.Fr { n: s.columns[column].weight }) }
     tracks
+}
+
+priv fn cell_box(is_right: bool) -> ui.Box {
+    ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: if is_right { .End } else { .Start } }
 }
 
 /// How far the first column starts from the table's left edge.
