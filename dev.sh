@@ -23,9 +23,13 @@ close_gallery() {
 	fi
 }
 
-# A failed build prints its errors and leaves the last good window open.
+# A failed build prints its errors and leaves the last good window open. So does a build that
+# changes nothing, such as after an edit to a test.
 rebuild() {
 	if blood build --dev gallery.main -o "$gallery.next"; then
+		if [ -n "$app" ] && kill -0 "$app" 2>/dev/null && cmp -s "$gallery.next" "$gallery"; then
+			return
+		fi
 		close_gallery
 		mv "$gallery.next" "$gallery"
 		"$gallery" "$@" &
@@ -37,7 +41,7 @@ rebuild() {
 exec 3< <(
 	exec fswatch --recursive --one-per-batch --latency 0.2 --extended \
 		--event Created --event Updated --event Removed --event Renamed --event MovedTo \
-		--exclude '.*' --include '\.blood$' lib gallery
+		--exclude '.*' --include '\.(blood|c|h|m)$' lib gallery
 )
 watcher=$!
 
@@ -46,5 +50,7 @@ trap 'exit 0' INT TERM
 
 rebuild "$@"
 while read -r _ <&3; do
+	# Saves that arrive during a build queue up here. Wait for a pause, then build once for them all.
+	while read -r -t 0.3 _ <&3; do :; done
 	rebuild "$@"
 done

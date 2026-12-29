@@ -56,7 +56,7 @@ Run `nix develop`, or `direnv allow` if you use direnv. The shell has Blood, Cla
 
 | Command | Does |
 | --- | --- |
-| `nix run .#dev` | Opens the gallery and reopens it with your changes on every save |
+| `nix run .#dev` | Opens the gallery and reopens it when a save changes it |
 | `nix run` | Opens the gallery |
 | `nix flake check` | Checks, tests, lints and builds everything in a sandbox |
 | `nix fmt` | Formats the Nix files |
