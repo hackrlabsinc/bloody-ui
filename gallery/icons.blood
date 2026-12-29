@@ -1,0 +1,131 @@
+/// The page that finds and copies Lucide's icons.
+namespace gallery
+
+pub enum IconMsg {
+    Search(str)
+    Scroll(bloodyui.TileGridEvent)
+    /// Whether a click copies code or only the name.
+    PickFormat(u64)
+    /// Copies the icon at this place in `bloodyui.ICONS`.
+    Copy(u64)
+    Copied(bloodyui.CopyEvent)
+}
+
+pub struct IconSearch {
+    query: str = ""
+    /// What the query finds, as places in `bloodyui.ICONS`.
+    found: Vec<u64> = find_icons("")
+    grid: bloodyui.TileGridState = bloodyui.TileGridState {}
+    format: u64 = 0
+    picked: u64 = 0
+    copy: bloodyui.CopyState = bloodyui.CopyState {}
+}
+
+fn IconSearch.update(mut s: IconSearch, move msg: IconMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Search(query) => {
+            s.found = find_icons(query)
+            s.query = move query
+            s.grid = bloodyui.TileGridState {}
+        }
+        .Scroll(event) => s.grid.update(event)
+        .PickFormat(format) => s.format = format
+        .Copy(icon) => {
+            s.picked = icon
+            s.copy.update(.Copy, { event => Msg.Icons(.Copied(event)) }, mut cmds)
+        }
+        .Copied(event) => s.copy.update(event, { event => Msg.Icons(.Copied(event)) }, mut cmds)
+    }
+}
+
+/// Lucide's name for an icon, such as `arrow-down`.
+fn icon_name(icon: u64) -> str {
+    let words = ICON_WORDS[icon]
+    words[0..std.text.find_byte_in(words, 0, words.len(), ' ')].clone()
+}
+
+/// The icons that match every word of `query`. Matching names come first, best first, then icons
+/// with it as a tag, then those with a tag that only contains it.
+fn find_icons(query: str) -> Vec<u64> {
+    let wanted = query.lower()
+    let words = [word.clone() for word in wanted.split(" ") if !word.is_empty()]
+    if words.is_empty() { return [i for i in 0..ICON_WORDS.len()] }
+    let phrase = words[0].clone()
+    for i in 1..words.len() { phrase.push("-"); phrase.push(words[i]) }
+    let (exact, starting, named, tagged, about): (Vec<u64>, Vec<u64>, Vec<u64>, Vec<u64>, Vec<u64>) = ([], [], [], [], [])
+    for i in 0..ICON_WORDS.len() {
+        if !has_all(ICON_WORDS[i], words) { continue }
+        let name = icon_name(i)
+        if name == phrase || "${ICON_WORDS[i]} ".contains(" =${phrase} ") { exact.push(i) }
+        else if name.starts_with(phrase) { starting.push(i) }
+        else if has_all(name, words) { named.push(i) }
+        else if "${ICON_WORDS[i]} ".contains(" ${phrase} ") { tagged.push(i) }
+        else { about.push(i) }
+    }
+    for i in starting { exact.push(i) }
+    for i in named { exact.push(i) }
+    for i in tagged { exact.push(i) }
+    for i in about { exact.push(i) }
+    move exact
+}
+
+fn has_all(text: str, words: [str]) -> bool {
+    for word in words { if !text.contains(word) { return false } }
+    true
+}
+
+/// What a click on the icon copies.
+fn IconSearch.code(s: IconSearch, icon: u64) -> str {
+    let shown = "${bloodyui.ICONS[icon]}"
+    let variant = shown["Icon".len()..shown.len()]
+    if s.format == 1 { variant.clone() } else { "bloodyui.icon(mut v, \"${icon_name(icon)}\", ${variant}, 16.0, t.foreground)" }
+}
+
+const ICON_TILE: bloodyui.Class = bloodyui.css("w-full h-full px-2 gap-2.5 items-center justify-center rounded-lg hover:bg-accent active:bg-input")
+const ICON_NAME: bloodyui.Class = bloodyui.css("text-xs leading-4 text-muted-foreground")
+const ICON_CARD: bloodyui.Class = bloodyui.css("w-full p-2 rounded-xl border bg-card overflow-hidden")
+const ICON_TOOLS: bloodyui.Class = bloodyui.css("w-full gap-3 items-center")
+const ICON_EMPTY: bloodyui.Class = bloodyui.css("w-full h-24 items-center justify-center")
+const ICON_COLUMNS: u64 = 5
+
+fn draw_icons(s: IconSearch, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let tools = ICON_TOOLS.frame(mut v, t)
+    let card = ICON_CARD.frame(mut v, t)
+    let empty = ICON_EMPTY.frame(mut v, t)
+    let all = bloodyui.grouped(bloodyui.ICONS.len())
+    v.col("icons", ui.Box { gap: 16.0 }) { mut v =>
+        bloodyui.text(mut v, t, "source", "All icons come from Lucide ${bloodyui.LUCIDE_VERSION}, lucide.dev", BODY_MUTED)
+        v.row("tools", tools) { mut v =>
+            let field = bloodyui.Field { value: s.query.clone(), placeholder: "Search ${all} icons" }
+            bloodyui.search_input(mut v, t, "search", field, { move query => .Icons(.Search(move query)) })
+            bloodyui.tabs(mut v, t, "format", ["Copy code", "Copy name"], s.format, { format => .Icons(.PickFormat(format)) })
+        }
+        if s.found.is_empty() {
+            v.row("empty", empty) { mut v => bloodyui.text(mut v, t, "label", "No icons match", BODY) }
+            v.describe_live_polite()
+        } else {
+            let options = bloodyui.TileGridOptions { columns: ICON_COLUMNS, height: 520.0, tile_height: 84.0, gap: 4.0 }
+            v.col("card", card) { mut v =>
+                bloodyui.tile_grid(
+                    mut v, t, "grid", s.found.len(), options, s.grid,
+                    { mut v, i => draw_icon_tile(s, mut v, t, s.found[i]) }, { event => .Icons(.Scroll(event)) },
+                )
+            }
+        }
+        bloodyui.copy_marker(mut v, s.code(s.picked), s.copy)
+    }
+}
+
+fn draw_icon_tile(s: IconSearch, mut v: ui.View<Msg>, t: bloodyui.Theme, icon: u64) {
+    let tile = ICON_TILE.frame(mut v, t)
+    let is_copied = s.copy.is_copied() && s.picked == icon
+    let name = icon_name(icon)
+    let is_hovered = v.hover_within(v.scope_id())
+    v.col("tile", tile) { mut v =>
+        v.on_click(.Icons(.Copy(icon)))
+        v.describe_label("Copy ${name}")
+        bloodyui.icon(mut v, "icon", if is_copied { .Check } else { bloodyui.ICONS[icon] }, 20.0, t.foreground)
+        bloodyui.fading_text(mut v, t, "name", if is_copied { "Copied" } else { name }, ICON_NAME, is_hovered)
+        v.decorative()
+    }
+}

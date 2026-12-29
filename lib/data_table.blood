@@ -219,7 +219,7 @@ priv fn draw_title_grip<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, progre
     let style = v.style(ui.Style { clip_children: true, opacity: progress })
     let width = (TITLE_GRIP + 4.0) * progress
     v.row("grip", ui.Box { style, w: .Fixed { pt: width }, h: .Fill, align: .Center, justify: if is_right { .End } else { .Start } }) { mut v =>
-        v.row(GRAB_MARKER, ui.Box { h: .Fill, align: .Center }) { mut v => icon(mut v, "icon", .Grip, TITLE_GRIP, t.muted_foreground) }
+        v.row(GRAB_MARKER, ui.Box { h: .Fill, align: .Center }) { mut v => icon(mut v, "icon", .GripVertical, TITLE_GRIP, t.muted_foreground) }
     }
 }
 
@@ -239,7 +239,7 @@ priv fn draw_filter_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: 
         v.on_click(send(.OpenMenu(.Filter(column))))
         v.describe_label("Filter ${s.columns[column].title}")
         v.describe(if s.menu == .Some(.Filter(column)) { ui.EXPANDED } else { 0 }, if is_on { "on" } else { "" })
-        icon(mut v, "icon", .Filter, 13.0, if is_on { t.foreground } else { t.muted_foreground })
+        icon(mut v, "icon", .ListFilter, 13.0, if is_on { t.foreground } else { t.muted_foreground })
     }
 }
 
@@ -395,7 +395,7 @@ priv fn draw_tools<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableSta
 }
 
 priv fn draw_grip<Msg: std.Storable>(mut v: ui.View<Msg>, ink: ui.Color) {
-    v.row("grip", ui.Box { h: .Fill, align: .Center }) { mut v => icon(mut v, "icon", .Grip, TOOL_WIDTH, ink) }
+    v.row("grip", ui.Box { h: .Fill, align: .Center }) { mut v => icon(mut v, "icon", .GripVertical, TOOL_WIDTH, ink) }
 }
 
 /// Lets Alt+Up and Alt+Down on the control just drawn move its row.
@@ -527,7 +527,7 @@ priv fn draw_toolbar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableS
             button(mut v, t, "clear", "Clear filters", ButtonOptions { variant: .Ghost, size: .Small }, send(.ClearFilters))
         }
         if s.options.can_pick_columns {
-            let options = ButtonOptions { variant: .Outline, size: .Small, icon: .Some(.Columns) }
+            let options = ButtonOptions { variant: .Outline, size: .Small, icon: .Some(.Columns3) }
             button(mut v, t, "columns", "Columns", options, send(.OpenMenu(.Columns)))
         }
     }

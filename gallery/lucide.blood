@@ -1,0 +1,109 @@
+/// Imports Lucide's icons from its `lucide-static` npm package. Unpack that somewhere, then run
+/// `blood run gallery.lucide.main -- path/to/package` from the root of the checkout.
+namespace gallery.lucide
+
+const ICONS_FILE: str = "lib/lucide.blood"
+const WORDS_FILE: str = "gallery/icon_words.blood"
+
+/// The variant for a name such as `arrow-down`.
+fn variant(name: str) -> str {
+    let out = ""
+    for word in name.split("-") {
+        if word.is_empty() { continue }
+        out.push(word[0..1].upper())
+        out.push(word[1..word.len()])
+    }
+    out
+}
+
+/// The value of `name` in the tag of an SVG element, or "" without it.
+fn attribute(tag: str, name: str) -> str {
+    let marker = " ${name}=\""
+    let start = (tag.find(marker) ?? return "") + marker.len()
+    let end = std.text.find_byte_in(tag, start, tag.len(), '"')
+    tag[start..end].clone()
+}
+
+/// An SVG file as a path that `bloodyui.icon` reads.
+fn icon_path(svg: str) -> str {
+    let out = ""
+    for tag in svg.split("<") {
+        let part = if tag.starts_with("path ") { attribute(tag, "d") }
+            else if tag.starts_with("circle ") { "O${attribute(tag, "cx")} ${attribute(tag, "cy")} ${attribute(tag, "r")}" }
+            else if tag.starts_with("line ") { "M${attribute(tag, "x1")} ${attribute(tag, "y1")}L${attribute(tag, "x2")} ${attribute(tag, "y2")}" }
+            else if tag.starts_with("polyline ") { "M${attribute(tag, "points")}" }
+            else if tag.starts_with("rect ") { box_path(tag) }
+            else if tag.starts_with("ellipse ") { ellipse_path(tag) }
+            else { "" }
+        if part.is_empty() { continue }
+        if !out.is_empty() { out.push("|") }
+        out.push(part)
+    }
+    out
+}
+
+fn box_path(tag: str) -> str {
+    let rx = attribute(tag, "rx")
+    let radius = if rx.is_empty() { attribute(tag, "ry") } else { rx }
+    "R${attribute(tag, "x")} ${attribute(tag, "y")} ${attribute(tag, "width")} ${attribute(tag, "height")} ${if radius.is_empty() { "0" } else { radius }}"
+}
+
+/// Two arcs that each start where the other one ends.
+fn ellipse_path(tag: str) -> str {
+    let (cx, cy, rx, ry) = (attribute(tag, "cx"), attribute(tag, "cy"), attribute(tag, "rx"), attribute(tag, "ry"))
+    "M${cx} ${cy}m-${rx} 0a${rx} ${ry} 0 0 1 ${rx} -${ry}a${rx} ${ry} 0 0 1 ${rx} ${ry}a${rx} ${ry} 0 0 1 -${rx} ${ry}a${rx} ${ry} 0 0 1 -${rx} -${ry}"
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 { std.sys.Stdio.eprintln("usage: blood run gallery.lucide.main -- path/to/lucide-static/package"); return 2 }
+        import_icons(args[0])?
+        0
+    }
+}
+
+fn import_icons(package: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let tags = std.json.decode<Map<str, Vec<str>>>(std.sys.Fs.read_text("${package}/tags.json")?)?
+    let about = std.json.decode<Map<str, std.json.Value>>(std.sys.Fs.read_text("${package}/package.json")?)?
+    let version = if (try about.get("version")).ok() is .Some(.Str { value }) { value.clone() } else { "" }
+    let names: Vec<str> = [name.clone() for name in tags.keys_view()]
+    names.sort()
+    let words: Vec<str> = []
+    let row_of: Map<str, u64> = Map.new()
+    let paths: Vec<str> = []
+    for name in names {
+        let path = icon_path(std.sys.Fs.read_text("${package}/icons/${name}.svg")?)
+        row_of.insert(path.clone(), paths.len())
+        paths.push(move path)
+        let line = name.clone()
+        for tag in tags.get(name) ?? [] { line.push(" "); line.push(tag.lower()) }
+        words.push(line.replace("\"", ""))
+    }
+    // The other files are icons under an older name, which people still search for.
+    for file in std.sys.Fs.list("${package}/icons")? {
+        let name = file.name[0..file.name.len() - ".svg".len()]
+        if tags.contains(name) { continue }
+        let path = icon_path(std.sys.Fs.read_text("${package}/icons/${file.name}")?)
+        if (try row_of.get(path)).ok() is .Some(row) { words[row].push(" =${name}") }
+    }
+    write_icons(version, names, paths)?
+    let out = "/// Made by `blood run gallery.lucide.main` from lucide-static ${version}. Don't edit it.\nnamespace gallery\n\n"
+    out.push("/// The name of each of `bloodyui.ICONS`, and more words to find it by. Older names\n/// start with `=`.\nconst ICON_WORDS: [str; ${names.len()}] = [\n")
+    for line in words { out.push("    \"${line}\",\n") }
+    out.push("]\n")
+    std.sys.write_text(WORDS_FILE, out)?
+}
+
+fn write_icons(version: str, names: [str], paths: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = "/// Lucide's icons, from https://lucide.dev under the license in `licenses/lucide.txt`. Made by\n"
+    out.push("/// `blood run gallery.lucide.main` from lucide-static ${version}. Don't edit it.\nnamespace bloodyui\n\n")
+    out.push("pub const LUCIDE_VERSION: str = \"${version}\"\n\n@derive(Copy, Eq, Show)\npub enum Icon {\n")
+    for name in names { out.push("    ${variant(name)}\n") }
+    out.push("}\n\npub const ICONS: [Icon; ${names.len()}] = [\n")
+    for name in names { out.push("    .${variant(name)},\n") }
+    out.push("]\n\n/// The path of an icon, in the format of `PathReader`.\nfn Icon.path(icon: Icon) -> str {\n    match icon {\n")
+    for i in 0..names.len() { out.push("        .${variant(names[i])} => \"${paths[i]}\"\n") }
+    out.push("    }\n}\n")
+    std.sys.write_text(ICONS_FILE, out)?
+}

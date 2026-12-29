@@ -40,6 +40,18 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 
 `bloodyui.run` needs `bloodyui.NativeHost` next to `ui.WindowHost` in your `provide` block, and your `package.blood` needs `allow_ffi: true` on the `bloodyui` dependency. Dragging the window works on Wayland, macOS and Windows. On X11, use the window manager's title bar.
 
+## Icons
+
+`icon` draws any of the 2,212 icons of [Lucide](https://lucide.dev) 1.96.0, by its name there: `arrow-down` is `.ArrowDown`. The gallery's Icons page searches them by name or tag, and copies the code of the one you click.
+
+```blood
+bloodyui.icon(mut v, "bell", .Bell, 16.0, t.foreground)
+```
+
+`lib/lucide.blood` has their paths, and `lib/licenses/lucide.txt` their license. To update both, unpack the [`lucide-static`](https://www.npmjs.com/package/lucide-static) npm package, run `blood run gallery.lucide.main -- path/to/package`, and copy its `LICENSE` over `lib/licenses/lucide.txt`.
+
+`tile_grid` is the grid on that page. It draws only the tiles in view, so it can hold any number of them.
+
 ## Text fields
 
 `input`, `search_input`, `password_input`, `number_input` and `phone_input` all take a `Field`: a label, placeholder, description, error, icon, and a prefix or suffix such as `$` or `%`.

@@ -28,6 +28,9 @@ pub fn CopyState.update<Msg>(mut s: CopyState, event: CopyEvent, send: (CopyEven
     }
 }
 
+/// Whether something was copied a moment ago.
+pub fn CopyState.is_copied(s: CopyState) -> bool { s.is_done }
+
 /// `run` copies the text of a node with one of these keys when it appears. They take turns, so that
 /// a second click copies again.
 priv const COPY_MARKERS: [str; 2] = ["bloodyui-copy-even", "bloodyui-copy-odd"]
@@ -42,12 +45,17 @@ pub fn copy_button<Msg>(
         // Wide enough for both labels, so that nothing moves when they change.
         let width: Length = .Points(button_width(mut v, "Copied", options.size))
         draw_label_button(mut v, t, "button", if s.is_done { "Copied" } else { "Copy" }, width, shown, send(.Copy))
-        if s.is_done {
-            v.spacer(COPY_MARKERS[s.copies % 2], .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
-            v.decorative()
-            v.describe(0, value)
-        }
+        copy_marker(mut v, value, s)
     }
+}
+
+/// Copies `value` when `s` gets a `.Copy`, for a button or anything else of your own. The app has to
+/// run with `run`.
+pub fn copy_marker<Msg>(mut v: ui.View<Msg>, value: str, s: CopyState) {
+    if !s.is_done { return }
+    v.spacer(COPY_MARKERS[s.copies % 2], .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+    v.decorative()
+    v.describe(0, value)
 }
 
 /// The copies that `run` already made of the buttons in view.

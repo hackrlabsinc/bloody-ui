@@ -18,8 +18,8 @@ fn Tone.glyph(tone: Tone) -> Icon {
     match tone {
         .Neutral | .Info => .Info
         .Success => .CircleCheck
-        .Warning => .TriangleAlert
-        .Destructive => .CircleAlert
+        .Warning => .TriangleExclamationPoint
+        .Destructive => .CircleExclamationPoint
     }
 }
 

@@ -1,0 +1,49 @@
+namespace bloodyui
+
+@derive(Copy)
+priv enum Nothing { None }
+
+/// The strokes of an icon that is 24 points wide.
+priv fn strokes_of(name: Icon) -> Vec<ui.engine.StrokeInst> {
+    let scene = ui.Scene.open<Nothing>(16, 100.0, 100.0)
+    let shell = ui.FakeShell {}
+    let ink = Theme.dark().foreground
+    let _ = scene.step_with((), mut shell, ui.OutlineText {}) { _, mut v => icon(mut v, "icon", name, 24.0, ink) }
+    [s for s in scene.slab.v.decl.strokes]
+}
+
+test "numbers in a path can touch" {
+    let r = PathReader { path: "1.5.5-2,.25 10" }
+    assert r.number() == 1.5
+    assert r.number() == 0.5
+    assert r.number() == -2.0
+    assert r.number() == 0.25
+    assert r.number() == 10.0
+    assert r.number() == 0.0
+}
+
+test "an arc passes through both of its ends" {
+    let half = PathArc.between(2.0, 12.0, 22.0, 12.0, 10.0, 10.0, 0.0, ArcSweep { is_large: false, is_clockwise: true })
+    let (x, y) = half.at((half.from + half.to) * 0.5)
+    assert std.f32.abs(x - 12.0) < 0.001 && std.f32.abs(y - 2.0) < 0.001
+
+    let tilted = PathArc.between(3.0, 4.0, 9.0, 7.0, 6.0, 4.0, 0.5, ArcSweep { is_large: true, is_clockwise: false })
+    let (x0, y0) = tilted.at(tilted.from)
+    let (x1, y1) = tilted.at(tilted.to)
+    assert std.f32.abs(x0 - 3.0) < 0.001 && std.f32.abs(y0 - 4.0) < 0.001
+    assert std.f32.abs(x1 - 9.0) < 0.001 && std.f32.abs(y1 - 7.0) < 0.001
+    assert std.f32.abs(tilted.to - tilted.from) > FULL_TURN * 0.5
+}
+
+test "every icon draws lines inside its square" {
+    for name in ICONS {
+        let strokes = strokes_of(name)
+        assert !strokes.is_empty() && strokes.len() < ui.canvas.CTX_STROKES
+        for s in strokes {
+            // An arc has its center here, which can be outside.
+            if s.meta.to_array()[3] == ui.engine.STROKE_ARC { continue }
+            let start = s.ctrl.to_array()
+            assert start[0] >= 0.0 && start[0] <= 24.0 && start[1] >= 0.0 && start[1] <= 24.0
+        }
+    }
+}

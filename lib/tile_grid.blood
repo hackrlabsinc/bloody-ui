@@ -1,0 +1,89 @@
+/// A grid of any number of tiles that scrolls on its own and draws only the ones in view.
+namespace bloodyui
+
+@derive(Copy)
+pub struct TileGridOptions {
+    pub columns: u64 = 4
+    pub height: f32 = 480.0
+    pub tile_height: f32 = 96.0
+    pub gap: f32 = 8.0
+}
+
+/// How far a `tile_grid` has scrolled. Start with a new one when its tiles change.
+@derive(Copy)
+pub struct TileGridState {
+    top: f32 = 0.0
+    /// `top` when a drag of the scrollbar started.
+    grabbed: f32 = 0.0
+}
+
+@derive(Copy)
+pub enum TileGridEvent {
+    ScrollTo(f32)
+    GrabAt(f32)
+}
+
+pub fn TileGridState.update(mut s: TileGridState, event: TileGridEvent) {
+    match event {
+        .ScrollTo(top) => s.top = top
+        .GrabAt(top) => { s.top = top; s.grabbed = top }
+    }
+}
+
+/// Draws `count` tiles, each with `tile`, which gets its number. Put it on a card, as tiles fade into
+/// the color of one at an edge that hides more of them.
+pub fn tile_grid<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, count: u64, options: TileGridOptions, s: TileGridState,
+    tile: (mut ui.View<Msg>, u64) -> (), send: (TileGridEvent) -> Msg,
+) {
+    let rows = (count + options.columns - 1) / options.columns
+    let row_height = options.tile_height + options.gap
+    let height = options.height
+    // Nothing follows the last row, so it needs no gap.
+    let content = if rows == 0 { 0.0 } else { rows.to_f32() * row_height - options.gap }
+    let hidden = if content > height { content - height } else { 0.0 }
+    let top = clamp_f32(s.top, 0.0, hidden)
+    let first = (top / row_height).to_u64()
+    let in_view = first + (height / row_height).to_u64() + 2
+    let end = if in_view < rows { in_view } else { rows }
+    let clip = v.style(ui.Style { clip_children: true })
+    let inset = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: THUMB_WIDTH + 2.0 * THUMB_INSET, bottom: 0.0 } })
+    v.stack(key, ui.Box { style: clip, h: .Fixed { pt: height } }) { mut v =>
+        // Content taller than its parent sticks out at the top, where it is cut off.
+        v.col("above", ui.Box { h: .Fill, justify: .End }) { mut v =>
+            v.col("strip", ui.Box { style: inset, h: .Fixed { pt: height + top - first.to_f32() * row_height }, gap: options.gap }) { mut v =>
+                for row in first..end {
+                    v.row_ix(row, ui.Box { h: .Fixed { pt: options.tile_height }, gap: options.gap }) { mut v =>
+                        for i in row * options.columns..(row + 1) * options.columns {
+                            v.col_ix(i, ui.Box { h: .Fill }) { mut v => if i < count { tile(mut v, i) } }
+                        }
+                    }
+                }
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
+            match event.kind {
+                // At either end, the page around the grid scrolls instead.
+                .Wheel { dy, .. } => {
+                    let next = clamp_f32(top + dy, 0.0, hidden)
+                    if next == top { .Pass } else { .Send(send(.ScrollTo(next))) }
+                }
+                _ => .Pass
+            }
+        }
+        scroll_fades(mut v, t.card, FADE_HEIGHT, top, hidden - top)
+        if thumb_span(height, height, hidden, top) is .Some((at, length)) {
+            let room = height - 2.0 * THUMB_INSET - length
+            draw_side_thumb(mut v, t, at, length) { event =>
+                if event.kind is .Start {
+                    let y = event.y - event.rect.y
+                    // A press beside the thumb first centers it there.
+                    let is_beside = y < at || y > at + length
+                    .Some(send(.GrabAt(if is_beside { clamp_f32((y - THUMB_INSET - length * 0.5) / room * hidden, 0.0, hidden) } else { top })))
+                } else if event.kind is .Move {
+                    .Some(send(.ScrollTo(clamp_f32(s.grabbed + event.dy / room * hidden, 0.0, hidden))))
+                } else { .None }
+            }
+        }
+    }
+}

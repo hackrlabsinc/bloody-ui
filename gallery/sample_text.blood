@@ -35,7 +35,7 @@ pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     v.row("icons", ui.Box { gap: 12.0, align: .Center }) { mut v =>
         bloodyui.icon(mut v, "bell", .Bell, 16.0, t.foreground)
         bloodyui.icon(mut v, "check", .CircleCheck, 20.0, t.success)
-        bloodyui.icon(mut v, "alert", .TriangleAlert, 24.0, t.warning)
+        bloodyui.icon(mut v, "alert", .TriangleExclamationPoint, 24.0, t.warning)
     }
 }"##
         .WindowBlur => r##"const BAR: bloodyui.Class = bloodyui.css("w-full h-12 bg-background")

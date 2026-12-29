@@ -81,7 +81,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     match s.page {
         .Colors => draw_colors(mut v, t)
         .Typography => draw_typography(mut v, t)
-        .Icons => draw_icons(mut v, t)
+        .Icons => draw_icons(s.icons, mut v, t)
         .Button => draw_button_page(s, mut v, t)
         .Checkbox => draw_checkbox_page(s, mut v, t)
         .Input => draw_input_page(s.inputs, mut v, t)
@@ -208,25 +208,6 @@ fn draw_typography(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     }
 }
 
-const ICON_CELL: bloodyui.Class = bloodyui.css("w-full h-20 gap-2.5 items-center justify-center rounded-lg border")
-const ICON_GRID: bloodyui.Class = bloodyui.css("w-full gap-3")
-
-fn draw_icons(mut v: ui.View<Msg>, t: bloodyui.Theme) {
-    let grid = ICON_GRID.frame(mut v, t)
-    let cell = ICON_CELL.frame(mut v, t)
-    let columns: Vec<ui.GridTrack> = [ui.GridTrack.Fr { n: 1.0 } for _ in 0..5]
-    v.grid("icons", grid, columns) { mut v =>
-        for name in bloodyui.ICONS {
-            let label = "${name}"
-            let short = label["Icon.".len()..label.len()].clone()
-            v.col(short, cell) { mut v =>
-                bloodyui.icon(mut v, "icon", name, 20.0, t.foreground)
-                bloodyui.text(mut v, t, "name", short, SWATCH_NAME)
-            }
-        }
-    }
-}
-
 fn draw_button_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let label = if s.presses == 0 { "Primary" } else { "Pressed ${s.presses}" }
     example_row(mut v, t, "Variants") { mut v =>
@@ -245,7 +226,7 @@ fn draw_button_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         bloodyui.button(mut v, t, "new", "New issue", bloodyui.ButtonOptions { icon: .Some(.Plus) }, .Press)
         bloodyui.button(mut v, t, "copy", "Copy link", bloodyui.ButtonOptions { variant: .Outline, icon: .Some(.Copy) }, .Press)
         bloodyui.icon_button(mut v, t, "settings", "Settings", .Settings, bloodyui.ButtonOptions { variant: .Outline }, .Press)
-        bloodyui.icon_button(mut v, t, "more", "More", .More, bloodyui.ButtonOptions { variant: .Ghost }, .Press)
+        bloodyui.icon_button(mut v, t, "more", "More", .Ellipsis, bloodyui.ButtonOptions { variant: .Ghost }, .Press)
     }
     example_row(mut v, t, "Disabled") { mut v =>
         bloodyui.button(mut v, t, "primary-off", "Primary", bloodyui.ButtonOptions { is_disabled: true }, .Press)

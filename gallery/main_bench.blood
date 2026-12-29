@@ -194,3 +194,22 @@ pub fn bench_long_text(mut b: std.perf.Bencher) -> u64 {
     }
     scene.node_count()
 }
+
+/// A frame of the page with all of Lucide's icons.
+pub fn bench_icons(mut b: std.perf.Bencher) -> u64 {
+    let s = State { page: .Icons }
+    let scene = ui.Scene.open<Msg>(1024, 1120.0, 880.0)
+    let shell = ui.FakeShell {}
+    while b.step() {
+        scene.invalidate()
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+    scene.node_count()
+}
+
+/// One search through the names and tags of all icons.
+pub fn bench_find_icons(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() { n += find_icons("arrow").len() }
+    n
+}

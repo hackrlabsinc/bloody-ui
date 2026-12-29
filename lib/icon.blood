@@ -1,350 +1,295 @@
-/// Stroke icons on a 24-unit grid, drawn as vectors so they look the same on every platform.
+/// Lucide's icons, drawn as vectors so they look the same on every platform. `lib/lucide.blood` has
+/// their paths.
 namespace bloodyui
 
-@derive(Copy, Eq, Show)
-pub enum Icon {
-    ArrowDown
-    ArrowRight
-    ArrowUp
-    Bell
-    Calendar
-    Card
-    Check
-    ChevronDown
-    ChevronLeft
-    ChevronRight
-    ChevronUp
-    ChevronsUpDown
-    Circle
-    CircleAlert
-    CircleCheck
-    CircleDot
-    CircleUser
-    Clock
-    Code
-    Columns
-    Command
-    Copy
-    Eye
-    EyeOff
-    Filter
-    Grip
-    Hash
-    Inbox
-    Info
-    Keyboard
-    Layers
-    Loader
-    Lock
-    Mail
-    Message
-    Minus
-    Moon
-    More
-    Palette
-    PanelLeft
-    Phone
-    Plus
-    ProgressBar
-    Rectangle
-    Rows
-    Search
-    Settings
-    Shapes
-    Skeleton
-    Sliders
-    SquareCheck
-    Sun
-    Table
-    Tabs
-    Tag
-    TextArea
-    TextField
-    Toggle
-    Trash
-    TriangleAlert
-    Type
-    User
-    Window
-    X
-}
+/// Lucide draws on a grid this wide.
+priv const ICON_GRID: f32 = 24.0
 
-pub const ICONS: [Icon; 64] = [
-    .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Calendar, .Card, .Check, .ChevronDown,
-    .ChevronLeft, .ChevronRight, .ChevronUp, .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .CircleDot,
-    .CircleUser, .Clock, .Code, .Columns, .Command, .Copy, .Eye, .EyeOff, .Filter,
-    .Grip, .Hash, .Inbox, .Info, .Keyboard, .Layers, .Loader, .Lock,
-    .Mail, .Message, .Minus, .Moon, .More, .Palette, .PanelLeft, .Phone,
-    .Plus, .ProgressBar, .Rectangle, .Rows, .Search, .Settings, .Shapes, .Skeleton,
-    .Sliders, .SquareCheck, .Sun, .Table, .Tabs, .Tag, .TextArea, .TextField, .Toggle,
-    .Trash, .TriangleAlert, .Type, .User, .Window, .X,
-]
-
-/// One piece of an icon. Arc angles are degrees, clockwise from the right.
-@derive(Copy)
-priv enum Segment {
-    Line(f32, f32, f32, f32)
-    Curve(f32, f32, f32, f32, f32, f32)
-    Arc(f32, f32, f32, f32, f32)
-    /// A box from its top left to its bottom right corner, and the radius of its corners.
-    Box(f32, f32, f32, f32, f32)
-}
-
-priv const ARROW_RIGHT: [Segment; 3] = [.Line(5.0, 12.0, 19.0, 12.0), .Line(12.0, 5.0, 19.0, 12.0), .Line(19.0, 12.0, 12.0, 19.0)]
-priv const ARROW_DOWN: [Segment; 3] = [.Line(12.0, 5.0, 12.0, 19.0), .Line(5.0, 12.0, 12.0, 19.0), .Line(12.0, 19.0, 19.0, 12.0)]
-priv const ARROW_UP: [Segment; 3] = [.Line(12.0, 19.0, 12.0, 5.0), .Line(5.0, 12.0, 12.0, 5.0), .Line(12.0, 5.0, 19.0, 12.0)]
-priv const CHEVRON_LEFT: [Segment; 2] = [.Line(15.0, 6.0, 9.0, 12.0), .Line(9.0, 12.0, 15.0, 18.0)]
-priv const CHEVRONS_UP_DOWN: [Segment; 4] = [
-    .Line(7.0, 9.0, 12.0, 4.0), .Line(12.0, 4.0, 17.0, 9.0), .Line(7.0, 15.0, 12.0, 20.0), .Line(12.0, 20.0, 17.0, 15.0),
-]
-priv const CODE: [Segment; 4] = [.Line(8.0, 6.0, 2.0, 12.0), .Line(2.0, 12.0, 8.0, 18.0), .Line(16.0, 6.0, 22.0, 12.0), .Line(22.0, 12.0, 16.0, 18.0)]
-priv const COLUMNS: [Segment; 6] = [
-    .Line(4.0, 4.0, 20.0, 4.0), .Line(20.0, 4.0, 20.0, 20.0), .Line(20.0, 20.0, 4.0, 20.0), .Line(4.0, 20.0, 4.0, 4.0),
-    .Line(9.33, 4.0, 9.33, 20.0), .Line(14.67, 4.0, 14.67, 20.0),
-]
-priv const FILTER: [Segment; 3] = [.Line(3.0, 7.0, 21.0, 7.0), .Line(7.0, 12.0, 17.0, 12.0), .Line(10.0, 17.0, 14.0, 17.0)]
-priv const GRIP: [Segment; 6] = [
-    .Arc(9.0, 5.0, 0.7, 0.0, 360.0), .Arc(9.0, 12.0, 0.7, 0.0, 360.0), .Arc(9.0, 19.0, 0.7, 0.0, 360.0),
-    .Arc(15.0, 5.0, 0.7, 0.0, 360.0), .Arc(15.0, 12.0, 0.7, 0.0, 360.0), .Arc(15.0, 19.0, 0.7, 0.0, 360.0),
-]
-priv const BELL: [Segment; 6] = [
-    .Arc(12.0, 9.0, 6.0, 180.0, 360.0), .Curve(6.0, 9.0, 6.0, 14.0, 4.0, 17.0), .Curve(18.0, 9.0, 18.0, 14.0, 20.0, 17.0),
-    .Line(4.0, 17.0, 20.0, 17.0), .Curve(10.0, 20.5, 12.0, 22.0, 14.0, 20.5), .Line(12.0, 2.5, 12.0, 3.0),
-]
-priv const CHECK: [Segment; 2] = [.Line(5.0, 12.5, 9.5, 17.0), .Line(9.5, 17.0, 19.0, 7.0)]
-priv const CHEVRON_DOWN: [Segment; 2] = [.Line(6.0, 9.0, 12.0, 15.0), .Line(12.0, 15.0, 18.0, 9.0)]
-priv const CHEVRON_RIGHT: [Segment; 2] = [.Line(9.0, 6.0, 15.0, 12.0), .Line(15.0, 12.0, 9.0, 18.0)]
-priv const CIRCLE: [Segment; 1] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0)]
-priv const CIRCLE_ALERT: [Segment; 3] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Line(12.0, 8.0, 12.0, 12.5), .Line(12.0, 16.0, 12.0, 16.1)]
-priv const CIRCLE_CHECK: [Segment; 3] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Line(8.5, 12.2, 11.0, 14.7), .Line(11.0, 14.7, 15.5, 9.8)]
-priv const COPY: [Segment; 12] = [
-    .Line(11.0, 9.0, 19.0, 9.0), .Arc(19.0, 11.0, 2.0, 270.0, 360.0), .Line(21.0, 11.0, 21.0, 19.0),
-    .Arc(19.0, 19.0, 2.0, 0.0, 90.0), .Line(19.0, 21.0, 11.0, 21.0), .Arc(11.0, 19.0, 2.0, 90.0, 180.0),
-    .Line(9.0, 19.0, 9.0, 11.0), .Arc(11.0, 11.0, 2.0, 180.0, 270.0),
-    .Curve(5.0, 15.0, 3.0, 15.0, 3.0, 13.0), .Line(3.0, 13.0, 3.0, 5.0), .Curve(3.0, 5.0, 3.0, 3.0, 5.0, 3.0),
-    .Line(5.0, 3.0, 13.0, 3.0),
-]
-priv const INBOX: [Segment; 11] = [
-    .Line(3.0, 13.0, 8.0, 13.0), .Line(8.0, 13.0, 10.0, 16.0), .Line(10.0, 16.0, 14.0, 16.0), .Line(14.0, 16.0, 16.0, 13.0),
-    .Line(16.0, 13.0, 21.0, 13.0), .Line(3.0, 13.0, 6.0, 5.0), .Line(6.0, 5.0, 18.0, 5.0), .Line(18.0, 5.0, 21.0, 13.0),
-    .Line(21.0, 13.0, 21.0, 19.0), .Line(21.0, 19.0, 3.0, 19.0), .Line(3.0, 19.0, 3.0, 13.0),
-]
-priv const INFO: [Segment; 3] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Line(12.0, 11.5, 12.0, 16.0), .Line(12.0, 8.0, 12.0, 8.1)]
-priv const LAYERS: [Segment; 8] = [
-    .Line(12.0, 3.0, 21.0, 8.0), .Line(21.0, 8.0, 12.0, 13.0), .Line(12.0, 13.0, 3.0, 8.0), .Line(3.0, 8.0, 12.0, 3.0),
-    .Line(3.0, 12.5, 12.0, 17.5), .Line(12.0, 17.5, 21.0, 12.5), .Line(3.0, 17.0, 12.0, 22.0), .Line(12.0, 22.0, 21.0, 17.0),
-]
-priv const MINUS: [Segment; 1] = [.Line(5.0, 12.0, 19.0, 12.0)]
-priv const MOON: [Segment; 2] = [.Arc(12.0, 12.0, 9.0, 0.0, 270.0), .Arc(16.5, 7.5, 6.36, 45.0, 225.0)]
-priv const MORE: [Segment; 3] = [.Arc(5.0, 12.0, 0.6, 0.0, 360.0), .Arc(12.0, 12.0, 0.6, 0.0, 360.0), .Arc(19.0, 12.0, 0.6, 0.0, 360.0)]
-priv const PLUS: [Segment; 2] = [.Line(12.0, 5.0, 12.0, 19.0), .Line(5.0, 12.0, 19.0, 12.0)]
-priv const PANEL_LEFT: [Segment; 2] = [.Box(3.0, 4.0, 21.0, 20.0, 3.0), .Line(9.0, 4.0, 9.0, 20.0)]
-priv const SEARCH: [Segment; 2] = [.Arc(11.0, 11.0, 7.0, 0.0, 360.0), .Line(16.2, 16.2, 21.0, 21.0)]
-priv const SETTINGS: [Segment; 6] = [
-    .Line(3.0, 8.0, 12.0, 8.0), .Arc(15.0, 8.0, 3.0, 0.0, 360.0), .Line(18.0, 8.0, 21.0, 8.0),
-    .Line(3.0, 16.0, 6.0, 16.0), .Arc(9.0, 16.0, 3.0, 0.0, 360.0), .Line(12.0, 16.0, 21.0, 16.0),
-]
-priv const SUN: [Segment; 9] = [
-    .Arc(12.0, 12.0, 4.0, 0.0, 360.0), .Line(12.0, 2.5, 12.0, 4.5), .Line(12.0, 19.5, 12.0, 21.5), .Line(2.5, 12.0, 4.5, 12.0),
-    .Line(19.5, 12.0, 21.5, 12.0), .Line(5.3, 5.3, 6.7, 6.7), .Line(17.3, 17.3, 18.7, 18.7), .Line(5.3, 18.7, 6.7, 17.3),
-    .Line(17.3, 6.7, 18.7, 5.3),
-]
-priv const TRASH: [Segment; 9] = [
-    .Line(4.0, 6.0, 20.0, 6.0), .Line(6.0, 6.0, 7.0, 21.0), .Line(7.0, 21.0, 17.0, 21.0), .Line(17.0, 21.0, 18.0, 6.0),
-    .Line(9.0, 6.0, 9.0, 3.0), .Line(9.0, 3.0, 15.0, 3.0), .Line(15.0, 3.0, 15.0, 6.0), .Line(10.0, 11.0, 10.0, 16.5),
-    .Line(14.0, 11.0, 14.0, 16.5),
-]
-priv const TRIANGLE_ALERT: [Segment; 5] = [
-    .Line(12.0, 3.5, 21.5, 20.0), .Line(21.5, 20.0, 2.5, 20.0), .Line(2.5, 20.0, 12.0, 3.5), .Line(12.0, 9.5, 12.0, 13.5),
-    .Line(12.0, 16.8, 12.0, 16.9),
-]
-priv const USER: [Segment; 2] = [.Arc(12.0, 8.0, 4.0, 0.0, 360.0), .Arc(12.0, 21.0, 7.0, 180.0, 360.0)]
-priv const X: [Segment; 2] = [.Line(6.0, 6.0, 18.0, 18.0), .Line(18.0, 6.0, 6.0, 18.0)]
-priv const CARD_ICON: [Segment; 3] = [.Box(3.0, 5.0, 21.0, 19.0, 2.5), .Line(3.0, 10.0, 21.0, 10.0), .Line(7.0, 15.0, 11.0, 15.0)]
-priv const CIRCLE_DOT: [Segment; 2] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Arc(12.0, 12.0, 1.5, 0.0, 360.0)]
-priv const CIRCLE_USER: [Segment; 3] = [
-    .Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Arc(12.0, 10.0, 3.0, 0.0, 360.0), .Curve(6.3, 18.8, 12.0, 12.5, 17.7, 18.8),
-]
-priv const COMMAND: [Segment; 8] = [
-    .Line(9.0, 6.5, 9.0, 17.5), .Line(15.0, 6.5, 15.0, 17.5), .Line(6.5, 9.0, 17.5, 9.0), .Line(6.5, 15.0, 17.5, 15.0),
-    .Arc(6.5, 6.5, 2.5, 90.0, 360.0), .Arc(17.5, 6.5, 2.5, 180.0, 450.0), .Arc(17.5, 17.5, 2.5, 270.0, 540.0), .Arc(6.5, 17.5, 2.5, 0.0, 270.0),
-]
-priv const KEYBOARD: [Segment; 6] = [
-    .Box(2.0, 6.0, 22.0, 18.0, 2.5), .Line(8.0, 14.5, 16.0, 14.5), .Arc(6.5, 10.2, 0.4, 0.0, 360.0), .Arc(10.2, 10.2, 0.4, 0.0, 360.0),
-    .Arc(13.8, 10.2, 0.4, 0.0, 360.0), .Arc(17.5, 10.2, 0.4, 0.0, 360.0),
-]
-priv const LOADER: [Segment; 8] = [
-    .Line(12.0, 3.0, 12.0, 6.5), .Line(12.0, 17.5, 12.0, 21.0), .Line(3.0, 12.0, 6.5, 12.0), .Line(17.5, 12.0, 21.0, 12.0),
-    .Line(5.6, 5.6, 8.1, 8.1), .Line(15.9, 15.9, 18.4, 18.4), .Line(5.6, 18.4, 8.1, 15.9), .Line(15.9, 8.1, 18.4, 5.6),
-]
-priv const MESSAGE: [Segment; 3] = [.Box(3.0, 4.0, 21.0, 16.0, 3.0), .Line(9.0, 16.0, 12.0, 20.0), .Line(12.0, 20.0, 15.0, 16.0)]
-priv const PALETTE: [Segment; 5] = [
-    .Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Arc(7.8, 11.0, 0.7, 0.0, 360.0), .Arc(12.0, 7.6, 0.7, 0.0, 360.0),
-    .Arc(16.2, 11.0, 0.7, 0.0, 360.0), .Arc(12.5, 16.2, 1.8, 0.0, 360.0),
-]
-priv const PROGRESS_BAR: [Segment; 2] = [.Box(2.5, 9.0, 21.5, 15.0, 3.0), .Line(6.0, 12.0, 12.5, 12.0)]
-priv const RECTANGLE: [Segment; 2] = [.Box(3.0, 7.0, 21.0, 17.0, 4.0), .Line(8.5, 12.0, 15.5, 12.0)]
-priv const ROWS: [Segment; 3] = [.Box(5.0, 3.5, 19.0, 7.5, 1.0), .Line(3.0, 12.0, 21.0, 12.0), .Box(5.0, 16.5, 19.0, 20.5, 1.0)]
-priv const SHAPES: [Segment; 5] = [
-    .Line(12.0, 3.0, 16.0, 10.0), .Line(16.0, 10.0, 8.0, 10.0), .Line(8.0, 10.0, 12.0, 3.0), .Box(4.0, 14.0, 10.0, 20.0, 1.0), .Arc(17.0, 17.0, 3.0, 0.0, 360.0),
-]
-priv const SKELETON_ICON: [Segment; 5] = [
-    .Arc(6.0, 7.5, 2.5, 0.0, 360.0), .Line(12.0, 6.0, 21.0, 6.0), .Line(12.0, 9.5, 17.0, 9.5), .Line(4.0, 15.0, 21.0, 15.0),
-    .Line(4.0, 19.0, 14.0, 19.0),
-]
-priv const SQUARE_CHECK: [Segment; 3] = [.Box(4.0, 4.0, 20.0, 20.0, 3.0), .Line(8.2, 12.4, 11.0, 15.2), .Line(11.0, 15.2, 15.8, 9.2)]
-priv const TABLE_ICON: [Segment; 4] = [
-    .Box(3.0, 4.0, 21.0, 20.0, 2.5), .Line(3.0, 9.5, 21.0, 9.5), .Line(3.0, 14.75, 21.0, 14.75), .Line(9.5, 9.5, 9.5, 20.0),
-]
-priv const TABS_ICON: [Segment; 3] = [.Box(3.0, 9.0, 21.0, 20.0, 2.5), .Line(4.0, 5.0, 11.0, 5.0), .Line(15.0, 5.0, 20.0, 5.0)]
-priv const TAG: [Segment; 6] = [
-    .Line(4.0, 4.0, 12.0, 4.0), .Line(12.0, 4.0, 20.5, 12.5), .Line(20.5, 12.5, 12.5, 20.5), .Line(12.5, 20.5, 4.0, 12.0),
-    .Line(4.0, 12.0, 4.0, 4.0), .Arc(8.5, 8.5, 0.6, 0.0, 360.0),
-]
-priv const TEXT_FIELD: [Segment; 2] = [.Box(3.0, 6.0, 21.0, 18.0, 3.0), .Line(8.0, 9.8, 8.0, 14.2)]
-priv const TOGGLE: [Segment; 2] = [.Box(2.0, 6.0, 22.0, 18.0, 6.0), .Arc(16.0, 12.0, 2.2, 0.0, 360.0)]
-priv const TEXT_AREA_ICON: [Segment; 3] = [.Line(4.0, 6.5, 20.0, 6.5), .Line(4.0, 12.0, 20.0, 12.0), .Line(4.0, 17.5, 14.0, 17.5)]
-priv const TYPE: [Segment; 5] = [
-    .Line(5.0, 5.5, 19.0, 5.5), .Line(5.0, 5.5, 5.0, 8.5), .Line(19.0, 5.5, 19.0, 8.5), .Line(12.0, 5.5, 12.0, 19.0), .Line(9.5, 19.0, 14.5, 19.0),
-]
-priv const WINDOW: [Segment; 3] = [.Box(3.0, 4.0, 21.0, 20.0, 2.5), .Line(3.0, 9.0, 21.0, 9.0), .Arc(6.6, 6.6, 0.3, 0.0, 360.0)]
-priv const CALENDAR_ICON: [Segment; 4] = [
-    .Box(3.5, 5.0, 20.5, 20.5, 2.5), .Line(3.5, 10.0, 20.5, 10.0), .Line(8.0, 3.0, 8.0, 6.5), .Line(16.0, 3.0, 16.0, 6.5),
-]
-priv const CHEVRON_UP: [Segment; 2] = [.Line(6.0, 15.0, 12.0, 9.0), .Line(12.0, 9.0, 18.0, 15.0)]
-priv const CLOCK: [Segment; 3] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Line(12.0, 7.0, 12.0, 12.0), .Line(12.0, 12.0, 15.5, 14.0)]
-priv const EYE: [Segment; 3] = [
-    .Curve(2.5, 12.0, 12.0, 0.5, 21.5, 12.0), .Curve(2.5, 12.0, 12.0, 23.5, 21.5, 12.0), .Arc(12.0, 12.0, 2.8, 0.0, 360.0),
-]
-priv const EYE_OFF: [Segment; 4] = [
-    .Curve(2.5, 12.0, 12.0, 0.5, 21.5, 12.0), .Curve(2.5, 12.0, 12.0, 23.5, 21.5, 12.0), .Arc(12.0, 12.0, 2.8, 0.0, 360.0), .Line(4.0, 20.0, 20.0, 4.0),
-]
-priv const HASH: [Segment; 4] = [
-    .Line(4.5, 9.0, 20.0, 9.0), .Line(4.0, 15.0, 19.5, 15.0), .Line(10.0, 4.0, 8.0, 20.0), .Line(16.0, 4.0, 14.0, 20.0),
-]
-priv const LOCK: [Segment; 4] = [
-    .Box(4.5, 11.0, 19.5, 20.5, 2.5), .Line(8.0, 11.0, 8.0, 7.5), .Arc(12.0, 7.5, 4.0, 180.0, 360.0), .Line(16.0, 7.5, 16.0, 11.0),
-]
-priv const MAIL: [Segment; 3] = [.Box(3.0, 5.0, 21.0, 19.0, 2.5), .Line(3.8, 7.5, 12.0, 13.0), .Line(12.0, 13.0, 20.2, 7.5)]
-priv const PHONE: [Segment; 2] = [.Box(6.5, 2.5, 17.5, 21.5, 2.5), .Line(10.5, 18.0, 13.5, 18.0)]
-priv const SLIDERS: [Segment; 3] = [.Line(3.0, 12.0, 8.5, 12.0), .Arc(11.0, 12.0, 2.5, 0.0, 360.0), .Line(13.5, 12.0, 21.0, 12.0)]
-
-priv fn paint_segments(mut c: ui.canvas.Ctx, segments: [Segment], unit: f32, stroke: ui.canvas.StrokeStyle) {
-    for segment in segments {
-        match segment {
-            .Line(x0, y0, x1, y1) => {
-                c.line(ui.canvas.Pt.new(x0 * unit, y0 * unit), ui.canvas.Pt.new(x1 * unit, y1 * unit), stroke)
-            }
-            .Curve(x0, y0, x1, y1, x2, y2) => {
-                c.quad_bezier(
-                    ui.canvas.Pt.new(x0 * unit, y0 * unit),
-                    ui.canvas.Pt.new(x1 * unit, y1 * unit),
-                    ui.canvas.Pt.new(x2 * unit, y2 * unit),
-                    stroke,
-                )
-            }
-            .Arc(x, y, radius, from, to) => {
-                let radians: f32 = 0.017453292
-                c.arc(ui.canvas.Pt.new(x * unit, y * unit), radius * unit, from * radians, to * radians, stroke)
-            }
-            .Box(x0, y0, x1, y1, r) => paint_segments(mut c, [
-                .Line(x0 + r, y0, x1 - r, y0), .Arc(x1 - r, y0 + r, r, 270.0, 360.0), .Line(x1, y0 + r, x1, y1 - r), .Arc(x1 - r, y1 - r, r, 0.0, 90.0),
-                .Line(x1 - r, y1, x0 + r, y1), .Arc(x0 + r, y1 - r, r, 90.0, 180.0), .Line(x0, y1 - r, x0, y0 + r), .Arc(x0 + r, y0 + r, r, 180.0, 270.0),
-            ], unit, stroke)
-        }
-    }
+priv fn icon_stroke(unit: f32, color: ui.Color) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
 }
 
 /// Draws a decorative icon in a `size` point square. Label the control that holds it.
 pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui.Color) {
-    let unit = size / 24.0
-    let stroke = ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
     v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
-        match name {
-            .ArrowDown => paint_segments(mut c, ARROW_DOWN, unit, stroke)
-            .ArrowRight => paint_segments(mut c, ARROW_RIGHT, unit, stroke)
-            .ArrowUp => paint_segments(mut c, ARROW_UP, unit, stroke)
-            .Bell => paint_segments(mut c, BELL, unit, stroke)
-            .Check => paint_segments(mut c, CHECK, unit, stroke)
-            .ChevronDown => paint_segments(mut c, CHEVRON_DOWN, unit, stroke)
-            .ChevronLeft => paint_segments(mut c, CHEVRON_LEFT, unit, stroke)
-            .ChevronRight => paint_segments(mut c, CHEVRON_RIGHT, unit, stroke)
-            .ChevronsUpDown => paint_segments(mut c, CHEVRONS_UP_DOWN, unit, stroke)
-            .Circle => paint_segments(mut c, CIRCLE, unit, stroke)
-            .CircleAlert => paint_segments(mut c, CIRCLE_ALERT, unit, stroke)
-            .CircleCheck => paint_segments(mut c, CIRCLE_CHECK, unit, stroke)
-            .Code => paint_segments(mut c, CODE, unit, stroke)
-            .Columns => paint_segments(mut c, COLUMNS, unit, stroke)
-            .Copy => paint_segments(mut c, COPY, unit, stroke)
-            .Filter => paint_segments(mut c, FILTER, unit, stroke)
-            .Grip => paint_segments(mut c, GRIP, unit, stroke)
-            .Inbox => paint_segments(mut c, INBOX, unit, stroke)
-            .Info => paint_segments(mut c, INFO, unit, stroke)
-            .Layers => paint_segments(mut c, LAYERS, unit, stroke)
-            .Minus => paint_segments(mut c, MINUS, unit, stroke)
-            .Moon => paint_segments(mut c, MOON, unit, stroke)
-            .More => paint_segments(mut c, MORE, unit, stroke)
-            .PanelLeft => paint_segments(mut c, PANEL_LEFT, unit, stroke)
-            .Plus => paint_segments(mut c, PLUS, unit, stroke)
-            .Search => paint_segments(mut c, SEARCH, unit, stroke)
-            .Settings => paint_segments(mut c, SETTINGS, unit, stroke)
-            .Sun => paint_segments(mut c, SUN, unit, stroke)
-            .Trash => paint_segments(mut c, TRASH, unit, stroke)
-            .TriangleAlert => paint_segments(mut c, TRIANGLE_ALERT, unit, stroke)
-            .User => paint_segments(mut c, USER, unit, stroke)
-            .Card => paint_segments(mut c, CARD_ICON, unit, stroke)
-            .CircleDot => paint_segments(mut c, CIRCLE_DOT, unit, stroke)
-            .CircleUser => paint_segments(mut c, CIRCLE_USER, unit, stroke)
-            .Command => paint_segments(mut c, COMMAND, unit, stroke)
-            .Keyboard => paint_segments(mut c, KEYBOARD, unit, stroke)
-            .Loader => paint_segments(mut c, LOADER, unit, stroke)
-            .Message => paint_segments(mut c, MESSAGE, unit, stroke)
-            .Palette => paint_segments(mut c, PALETTE, unit, stroke)
-            .ProgressBar => paint_segments(mut c, PROGRESS_BAR, unit, stroke)
-            .Rectangle => paint_segments(mut c, RECTANGLE, unit, stroke)
-            .Rows => paint_segments(mut c, ROWS, unit, stroke)
-            .Shapes => paint_segments(mut c, SHAPES, unit, stroke)
-            .Skeleton => paint_segments(mut c, SKELETON_ICON, unit, stroke)
-            .SquareCheck => paint_segments(mut c, SQUARE_CHECK, unit, stroke)
-            .Table => paint_segments(mut c, TABLE_ICON, unit, stroke)
-            .Tabs => paint_segments(mut c, TABS_ICON, unit, stroke)
-            .Tag => paint_segments(mut c, TAG, unit, stroke)
-            .TextArea => paint_segments(mut c, TEXT_AREA_ICON, unit, stroke)
-            .TextField => paint_segments(mut c, TEXT_FIELD, unit, stroke)
-            .Toggle => paint_segments(mut c, TOGGLE, unit, stroke)
-            .Type => paint_segments(mut c, TYPE, unit, stroke)
-            .Window => paint_segments(mut c, WINDOW, unit, stroke)
-            .Calendar => paint_segments(mut c, CALENDAR_ICON, unit, stroke)
-            .ChevronUp => paint_segments(mut c, CHEVRON_UP, unit, stroke)
-            .Clock => paint_segments(mut c, CLOCK, unit, stroke)
-            .Eye => paint_segments(mut c, EYE, unit, stroke)
-            .EyeOff => paint_segments(mut c, EYE_OFF, unit, stroke)
-            .Hash => paint_segments(mut c, HASH, unit, stroke)
-            .Lock => paint_segments(mut c, LOCK, unit, stroke)
-            .Mail => paint_segments(mut c, MAIL, unit, stroke)
-            .Phone => paint_segments(mut c, PHONE, unit, stroke)
-            .Sliders => paint_segments(mut c, SLIDERS, unit, stroke)
-            .X => paint_segments(mut c, X, unit, stroke)
-        }
+        let unit = size / ICON_GRID
+        paint_path(mut c, name.path(), unit, icon_stroke(unit, color))
     }
     v.decorative()
 }
+
+/// Reads the path of an icon: SVG path data, and three things that SVG has no letters for. `|`
+/// starts a new path, `O x y r` is a circle, and `R x y w h r` a box with round corners.
+struct PathReader {
+    path: str
+    at: u64 = 0
+    /// The current point, and where its line started.
+    x: f32 = 0.0
+    y: f32 = 0.0
+    start_x: f32 = 0.0
+    start_y: f32 = 0.0
+    /// The last control point, which `s` and `t` mirror.
+    control_x: f32 = 0.0
+    control_y: f32 = 0.0
+}
+
+/// Goes past spaces and commas, and returns whether a number is next.
+priv fn PathReader.has_number(mut r: PathReader) -> bool {
+    while r.at < r.path.len() && (r.path.byte(r.at) == ' ' || r.path.byte(r.at) == ',') { r.at += 1 }
+    if r.at >= r.path.len() { return false }
+    let byte = r.path.byte(r.at)
+    is_digit(byte) || byte == '-' || byte == '.'
+}
+
+/// The next number, or 0 if there is none. Numbers can touch: `1.5.5-2` is 1.5, 0.5 and -2.
+fn PathReader.number(mut r: PathReader) -> f32 {
+    if !r.has_number() { return 0.0 }
+    let is_negative = r.path.byte(r.at) == '-'
+    if is_negative { r.at += 1 }
+    let value: f32 = 0.0
+    // What a digit after the point is worth.
+    let share: f32 = 0.0
+    while r.at < r.path.len() {
+        let byte = r.path.byte(r.at)
+        if byte == '.' {
+            if share > 0.0 { break }
+            share = 0.1
+        } else if is_digit(byte) {
+            let digit = (byte - '0').to_f32()
+            if share > 0.0 { value += digit * share; share *= 0.1 } else { value = value * 10.0 + digit }
+        } else { break }
+        r.at += 1
+    }
+    if is_negative { -value } else { value }
+}
+
+/// The next flag of an arc, which is one digit even when another one follows.
+priv fn PathReader.flag(mut r: PathReader) -> bool {
+    if !r.has_number() { return false }
+    r.at += 1
+    r.path.byte(r.at - 1) == '1'
+}
+
+/// The next point, from the current one if `is_relative`.
+priv fn PathReader.point(mut r: PathReader, is_relative: bool) -> (f32, f32) {
+    let x = r.number()
+    let y = r.number()
+    if is_relative { (r.x + x, r.y + y) } else { (x, y) }
+}
+
+/// Paints `path` with `unit` points for each unit of its grid.
+fn paint_path(mut c: ui.canvas.Ctx, path: str, unit: f32, stroke: ui.canvas.StrokeStyle) {
+    let r = PathReader { path: path.clone() }
+    let command: u8 = 0
+    while r.has_number() || r.at < path.len() {
+        let byte = path.byte(r.at)
+        if !is_digit(byte) && byte != '-' && byte != '.' {
+            command = byte
+            r.at += 1
+        } else if command == 0 || command == 'z' || command == 'Z' || command == '|' {
+            // Not a path, so there is nothing to draw.
+            return
+        }
+        r.draw(mut c, command, unit, stroke)
+        // More points after a move are lines.
+        if command == 'M' { command = 'L' } else if command == 'm' { command = 'l' }
+    }
+}
+
+priv fn PathReader.draw(mut r: PathReader, mut c: ui.canvas.Ctx, command: u8, unit: f32, stroke: ui.canvas.StrokeStyle) {
+    let is_relative = command >= 'a' && command <= 'z'
+    let (from_x, from_y) = (r.x, r.y)
+    let from = ui.canvas.Pt.new(from_x * unit, from_y * unit)
+    match std.text.ascii_lower(command) {
+        'm' => {
+            let (x, y) = r.point(is_relative)
+            r.start_x = x; r.start_y = y
+            r.go_to(x, y)
+        }
+        'l' | 'h' | 'v' | 'z' => {
+            let (x, y) = match std.text.ascii_lower(command) {
+                'l' => r.point(is_relative)
+                'h' => { let x = r.number(); (if is_relative { from_x + x } else { x }, from_y) }
+                'v' => { let y = r.number(); (from_x, if is_relative { from_y + y } else { y }) }
+                _ => (r.start_x, r.start_y)
+            }
+            let is_dot = x == from_x && y == from_y
+            // SVG draws a line of no length as a dot, which the canvas would leave out.
+            if !is_dot { c.line(from, ui.canvas.Pt.new(x * unit, y * unit), stroke) }
+            else if command != 'z' && command != 'Z' { c.line(from, ui.canvas.Pt.new((x + 0.01) * unit, y * unit), stroke) }
+            r.go_to(x, y)
+        }
+        'c' | 's' => {
+            let first = (2.0 * from_x - r.control_x, 2.0 * from_y - r.control_y)
+            if command == 'c' || command == 'C' { first = r.point(is_relative) }
+            let (x2, y2) = r.point(is_relative)
+            let (x, y) = r.point(is_relative)
+            let (x1, y1) = first
+            paint_cubic(mut c, from, ui.canvas.Pt.new(x1 * unit, y1 * unit), ui.canvas.Pt.new(x2 * unit, y2 * unit), ui.canvas.Pt.new(x * unit, y * unit), stroke)
+            r.go_to(x, y)
+            r.control_x = x2; r.control_y = y2
+        }
+        'q' | 't' => {
+            let control = (2.0 * from_x - r.control_x, 2.0 * from_y - r.control_y)
+            if command == 'q' || command == 'Q' { control = r.point(is_relative) }
+            let (x1, y1) = control
+            let (x, y) = r.point(is_relative)
+            c.quad_bezier(from, ui.canvas.Pt.new(x1 * unit, y1 * unit), ui.canvas.Pt.new(x * unit, y * unit), stroke)
+            r.go_to(x, y)
+            r.control_x = x1; r.control_y = y1
+        }
+        'a' => {
+            let (rx, ry) = (r.number(), r.number())
+            let turn = r.number() * DEGREE
+            let is_large = r.flag()
+            let sweep = ArcSweep { is_large, is_clockwise: r.flag() }
+            let (x, y) = r.point(is_relative)
+            paint_arc(mut c, PathArc.between(from_x, from_y, x, y, rx, ry, turn, sweep), unit, stroke)
+            r.go_to(x, y)
+        }
+        'o' => {
+            let (x, y, radius) = (r.number(), r.number(), r.number())
+            c.arc(ui.canvas.Pt.new(x * unit, y * unit), radius * unit, 0.0, FULL_TURN, stroke)
+        }
+        'r' => {
+            let (x, y, w, h, radius) = (r.number(), r.number(), r.number(), r.number(), r.number())
+            paint_box(mut c, x * unit, y * unit, (x + w) * unit, (y + h) * unit, radius * unit, stroke)
+        }
+        _ => r.go_to(0.0, 0.0)
+    }
+}
+
+priv fn PathReader.go_to(mut r: PathReader, x: f32, y: f32) {
+    r.x = x; r.y = y
+    r.control_x = x; r.control_y = y
+}
+
+/// How far a drawn curve may be from the real one, in points.
+priv const CURVE_ERROR: f32 = 0.03
+
+/// A cubic curve as quadratic ones. The canvas has its own, but that one may be a quarter point off,
+/// which shows in a small icon.
+priv fn paint_cubic(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, d: ui.canvas.Pt, e: ui.canvas.Pt, stroke: ui.canvas.StrokeStyle) {
+    let bend_x = e.x - 3.0 * d.x + 3.0 * b.x - a.x
+    let bend_y = e.y - 3.0 * d.y + 3.0 * b.y - a.y
+    // One quadratic curve is at most this far off, and `n` of them n³ times less.
+    let off = std.f32.sqrt(bend_x * bend_x + bend_y * bend_y) / 20.784609
+    let n: u64 = 1
+    while n < 8 && off > CURVE_ERROR * (n * n * n).to_f32() { n += 1 }
+    let step = 1.0 / n.to_f32()
+    let from = a
+    for i in 0..n {
+        let t = i.to_f32() * step
+        let to = cubic_at(a, b, d, e, t + step)
+        let middle = cubic_at(a, b, d, e, t + step * 0.5)
+        // The curve through the same middle.
+        let control = ui.canvas.Pt.new(2.0 * middle.x - 0.5 * (from.x + to.x), 2.0 * middle.y - 0.5 * (from.y + to.y))
+        c.quad_bezier(from, control, to, stroke)
+        from = to
+    }
+}
+
+priv fn cubic_at(a: ui.canvas.Pt, b: ui.canvas.Pt, d: ui.canvas.Pt, e: ui.canvas.Pt, t: f32) -> ui.canvas.Pt {
+    let u = 1.0 - t
+    let (wa, wb, wd, we) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+    ui.canvas.Pt.new(wa * a.x + wb * b.x + wd * d.x + we * e.x, wa * a.y + wb * b.y + wd * d.y + we * e.y)
+}
+
+priv const FULL_TURN: f32 = 6.2831855
+priv const DEGREE: f32 = 0.017453292
+
+priv fn paint_box(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, stroke: ui.canvas.StrokeStyle) {
+    let quarter = FULL_TURN * 0.25
+    c.line(ui.canvas.Pt.new(x0 + r, y0), ui.canvas.Pt.new(x1 - r, y0), stroke)
+    c.line(ui.canvas.Pt.new(x1, y0 + r), ui.canvas.Pt.new(x1, y1 - r), stroke)
+    c.line(ui.canvas.Pt.new(x1 - r, y1), ui.canvas.Pt.new(x0 + r, y1), stroke)
+    c.line(ui.canvas.Pt.new(x0, y1 - r), ui.canvas.Pt.new(x0, y0 + r), stroke)
+    if r <= 0.0 { return }
+    c.arc(ui.canvas.Pt.new(x1 - r, y1 - r), r, 0.0, quarter, stroke)
+    c.arc(ui.canvas.Pt.new(x0 + r, y1 - r), r, quarter, 2.0 * quarter, stroke)
+    c.arc(ui.canvas.Pt.new(x0 + r, y0 + r), r, 2.0 * quarter, 3.0 * quarter, stroke)
+    c.arc(ui.canvas.Pt.new(x1 - r, y0 + r), r, 3.0 * quarter, 4.0 * quarter, stroke)
+}
+
+/// Part of an ellipse, by its center. Angles are in radians, clockwise from the right.
+@derive(Copy)
+struct PathArc { x: f32, y: f32, rx: f32, ry: f32, turn: f32, from: f32, to: f32 }
+
+/// Which of the four arcs between two points SVG means.
+@derive(Copy)
+struct ArcSweep { is_large: bool, is_clockwise: bool }
+
+/// The arc that SVG describes by its ends, as in appendix B.2.4 of SVG 2. It is a line if a radius
+/// is 0.
+fn PathArc.between(x0: f32, y0: f32, x1: f32, y1: f32, rx: f32, ry: f32, turn: f32, sweep: ArcSweep) -> PathArc {
+    let ArcSweep { is_large, is_clockwise } = sweep
+    let (sin, cos) = (std.f32.sin(turn), std.f32.cos(turn))
+    let (dx, dy) = ((x0 - x1) * 0.5, (y0 - y1) * 0.5)
+    let (px, py) = (cos * dx + sin * dy, cos * dy - sin * dx)
+    let (wide, tall) = (std.f32.abs(rx), std.f32.abs(ry))
+    if wide == 0.0 || tall == 0.0 { return PathArc { x: x0, y: y0, rx: 0.0, ry: 0.0, turn, from: 0.0, to: 0.0 } }
+    // Radii that are too small to reach both ends grow until they do.
+    let reach = px * px / (wide * wide) + py * py / (tall * tall)
+    if reach > 1.0 { let more = std.f32.sqrt(reach); wide *= more; tall *= more }
+    let missed = tall * tall * px * px + wide * wide * py * py
+    let left = wide * wide * tall * tall - missed
+    let size = if left <= 0.0 || missed == 0.0 { 0.0 } else { std.f32.sqrt(left / missed) }
+    let side = if is_large == is_clockwise { -size } else { size }
+    let (cx, cy) = (side * wide * py / tall, -side * tall * px / wide)
+    let from = std.f32.atan2((py - cy) / tall, (px - cx) / wide)
+    let to = std.f32.atan2((-py - cy) / tall, (-px - cx) / wide)
+    if is_clockwise && to < from { to += FULL_TURN }
+    if !is_clockwise && to > from { to -= FULL_TURN }
+    PathArc {
+        x: cos * cx - sin * cy + (x0 + x1) * 0.5, y: sin * cx + cos * cy + (y0 + y1) * 0.5
+        rx: wide, ry: tall, turn, from, to
+    }
+}
+
+/// The point of the ellipse at `angle`.
+fn PathArc.at(a: PathArc, angle: f32) -> (f32, f32) {
+    let (sin, cos) = (std.f32.sin(a.turn), std.f32.cos(a.turn))
+    let (x, y) = (a.rx * std.f32.cos(angle), a.ry * std.f32.sin(angle))
+    (a.x + cos * x - sin * y, a.y + sin * x + cos * y)
+}
+
+priv fn paint_arc(mut c: ui.canvas.Ctx, a: PathArc, unit: f32, stroke: ui.canvas.StrokeStyle) {
+    if std.f32.abs(a.rx - a.ry) < 0.001 * a.rx {
+        // The canvas has circles, but no ellipses.
+        c.arc(ui.canvas.Pt.new(a.x * unit, a.y * unit), a.rx * unit, a.from + a.turn, a.to + a.turn, stroke)
+        return
+    }
+    let steps = (std.f32.abs(a.to - a.from) / ELLIPSE_STEP).to_u64() + 1
+    let step = (a.to - a.from) / steps.to_f32()
+    let flat = PathArc { rx: a.rx / std.f32.cos(step * 0.5), ry: a.ry / std.f32.cos(step * 0.5), ..a }
+    for i in 0..steps {
+        let angle = a.from + i.to_f32() * step
+        let (x0, y0) = a.at(angle)
+        // Where the tangents at both ends meet.
+        let (x1, y1) = flat.at(angle + step * 0.5)
+        let (x2, y2) = a.at(angle + step)
+        c.quad_bezier(ui.canvas.Pt.new(x0 * unit, y0 * unit), ui.canvas.Pt.new(x1 * unit, y1 * unit), ui.canvas.Pt.new(x2 * unit, y2 * unit), stroke)
+    }
+}
+
+/// An eighth of a turn, which one curve follows closely.
+priv const ELLIPSE_STEP: f32 = 0.7853982
 
 /// The share of the check icon's length in its short first stroke.
 priv const CHECK_TURN: f32 = 0.32
 
 /// The marks of a checkbox, each drawn from its left end up to `check` or `dash` of its length.
 fn check_marks<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, check: f32, dash: f32) {
-    let unit = size / 24.0
-    let stroke = ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
+    let unit = size / ICON_GRID
+    let stroke = icon_stroke(unit, color)
     v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
-        if check > 0.0 {
-            paint_segments(mut c, CHECK[0..1], unit, stroke.sliced(0.0, ui.clamp01(check / CHECK_TURN)))
-        }
+        // Lucide's check starts on the right.
+        let turn = ui.canvas.Pt.new(9.0 * unit, 17.0 * unit)
+        if check > 0.0 { c.line(ui.canvas.Pt.new(4.0 * unit, 12.0 * unit), turn, stroke.sliced(0.0, ui.clamp01(check / CHECK_TURN))) }
         if check > CHECK_TURN {
-            paint_segments(mut c, CHECK[1..2], unit, stroke.sliced(0.0, (check - CHECK_TURN) / (1.0 - CHECK_TURN)))
+            c.line(turn, ui.canvas.Pt.new(20.0 * unit, 6.0 * unit), stroke.sliced(0.0, (check - CHECK_TURN) / (1.0 - CHECK_TURN)))
         }
-        if dash > 0.0 { paint_segments(mut c, MINUS, unit, stroke.sliced(0.0, dash)) }
+        if dash > 0.0 { c.line(ui.canvas.Pt.new(5.0 * unit, 12.0 * unit), ui.canvas.Pt.new(19.0 * unit, 12.0 * unit), stroke.sliced(0.0, dash)) }
     }
     v.decorative()
 }
@@ -352,8 +297,8 @@ fn check_marks<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, c
 /// A chevron that points right, and turns to point down as `amount` goes from 0 to 1. A rotated
 /// style doesn't turn the lines of an icon.
 fn turning_chevron<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, amount: f32) {
-    let unit = size / 24.0
-    let stroke = ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
+    let unit = size / ICON_GRID
+    let stroke = icon_stroke(unit, color)
     let angle = 1.5707964 * amount
     let (sin, cos) = (std.f32.sin(angle), std.f32.cos(angle))
     v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
