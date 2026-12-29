@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `color_picker`, a panel to pick any color, and `color_swatch`, a button that opens it.
 - `rating`, five stars, and `color_dots`, a choice of color labels. `color_dot` is one of them on its own.
 - `progress_ring`, a small circle that fills up.
+- `file_browser`, to open files, pick a folder or save, from entries that your app reads.
 - `measured_rect` is public, to open something next to a view.
 
 ### Changed

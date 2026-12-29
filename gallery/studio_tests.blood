@@ -374,3 +374,25 @@ test "a swatch opens a color picker, which a drag, keys and Escape work in" {
     press_key(mut scene, mut s, .Escape, ui.Mods {})
     assert !s.studio.picker.is_open()
 }
+
+test "a file browser takes clicks, keys and a new folder" {
+    let s = State {}
+    let scene = open_page(mut s, .FileBrowser)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    let main = on_page(.FileBrowser, ["frame", "files", "body", "main"])
+    let .Some(list) = scene.rect_of(main.child("list")) else { assert false; return }
+    // The fourth row, after three folders.
+    send(mut scene, mut s, .Down { x: list.x + 60.0, y: list.y + 10.0 + 3.5 * 28.0 })
+    send(mut scene, mut s, .Up { x: list.x + 60.0, y: list.y + 10.0 + 3.5 * 28.0 })
+    assert s.studio.files.selected() == ["/home/ada/Pictures/DSC_0131.NEF"]
+    press_key(mut scene, mut s, .Down, ui.Mods { shift: true })
+    assert s.studio.files.selected().len() == 2
+    press_key(mut scene, mut s, .Home, ui.Mods {})
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert s.studio.files.path == "/home/ada/Pictures/Alps"
+    click(mut scene, mut s, on_page(.FileBrowser, ["frame", "files", "bar", "new", "button"]))
+    assert scene.rect_of(main.child("new").child("name")) is .Some(_)
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert scene.rect_of(main.child("new").child("name")) is .None
+}

@@ -48,6 +48,7 @@ pub enum Page {
     ColorWheel
     ColorPicker
     Rating
+    FileBrowser
     Tabs
     Command
     Dialog
@@ -65,7 +66,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Inputs", pages: [.Autocomplete, .Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .SliderRow, .Switch, .TagsInput, .TextArea] }
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
-        PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .ColorPicker, .Rating, .Tabs] }
+        PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .FileBrowser, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .ColorPicker, .Rating, .Tabs] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -117,6 +118,7 @@ pub fn Page.title(page: Page) -> str {
         .ColorWheel => "Color wheel"
         .ColorPicker => "Color picker"
         .Rating => "Rating"
+        .FileBrowser => "File browser"
         .Tabs => "Tabs"
         .Command => "Command menu"
         .Dialog => "Dialog"
@@ -181,6 +183,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .ColorWheel => .Palette
         .ColorPicker => .Pipette
         .Rating => .Star
+        .FileBrowser => .FolderOpen
         .Tabs => .PanelTop
         .Command => .Command
         .Dialog => .AppWindow

@@ -702,6 +702,40 @@ pub fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Copy => s.copies += 1
     }
 }"##
+        .FileBrowser => r##"pub struct State {
+    /// Fill it with `files.show(path, entries, options())` when it opens.
+    files: bloodyui.FileBrowserState = bloodyui.FileBrowserState {}
+    photos: Vec<str> = []
+}
+
+pub enum Msg { Files { event: bloodyui.FileBrowserEvent, browser: ui.Id } }
+
+fn options() -> bloodyui.FileBrowserOptions {
+    bloodyui.FileBrowserOptions {
+        is_multiple: true, extensions: ["jpg", "nef"]
+        places: [bloodyui.FilePlace { label: "Pictures", path: "/home/ada/Pictures", icon: .Image }]
+    }
+}
+
+/// Reads the disk in a real app.
+fn read_folder(path: str) -> Vec<bloodyui.FileEntry> { [bloodyui.FileEntry { name: "${path.len()}.jpg", size: .Some(2_400_000) }] }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let id = v.scope_id().child("files")
+    bloodyui.file_browser(mut v, t, "files", options(), s.files) { move event => .Files { event: move event, browser: id } }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Files { event, browser } => match s.files.update(move event, options(), browser, mut cmds) {
+            .Some(.Go(path)) => s.files.show(path, read_folder(path), options())
+            .Some(.Pick(paths)) => s.photos = paths.clone()
+            // Make the folder, then show `parent` again.
+            .Some(.NewFolder { parent, .. }) => s.files.show(parent, read_folder(parent), options())
+            .Some(.Cancel) | .None => ()
+        }
+    }
+}"##
         .Toolbar => r##"@derive(Copy)
 pub struct State {
     layout: u64 = 0

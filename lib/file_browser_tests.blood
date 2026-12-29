@@ -1,0 +1,89 @@
+namespace bloodyui
+
+fn test_files() -> Vec<FileEntry> {
+    [
+        FileEntry { name: "IMG_10.NEF", size: .Some(10), modified_at: 1 }, FileEntry { name: "IMG_9.nef", size: .Some(30), modified_at: 3 }
+        FileEntry { name: "zoo", is_folder: true }, FileEntry { name: "notes.txt", size: .Some(20), modified_at: 2 }
+        FileEntry { name: ".cache", is_folder: true }, FileEntry { name: "Alps", is_folder: true }
+    ]
+}
+
+/// The names that show, in their order.
+fn names_of(s: FileBrowserState) -> str {
+    let out = ""
+    for entry in s.rows { out.push(s.entries[entry].name); out.push(" ") }
+    out
+}
+
+fn send_files(mut s: FileBrowserState, move event: FileBrowserEvent, o: FileBrowserOptions) -> Option<FileRequest> {
+    let cmds = ui.Cmds.new<u64>()
+    s.update(move event, o, ui.key("files"), mut cmds)
+}
+
+test "folders come first, names count, and other files don't show" {
+    let s = FileBrowserState {}
+    let o = FileBrowserOptions { extensions: ["nef"] }
+    s.show("/photos", test_files(), o)
+    assert names_of(s) == "Alps zoo IMG_9.nef IMG_10.NEF "
+    let _ = send_files(mut s, .SortBy(.Size), o)
+    assert names_of(s) == "Alps zoo IMG_10.NEF IMG_9.nef "
+    let _ = send_files(mut s, .SortBy(.Size), o)
+    assert names_of(s) == "Alps zoo IMG_9.nef IMG_10.NEF "
+    s.show("/photos", test_files(), FileBrowserOptions { mode: .Folder, shows_hidden: true })
+    assert names_of(s) == ".cache Alps zoo "
+}
+
+test "folders open, and back and forward go through them" {
+    let s = FileBrowserState {}
+    let o = FileBrowserOptions {}
+    s.show("/photos", test_files(), o)
+    let .Some(.Go(path)) = send_files(mut s, .Open(0), o) else { assert false; return }
+    assert path == "/photos/Alps" && s.is_loading
+    s.show("/photos/Alps", [], o)
+    let .Some(.Go(before)) = send_files(mut s, .Back, o) else { assert false; return }
+    assert before == "/photos"
+    let .Some(.Go(after)) = send_files(mut s, .Forward, o) else { assert false; return }
+    assert after == "/photos/Alps"
+    let .Some(.Go(up)) = send_files(mut s, .Up, o) else { assert false; return }
+    assert up == "/photos"
+}
+
+test "several files are picked with their full paths" {
+    let s = FileBrowserState {}
+    let o = FileBrowserOptions { is_multiple: true }
+    s.show("/photos", test_files(), o)
+    let _ = send_files(mut s, .Press { row: .Some(2), mods: ui.Mods {} }, o)
+    let _ = send_files(mut s, .Press { row: .Some(4), mods: ui.Mods { shift: true } }, o)
+    let _ = send_files(mut s, .Press { row: .Some(3), mods: ui.Mods { ctrl: true } }, o)
+    let .Some(.Pick(paths)) = send_files(mut s, .Confirm, o) else { assert false; return }
+    assert paths == ["/photos/IMG_9.nef", "/photos/notes.txt"]
+}
+
+test "a folder is picked without a selection, and a file is saved under its name" {
+    let s = FileBrowserState {}
+    let folder = FileBrowserOptions { mode: .Folder }
+    s.show("/photos", test_files(), folder)
+    let .Some(.Pick(here)) = send_files(mut s, .Confirm, folder) else { assert false; return }
+    assert here == ["/photos"]
+    let save = FileBrowserOptions { mode: .Save }
+    s.set_name("a/b")
+    assert send_files(mut s, .Confirm, save) is .None
+    s.set_name("print.tif")
+    let .Some(.Pick(file)) = send_files(mut s, .Confirm, save) else { assert false; return }
+    assert file == ["/photos/print.tif"]
+}
+
+test "paths of Unix and Windows" {
+    let unix = path_parts("/home/ada")
+    assert unix.len() == 3 && unix[0] == ("/", "/") && unix[2] == ("ada", "/home/ada")
+    let windows = path_parts("C:\\Users\\Ada")
+    assert windows.len() == 3 && windows[0] == ("C:", "C:\\") && windows[2] == ("Ada", "C:\\Users\\Ada")
+    assert path_parts("/") .len() == 1 && join_path("/", "etc") == "/etc"
+}
+
+test "sizes are short" {
+    assert format_size(999) == "999 B"
+    assert format_size(24_600_000) == "24.6 MB"
+    assert format_size(999_960) == "1.0 MB"
+    assert format_size(120_400_000) == "120 MB"
+}

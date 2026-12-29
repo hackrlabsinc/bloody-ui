@@ -91,6 +91,7 @@ fn check_examples() {
     assert draws(gallery.samples.color_wheel.State {}, { s, mut v => gallery.samples.color_wheel.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.color_picker.State {}, { s, mut v => gallery.samples.color_picker.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.rating.State {}, { s, mut v => gallery.samples.rating.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.file_browser.State {}, { s, mut v => gallery.samples.file_browser.draw(s, mut v, t) }) > 0
     assert draws((), { _, mut v => gallery.samples.spinner.draw<()>(mut v, t) }) > 0
     assert draws(gallery.samples.switch.State {}, { s, mut v => gallery.samples.switch.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.tabs.State {}, { s, mut v => gallery.samples.tabs.draw(s, mut v, t) }) > 0

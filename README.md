@@ -156,6 +156,22 @@ Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_it
 
 Keep a `PaneState` for each pane and pass each `PaneEvent` to its `update`. `min_size`, `max_size` and `snap_size` control the drag. Send `.Toggle` to collapse a pane from a button or shortcut.
 
+## File browser
+
+`file_browser` shows folders that your app reads. `FileBrowserState.update` returns what to do next: read a folder, make one, or take the picked paths.
+
+```blood
+.Files { event, browser } => match s.files.update(move event, options(), browser, mut cmds) {
+    .Some(.Go(path)) => s.files.show(path, read_folder(path), options())
+    .Some(.NewFolder { parent, name }) => { make_folder(parent, name); s.files.show(parent, read_folder(parent), options()) }
+    .Some(.Pick(paths)) => s.photos = paths.clone()
+    .Some(.Cancel) => s.has_files = false
+    .None => ()
+}
+```
+
+Read a slow folder in the background and call `show` when it is there; until then, the browser shows that it is loading. Call `fail` with a message when it can't be read. `mode` switches between opening files, picking a folder and saving, and `extensions` hides other files. It fills its parent, so put it in a `dialog_with` that has a height and `has_padding: false`.
+
 ## Toolbars
 
 `segmented` is a choice between a few things, with text, icons or both. `toolbar_button` is an icon with a tooltip. Set `is_pressed` for one that switches something on, and `shortcut` to show its keys in the tooltip.

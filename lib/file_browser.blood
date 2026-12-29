@@ -1,0 +1,857 @@
+/// A browser for files and folders, to open some, pick a folder or save. The app reads the disk: it
+/// gets a `FileRequest` and answers with the entries of a folder.
+namespace bloodyui
+
+/// Something in a folder.
+pub struct FileEntry {
+    pub name: str
+    pub is_folder: bool = false
+    /// In bytes. It shows for files.
+    pub size: Option<u64> = .None
+    /// When it changed, as text, and as a number to sort by, such as Unix seconds.
+    pub modified: str = ""
+    pub modified_at: i64 = 0
+    pub icon: Option<Icon> = .None
+}
+
+/// A shortcut to a folder, at the left.
+pub struct FilePlace {
+    pub label: str
+    pub path: str
+    pub icon: Icon = .Folder
+}
+
+@derive(Copy, Eq, Show)
+pub enum FileMode {
+    /// Picks one or more files.
+    Open
+    /// Picks the folder that is selected, or else the one that shows.
+    Folder
+    /// Has a field for the name of a new file.
+    Save
+}
+
+pub struct FileBrowserOptions {
+    pub mode: FileMode = .Open
+    /// Whether more than one file can be picked.
+    pub is_multiple: bool = false
+    /// Shows only files with one of these, without a dot, in any case. All files show without any.
+    pub extensions: Vec<str> = []
+    pub places: Vec<FilePlace> = []
+    /// The button that picks, such as `Export`. It is `Open`, `Choose folder` or `Save` otherwise.
+    pub confirm: str = ""
+    /// Whether names that start with a dot show.
+    pub shows_hidden: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum FileSort { Name, Size, Modified }
+
+/// What a `file_browser` wants from the app.
+pub enum FileRequest {
+    /// Read this folder, and pass its entries to `FileBrowserState.show`, or an error to `fail`.
+    Go(str)
+    /// Make a folder, then show `parent` again.
+    NewFolder { parent: str, name: str }
+    /// The files, the folder or the new file that was picked, as full paths.
+    Pick(Vec<str>)
+    Cancel
+}
+
+/// What a `file_browser` reports. Pass each one to `FileBrowserState.update`.
+pub enum FileBrowserEvent {
+    Go(str)
+    Back
+    Forward
+    /// To the folder around this one.
+    Up
+    SortBy(FileSort)
+    ShowGrid(bool)
+    /// The pointer went down, on an item unless `row` is `None`.
+    Press { row: Option<u64>, mods: ui.Mods }
+    /// A double-click.
+    Open(u64)
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    Type(str)
+    Hover(Option<u64>)
+    ScrollTo(f32)
+    /// The scrollbar was grabbed after scrolling this far.
+    GrabAt(f32)
+    EditName(ui.FieldChange)
+    StartFolder
+    EditFolder(ui.FieldChange)
+    MakeFolder
+    CloseFolder
+    Confirm
+    Cancel
+    /// A click gave it keyboard focus.
+    Focus
+}
+
+/// What the list drew last.
+@derive(Copy)
+priv struct FileView {
+    room: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+    top: f32 = 0.0
+    columns: u64 = 1
+    row_height: f32 = 28.0
+    /// The row to scroll to in the next frame.
+    reveal: Option<u64> = .None
+}
+
+/// The folder, selection and scroll position of a `file_browser`, which the app keeps.
+pub struct FileBrowserState {
+    pub path: str = ""
+    pub is_grid: bool = false
+    pub sort: FileSort = .Name
+    pub is_descending: bool = false
+    entries: Vec<FileEntry> = []
+    /// The entries that show, in their order. Rows are places in it.
+    rows: Vec<u64> = []
+    /// Places in `entries`, so that they survive sorting.
+    selection: IndexSet = IndexSet {}
+    active: Option<u64> = .None
+    anchor: Option<u64> = .None
+    hovered: Option<u64> = .None
+    is_loading: bool = false
+    /// Why the folder can't be shown.
+    problem: str = ""
+    back: Vec<str> = []
+    forward: Vec<str> = []
+    name: ui.TextField = ui.TextField {}
+    folder_name: Option<ui.TextField> = .None
+    grabbed: f32 = 0.0
+    view: std.cell.Cell<FileView> = new_file_view()
+}
+
+priv fn new_file_view() -> std.cell.Cell<FileView> { std.cell.Cell.new(FileView {}) }
+
+/// Shows the entries of a folder. Call it with the first folder, and after each `FileRequest.Go`.
+pub fn FileBrowserState.show(mut s: FileBrowserState, path: str, move entries: Vec<FileEntry>, options: FileBrowserOptions) {
+    let is_same = s.path == path
+    s.path = path.clone()
+    s.entries = move entries
+    s.is_loading = false
+    s.problem = ""
+    s.clear_selection()
+    s.hovered = .None
+    if !is_same { s.view.set(FileView { top: 0.0, reveal: .None, ..s.view.get() }) }
+    s.arrange(options)
+}
+
+/// Shows why a folder can't be read, instead of its entries.
+pub fn FileBrowserState.fail(mut s: FileBrowserState, problem: str) {
+    s.entries.clear()
+    s.rows.clear()
+    s.clear_selection()
+    s.is_loading = false
+    s.problem = problem.clone()
+}
+
+/// Fills in the name of the file to save.
+pub fn FileBrowserState.set_name(mut s: FileBrowserState, name: str) { s.name.set(name) }
+
+/// The full paths of the selected entries.
+pub fn FileBrowserState.selected(s: FileBrowserState) -> Vec<str> { [join_path(s.path, s.entries[i].name) for i in s.selection.items()] }
+
+priv fn FileBrowserState.clear_selection(mut s: FileBrowserState) {
+    s.selection.clear()
+    s.active = .None
+    s.anchor = .None
+}
+
+/// Works out which entries show, and in which order.
+priv fn FileBrowserState.arrange(mut s: FileBrowserState, o: FileBrowserOptions) {
+    let rows: Vec<u64> = []
+    for i in 0..s.entries.len() { if o.shows(s.entries[i]) { rows.push(i) } }
+    let (sort, is_descending) = (s.sort, s.is_descending)
+    let entries = s.entries.view_of()
+    std.slice.sort_by(mut rows, { a, b => compare_entries(entries[a], entries[b], sort, is_descending) })
+    s.rows = move rows
+}
+
+priv fn FileBrowserOptions.shows(o: FileBrowserOptions, entry: FileEntry) -> bool {
+    if !o.shows_hidden && entry.name.starts_with(".") { return false }
+    if entry.is_folder { return true }
+    if o.mode == .Folder { return false }
+    if o.extensions.len() == 0 { return true }
+    let extension = extension_of(entry.name)
+    for wanted in o.extensions { if std.text.ascii_lower_str(wanted) == extension { return true } }
+    false
+}
+
+/// What follows the last dot, in lowercase.
+fn extension_of(name: str) -> str {
+    let at = name.len()
+    while at > 1 {
+        at -= 1
+        if name.byte(at) == '.' {
+            let extension = name[at + 1..name.len()].clone()
+            return std.text.ascii_lower_str(extension)
+        }
+    }
+    ""
+}
+
+/// Folders come first in either direction, and names decide between equal ones.
+priv fn compare_entries(a: FileEntry, b: FileEntry, sort: FileSort, is_descending: bool) -> std.Ordering {
+    if a.is_folder != b.is_folder { return if a.is_folder { .Less } else { .Greater } }
+    let by_name = compare_names(a.name, b.name)
+    let order: std.Ordering = match sort {
+        .Name => by_name
+        .Size => order_of((a.size ?? 0).to_i64(), (b.size ?? 0).to_i64())
+        .Modified => order_of(a.modified_at, b.modified_at)
+    }
+    if order == .Equal { return by_name }
+    if !is_descending { return order }
+    if order == .Less { .Greater } else { .Less }
+}
+
+priv fn order_of(a: i64, b: i64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// Compares without case, and numbers by their value, so that `IMG_9` is before `IMG_10`.
+fn compare_names(a: str, b: str) -> std.Ordering {
+    let (i, j): (u64, u64) = (0, 0)
+    while i < a.len() && j < b.len() {
+        if is_digit(a.byte(i)) && is_digit(b.byte(j)) {
+            let (end_a, end_b) = (digits_end(a, i), digits_end(b, j))
+            while i + 1 < end_a && a.byte(i) == '0' { i += 1 }
+            while j + 1 < end_b && b.byte(j) == '0' { j += 1 }
+            if end_a - i != end_b - j { return if end_a - i < end_b - j { .Less } else { .Greater } }
+            while i < end_a {
+                if a.byte(i) != b.byte(j) { return if a.byte(i) < b.byte(j) { .Less } else { .Greater } }
+                i += 1
+                j += 1
+            }
+            continue
+        }
+        let (x, y) = (std.text.ascii_lower(a.byte(i)), std.text.ascii_lower(b.byte(j)))
+        if x != y { return if x < y { .Less } else { .Greater } }
+        i += 1
+        j += 1
+    }
+    order_of((a.len() - i).to_i64(), (b.len() - j).to_i64())
+}
+
+priv fn digits_end(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && is_digit(text.byte(at)) { at += 1 }
+    at
+}
+
+/// Windows paths have backslashes.
+priv fn separator_of(path: str) -> str { if path.contains("\\") { "\\" } else { "/" } }
+
+fn join_path(folder: str, name: str) -> str {
+    let separator = separator_of(folder)
+    if folder.ends_with(separator) { "${folder}${name}" } else { "${folder}${separator}${name}" }
+}
+
+/// Each folder on the way to `path`, as its name and its own path, from the top.
+fn path_parts(path: str) -> Vec<(str, str)> {
+    let separator = separator_of(path)
+    let out: Vec<(str, str)> = []
+    let so_far = ""
+    if path.starts_with(separator) {
+        out.push((separator.clone(), separator.clone()))
+        so_far = separator.clone()
+    }
+    for part in path.split(separator) {
+        if part.is_empty() { continue }
+        // A drive needs its separator: `C:` alone is something else.
+        so_far = if so_far.is_empty() { if part.ends_with(":") { "${part}${separator}" } else { part.clone() } } else { join_path(so_far, part) }
+        out.push((part.clone(), so_far.clone()))
+    }
+    out
+}
+
+/// `24.6 MB`, in steps of 1000 as file managers count.
+fn format_size(bytes: u64) -> str {
+    if bytes < 1000 { return "${bytes} B" }
+    let units = ["kB", "MB", "GB", "TB"]
+    let unit: u64 = 0
+    let tenths = (bytes + 50) / 100
+    while tenths >= 9995 && unit + 1 < units.len() {
+        tenths = (tenths + 500) / 1000
+        unit += 1
+    }
+    if tenths >= 1000 { "${(tenths + 5) / 10} ${units[unit]}" } else { "${tenths / 10}.${tenths % 10} ${units[unit]}" }
+}
+
+/// Applies `event`, and returns what the app has to do. `browser` is the id of the `file_browser`,
+/// for keyboard focus.
+pub fn FileBrowserState.update<Msg>(
+    mut s: FileBrowserState, move event: FileBrowserEvent, options: FileBrowserOptions, browser: ui.Id, mut cmds: ui.Cmds<Msg>,
+) -> Option<FileRequest> {
+    let view = s.view.get()
+    match move event {
+        .Go(path) => return s.go(path)
+        .Back => {
+            let .Some(path) = take_last(mut s.back) else { return .None }
+            s.forward.push(s.path.clone())
+            return s.leave_for(path)
+        }
+        .Forward => {
+            let .Some(path) = take_last(mut s.forward) else { return .None }
+            s.back.push(s.path.clone())
+            return s.leave_for(path)
+        }
+        .Up => {
+            let parts = path_parts(s.path)
+            if parts.len() < 2 { return .None }
+            let (_, parent) = parts[parts.len() - 2]
+            return s.go(parent.clone())
+        }
+        .SortBy(sort) => {
+            s.is_descending = s.sort == sort && !s.is_descending
+            s.sort = sort
+            s.arrange(options)
+        }
+        .ShowGrid(is_grid) => {
+            s.is_grid = is_grid
+            s.view.set(FileView { top: 0.0, reveal: s.row_of(s.active), ..view })
+        }
+        .Press { row, mods } => s.press(row, mods, options)
+        .Open(row) => return s.open_row(row, options)
+        .Key { key, mods } => return s.press_key(key, mods, options)
+        .Type(text) => {
+            let start = if s.row_of(s.active) is .Some(row) { row + 1 } else { 0 }
+            let wanted = std.text.ascii_lower_str(text)
+            for step in 0..s.rows.len() {
+                let row = (start + step) % s.rows.len()
+                if std.text.ascii_lower_str(s.entries[s.rows[row]].name).starts_with(wanted) { s.pick_row(row, options); break }
+            }
+        }
+        .Hover(row) => s.hovered = row
+        .ScrollTo(top) => s.view.set(FileView { top, reveal: .None, ..view })
+        .GrabAt(top) => {
+            s.grabbed = top
+            s.view.set(FileView { top, reveal: .None, ..view })
+        }
+        .EditName(change) => { let _ = s.name.apply_change(change) }
+        .StartFolder => {
+            let field = ui.TextField {}
+            field.set("New folder")
+            field.select_all()
+            s.folder_name = .Some(move field)
+            cmds.focus(browser.child("body").child("main").child("new").child("name"))
+        }
+        .EditFolder(change) => if s.folder_name is .Some(field) {
+            let next = field.clone()
+            let _ = next.apply_change(change)
+            s.folder_name = .Some(move next)
+        }
+        .MakeFolder => {
+            let .Some(field) = s.folder_name else { return .None }
+            let name = field.value.trim().clone()
+            if !is_file_name(name) { return .None }
+            s.folder_name = .None
+            cmds.focus(browser.child("body").child("main").child("list"))
+            return .Some(.NewFolder { parent: s.path.clone(), name: move name })
+        }
+        .CloseFolder => {
+            s.folder_name = .None
+            cmds.focus(browser.child("body").child("main").child("list"))
+        }
+        .Confirm => return s.confirm(options)
+        .Cancel => return .Some(.Cancel)
+        .Focus => ()
+    }
+    .None
+}
+
+priv fn take_last(mut paths: Vec<str>) -> Option<str> { if paths.len() == 0 { .None } else { .Some(paths.pop() ?? "") } }
+
+priv fn FileBrowserState.go(mut s: FileBrowserState, move path: str) -> Option<FileRequest> {
+    if path != s.path {
+        s.back.push(s.path.clone())
+        s.forward.clear()
+    }
+    s.leave_for(move path)
+}
+
+priv fn FileBrowserState.leave_for(mut s: FileBrowserState, move path: str) -> Option<FileRequest> {
+    s.path = path.clone()
+    s.entries.clear()
+    s.rows.clear()
+    s.clear_selection()
+    s.hovered = .None
+    s.folder_name = .None
+    s.is_loading = true
+    s.problem = ""
+    s.view.set(FileView { top: 0.0, reveal: .None, ..s.view.get() })
+    .Some(.Go(move path))
+}
+
+/// Where an entry is in the list.
+priv fn FileBrowserState.row_of(s: FileBrowserState, entry: Option<u64>) -> Option<u64> {
+    let .Some(wanted) = entry else { return .None }
+    for row in 0..s.rows.len() { if s.rows[row] == wanted { return .Some(row) } }
+    .None
+}
+
+/// Selects one row and nothing else.
+priv fn FileBrowserState.pick_row(mut s: FileBrowserState, row: u64, o: FileBrowserOptions) {
+    let entry = s.rows[row]
+    s.selection.clear()
+    s.selection.set(entry, true)
+    s.active = .Some(entry)
+    s.anchor = .Some(entry)
+    s.view.set(FileView { reveal: .Some(row), ..s.view.get() })
+    if o.mode == .Save && !s.entries[entry].is_folder { s.name.set(s.entries[entry].name) }
+}
+
+priv fn FileBrowserState.extend_to(mut s: FileBrowserState, row: u64) {
+    let from = s.row_of(s.anchor) ?? row
+    let (first, last) = if from < row { (from, row) } else { (row, from) }
+    s.selection.clear()
+    for at in first..last + 1 { s.selection.set(s.rows[at], true) }
+    s.anchor = .Some(s.rows[from])
+    s.active = .Some(s.rows[row])
+    s.view.set(FileView { reveal: .Some(row), ..s.view.get() })
+}
+
+priv fn FileBrowserState.press(mut s: FileBrowserState, row: Option<u64>, mods: ui.Mods, o: FileBrowserOptions) {
+    let can_add = o.is_multiple && o.mode == .Open
+    let .Some(at) = row else {
+        if !mods.shift && !mods.cmd && !mods.ctrl { s.clear_selection() }
+        return
+    }
+    if at >= s.rows.len() { return }
+    if can_add && mods.shift { s.extend_to(at); return }
+    if can_add && (mods.cmd || mods.ctrl) {
+        let entry = s.rows[at]
+        s.selection.set(entry, !s.selection.has(entry))
+        s.active = .Some(entry)
+        s.anchor = .Some(entry)
+        return
+    }
+    s.pick_row(at, o)
+}
+
+/// Goes into a folder, or picks a file.
+priv fn FileBrowserState.open_row(mut s: FileBrowserState, row: u64, o: FileBrowserOptions) -> Option<FileRequest> {
+    if row >= s.rows.len() { return .None }
+    let entry = s.rows[row]
+    if s.entries[entry].is_folder { return s.go(join_path(s.path, s.entries[entry].name)) }
+    s.pick_row(row, o)
+    s.confirm(o)
+}
+
+priv fn FileBrowserState.press_key(mut s: FileBrowserState, key: ui.KeyIn, mods: ui.Mods, o: FileBrowserOptions) -> Option<FileRequest> {
+    let can_add = o.is_multiple && o.mode == .Open
+    if key == (ui.KeyIn.Char { ch: 'a' }) {
+        if can_add { for entry in s.rows { s.selection.set(entry, true) } }
+        return .None
+    }
+    if key == .Backspace { return s.update_up() }
+    let active = s.row_of(s.active)
+    if key == .Enter { return if active is .Some(row) && s.selection.count == 1 { s.open_row(row, o) } else { s.confirm(o) } }
+    if s.rows.len() == 0 { return .None }
+    let view = s.view.get()
+    let last = s.rows.len() - 1
+    let .Some(row) = active else { s.pick_row(if key == .End || key == .Up { last } else { 0 }, o); return .None }
+    let page = (view.room.h / view.row_height).to_u64() * view.columns
+    let next: u64 = match key {
+        .Up => if row >= view.columns { row - view.columns } else { row }
+        .Down => if row + view.columns <= last || row / view.columns == last / view.columns { row + (if row + view.columns <= last { view.columns } else { 0 }) } else { last }
+        .Left => if s.is_grid && row > 0 { row - 1 } else { row }
+        .Right => if s.is_grid { row + 1 } else { row }
+        .PageUp => if row > page { row - page } else { 0 }
+        .PageDown => row + page
+        .Home => 0
+        _ => last
+    }
+    let to = if next > last { last } else { next }
+    if mods.shift && can_add { s.extend_to(to) } else { s.pick_row(to, o) }
+    .None
+}
+
+priv fn FileBrowserState.update_up(mut s: FileBrowserState) -> Option<FileRequest> {
+    let parts = path_parts(s.path)
+    if parts.len() < 2 { return .None }
+    let (_, parent) = parts[parts.len() - 2]
+    s.go(parent.clone())
+}
+
+/// Whether the button that picks does something.
+priv fn FileBrowserState.can_confirm(s: FileBrowserState, o: FileBrowserOptions) -> bool {
+    match o.mode {
+        .Open => s.selection.count > 0
+        .Folder => !s.is_loading && s.problem.is_empty() && !s.path.is_empty()
+        .Save => is_file_name(s.name.value.trim())
+    }
+}
+
+priv fn is_file_name(name: str) -> bool { !name.is_empty() && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") }
+
+priv fn FileBrowserState.confirm(mut s: FileBrowserState, o: FileBrowserOptions) -> Option<FileRequest> {
+    if !s.can_confirm(o) { return .None }
+    match o.mode {
+        .Open => {
+            let files: Vec<str> = []
+            let folder: Option<u64> = .None
+            for entry in s.selection.items() {
+                if s.entries[entry].is_folder { folder = .Some(entry) } else { files.push(join_path(s.path, s.entries[entry].name)) }
+            }
+            if files.len() > 0 { return .Some(.Pick(move files)) }
+            // Only folders: go into one.
+            let .Some(entry) = folder else { return .None }
+            s.go(join_path(s.path, s.entries[entry].name))
+        }
+        .Folder => {
+            let chosen = s.selected()
+            .Some(.Pick(if chosen.len() > 0 { move chosen } else { [s.path.clone()] }))
+        }
+        .Save => .Some(.Pick([join_path(s.path, s.name.value.trim())]))
+    }
+}
+
+priv const FILE_ROW: f32 = 28.0
+priv const FILE_TILE: ui.Size = ui.Size { w: 104.0, h: 92.0 }
+priv const FILE_PAD: f32 = 10.0
+priv const FILE_SIZE_WIDTH: f32 = 72.0
+priv const FILE_DATE_WIDTH: f32 = 128.0
+priv const PLACES_WIDTH: f32 = 168.0
+priv const FILE_TEXT: Class = css("text-[13px] text-foreground/90")
+priv const FILE_TEXT_ACTIVE: Class = css("text-[13px] text-foreground")
+priv const FILE_TILE_TEXT: Class = css("text-xs text-foreground/90")
+priv const FILE_QUIET: Class = css("text-xs text-muted-foreground")
+
+/// Fills its parent with the places, the path, the files and the buttons that pick or cancel. Put it
+/// in a `dialog_with` without padding, or in a page.
+///
+/// A double-click or Enter opens, Backspace goes up, and letters go to the next name that starts
+/// with them. With `is_multiple`, Ctrl or ⌘ adds a file and Shift selects a range.
+pub fn file_browser<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, options: FileBrowserOptions, s: FileBrowserState, send: (move FileBrowserEvent) -> Msg,
+) {
+    let line = v.style(ui.Style { bg: .Some(t.border) })
+    v.col(key, ui.Box { h: .Fill }) { mut v =>
+        draw_file_bar(mut v, t, s, send)
+        v.rect("line-top", ui.Box { style: line, h: .Fixed { pt: 1.0 } })
+        v.row("body", ui.Box { h: .Fill }) { mut v =>
+            if options.places.len() > 0 {
+                draw_file_places(mut v, t, options, s, send)
+                v.rect("line", ui.Box { style: line, w: .Fixed { pt: 1.0 }, h: .Fill })
+            }
+            v.col("main", ui.Box { h: .Fill }) { mut v =>
+                if !s.is_grid { draw_file_header(mut v, t, s, send) }
+                if s.folder_name is .Some(field) { draw_folder_field(mut v, t, field, send) }
+                draw_file_list(mut v, t, s, options, send)
+            }
+        }
+        v.rect("line-bottom", ui.Box { style: line, h: .Fixed { pt: 1.0 } })
+        draw_file_footer(mut v, t, options, s, send)
+    }
+}
+
+/// The history, the path and what changes the list.
+priv fn draw_file_bar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: FileBrowserState, send: (move FileBrowserEvent) -> Msg) {
+    v.row("bar", ui.Box { h: .Fixed { pt: 44.0 }, pad: ui.Insets.xy(8.0, 0.0), gap: 2.0, align: .Center }) { mut v =>
+        let parts = path_parts(s.path)
+        toolbar_button(mut v, t, "back", "Back", .ArrowLeft, ToolbarButtonOptions { is_disabled: s.back.len() == 0 }, send(.Back))
+        toolbar_button(mut v, t, "forward", "Forward", .ArrowRight, ToolbarButtonOptions { is_disabled: s.forward.len() == 0 }, send(.Forward))
+        toolbar_button(mut v, t, "up", "Enclosing folder", .ArrowUp, ToolbarButtonOptions { is_disabled: parts.len() < 2, shortcut: "Backspace" }, send(.Up))
+        v.spacer("gap", .Fixed { pt: 6.0 }, .Fixed { pt: 0.0 })
+        draw_file_path(mut v, t, parts, send)
+        v.spacer("gap-end", .Fixed { pt: 6.0 }, .Fixed { pt: 0.0 })
+        toolbar_button(mut v, t, "new", "New folder", .FolderPlus, ToolbarButtonOptions { is_pressed: s.folder_name is .Some(_), is_disabled: s.is_loading || !s.problem.is_empty() }, send(.StartFolder))
+        v.spacer("gap-view", .Fixed { pt: 4.0 }, .Fixed { pt: 0.0 })
+        let views = [Segment { label: "List", icon: .Some(.List), is_icon_only: true }, Segment { label: "Grid", icon: .Some(.LayoutGrid), is_icon_only: true }]
+        segmented(mut v, t, "view", "View", views, if s.is_grid { 1 } else { 0 }, SegmentedOptions {}) { index => send(.ShowGrid(index == 1)) }
+    }
+}
+
+/// The folders on the way to this one. Without room for all, the ones at the start go away.
+priv fn draw_file_path<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, parts: [(str, str)], send: (move FileBrowserEvent) -> Msg) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("path", ui.Box { style: clip, h: .Fixed { pt: 28.0 } }) { mut v =>
+        let room = measured_rect(mut v).w
+        let font = FILE_TEXT.style(t).font
+        let first = parts.len()
+        let used: f32 = 0.0
+        while first > 0 {
+            let (label, _) = parts[first - 1]
+            used += v.measure_text(label, font) + 12.0 + 14.0
+            // The last one always shows.
+            if used > room && first < parts.len() { break }
+            first -= 1
+        }
+        v.row("parts", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            for i in first..parts.len() {
+                let (label, path) = parts[i]
+                if i > first { icon(mut v, "then-${i}", .ChevronRight, 14.0, t.muted_foreground.scale_alpha(0.7)) }
+                let is_last = i + 1 == parts.len()
+                let is_hovered = v.hover_within(v.scope_id().index(i))
+                let look = v.style(ui.Style { radius: 4.0, pad: ui.Insets.xy(6.0, 0.0), hover_bg: .Some(t.accent) })
+                let ink = v.style(ui.Style { font, color: .Some(if is_last || is_hovered { t.foreground } else { t.muted_foreground }) })
+                v.row_ix(i, ui.Box { style: look, w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
+                    v.text("label", label, ink)
+                    v.decorative()
+                }
+                v.on_click(send(.Go(path.clone())))
+                v.describe_label(label)
+            }
+        }
+    }
+    v.describe_label("Path")
+}
+
+priv fn draw_file_places<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, o: FileBrowserOptions, s: FileBrowserState, send: (move FileBrowserEvent) -> Msg) {
+    v.scroll("places", ui.Box { w: .Fixed { pt: PLACES_WIDTH }, h: .Fill, pad: ui.Insets.all(FILE_PAD) }) { mut v =>
+        for i in 0..o.places.len() {
+            let is_here = o.places[i].path == s.path
+            let look = v.style(ui.Style { bg: .Some(if is_here { t.accent } else { ui.Color.clear() }), hover_bg: .Some(t.accent.scale_alpha(if is_here { 1.0 } else { 0.6 })), radius: 6.0 })
+            v.row_ix(i, ui.Box { style: look, h: .Fixed { pt: FILE_ROW }, pad: ui.Insets.xy(8.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
+                icon(mut v, "icon", o.places[i].icon, 15.0, if is_here { t.foreground } else { t.muted_foreground })
+                let is_over = v.hover_within(v.scope_id())
+                v.row("label", ui.Box {}) { mut v => fading_text(mut v, t, "text", o.places[i].label, if is_here { FILE_TEXT_ACTIVE } else { FILE_TEXT }, is_over) }
+                v.decorative()
+            }
+            v.on_click(send(.Go(o.places[i].path.clone())))
+            v.describe_label(o.places[i].label)
+            v.describe(if is_here { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        }
+    }
+    v.describe_label("Places")
+}
+
+priv fn draw_file_header<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: FileBrowserState, send: (move FileBrowserEvent) -> Msg) {
+    v.row("header", ui.Box { h: .Fixed { pt: FILE_ROW }, pad: ui.Insets.xy(FILE_PAD + 8.0, 0.0), gap: 12.0, align: .Center }) { mut v =>
+        let columns: [(str, FileSort, ui.Sizing); 3] = [("Name", .Name, .Fill), ("Size", .Size, .Fixed { pt: FILE_SIZE_WIDTH }), ("Modified", .Modified, .Fixed { pt: FILE_DATE_WIDTH })]
+        for (label, sort, width) in columns {
+            let is_sorted = s.sort == sort
+            let is_hovered = v.hover_within(v.scope_id().child(label))
+            let ink = v.style(ui.Style { font: FILE_QUIET.style(t).font, color: .Some(if is_sorted || is_hovered { t.foreground } else { t.muted_foreground }) })
+            v.row(label, ui.Box { w: width, h: .Fill, gap: 4.0, align: .Center, justify: if sort == .Size { .End } else { .Start } }) { mut v =>
+                v.text("label", label, ink)
+                v.decorative()
+                if is_sorted { icon(mut v, "order", if s.is_descending { .ChevronDown } else { .ChevronUp }, 12.0, t.muted_foreground) }
+            }
+            v.on_click(send(.SortBy(sort)))
+            v.describe_label("Sort by ${std.text.ascii_lower_str(label)}")
+            v.describe(if is_sorted { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, if !is_sorted { "" } else if s.is_descending { "Descending" } else { "Ascending" })
+        }
+    }
+}
+
+/// The name of a new folder, above the list.
+priv fn draw_folder_field<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, field: ui.TextField, send: (move FileBrowserEvent) -> Msg) {
+    let style = v.style(ui.Style {
+        bg: .Some(t.background), radius: 4.0, border_w: 1.0, border: .Some(t.ring), pressed_border: .Some(t.ring)
+        color: .Some(t.foreground), caret_ink: .Some(t.foreground), font: FILE_TEXT.style(t).font, pad: ui.Insets.xy(6.0, 2.0)
+    })
+    v.row("new", ui.Box { h: .Fixed { pt: 36.0 }, pad: ui.Insets.xy(FILE_PAD + 8.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
+        icon(mut v, "icon", .Folder, 16.0, t.muted_foreground)
+        v.text_field("name", "", field, ui.FieldSpec { h: .Fixed { pt: 24.0 }, style }) { move change => send(.EditFolder(move change)) }
+        v.describe_label("Name of the new folder")
+        v.on_key(.Enter, ui.Mods {}, send(.MakeFolder))
+        v.on_key(.Escape, ui.Mods {}, send(.CloseFolder))
+        button(mut v, t, "cancel", "Cancel", ButtonOptions { variant: .Ghost, size: .Small }, send(.CloseFolder))
+        button(mut v, t, "make", "Create", ButtonOptions { variant: .Secondary, size: .Small, is_disabled: !is_file_name(field.value.trim()) }, send(.MakeFolder))
+    }
+}
+
+/// Works out how far the list has scrolled, and remembers what it shows.
+priv fn FileBrowserState.place(s: FileBrowserState, room: ui.Size) -> FileView {
+    let view = s.view.get()
+    let fits = (positive(room.w - 2.0 * FILE_PAD) / FILE_TILE.w).to_u64()
+    let columns: u64 = if !s.is_grid || fits == 0 { 1 } else { fits }
+    let row_height = if s.is_grid { FILE_TILE.h } else { FILE_ROW }
+    let lines = (s.rows.len() + columns - 1) / columns
+    let hidden = positive(lines.to_f32() * row_height + FILE_PAD * 2.0 - room.h)
+    let top = clamp_f32(view.top, 0.0, hidden)
+    if view.reveal is .Some(row) {
+        let start = (row / columns).to_f32() * row_height
+        let end = start + row_height + FILE_PAD * 2.0 - room.h
+        if start < top { top = start } else if end > top { top = clamp_f32(end, 0.0, hidden) }
+    }
+    // The size isn't known in the first frame.
+    let next = FileView { room, top, columns, row_height, reveal: if room.h > 0.0 { .None } else { view.reveal } }
+    s.view.set(next)
+    next
+}
+
+/// The row at a point in the list.
+priv fn FileView.row_at(view: FileView, x: f32, y: f32, count: u64) -> Option<u64> {
+    let (left, down) = (x - FILE_PAD, y + view.top - FILE_PAD)
+    if left < 0.0 || down < 0.0 { return .None }
+    let width = (view.room.w - 2.0 * FILE_PAD) / view.columns.to_f32()
+    let column = (left / width).to_u64()
+    let row = (down / view.row_height).to_u64() * view.columns + column
+    if column >= view.columns || row >= count { .None } else { .Some(row) }
+}
+
+priv fn draw_file_list<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: FileBrowserState, o: FileBrowserOptions, send: (move FileBrowserEvent) -> Msg) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("list", ui.Box { style: clip, h: .Fill }) { mut v =>
+        let rect = measured_rect(mut v)
+        let view = s.place(ui.Size { w: rect.w, h: rect.h })
+        if s.rows.len() == 0 { draw_no_files(mut v, t, s, o) } else if rect.w > 0.0 { draw_file_rows(mut v, t, s, view) }
+        draw_file_thumb(mut v, t, s, view, send)
+    }
+    v.describe_label("Files")
+    v.describe(0, if s.selection.count > 1 { "${s.selection.count} selected" } else if s.active is .Some(entry) { s.entries[entry].name.clone() } else { "" })
+    // Makes it focusable.
+    v.on_click(send(.Focus))
+    v.on_input_masked(ui.InputMask.pointer().with(.Wheel).with(.Key).with(.Text)) { move event => files_reply(event, s, send) }
+}
+
+priv fn draw_no_files<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: FileBrowserState, o: FileBrowserOptions) {
+    v.col("empty", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+        if s.is_loading { spinner(mut v, t, "loading", "Loading", 20.0); return }
+        let (glyph, message): (Icon, str) = if !s.problem.is_empty() { (.FolderX, s.problem.clone()) }
+            else if s.entries.len() == 0 { (.FolderOpen, "This folder is empty") }
+            else { (.FolderOpen, if o.mode == .Folder { "No folders in here" } else { "No matching files" }) }
+        icon(mut v, "icon", glyph, 24.0, t.muted_foreground.scale_alpha(0.7))
+        text(mut v, t, "message", message, FILE_QUIET)
+    }
+}
+
+priv fn draw_file_rows<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: FileBrowserState, view: FileView) {
+    let lines = (s.rows.len() + view.columns - 1) / view.columns
+    let first = (positive(view.top - FILE_PAD) / view.row_height).to_u64()
+    let in_view = first + (view.room.h / view.row_height).to_u64() + 2
+    let end = if in_view < lines { in_view } else { lines }
+    if first >= end { return }
+    let length = (end - first).to_f32() * view.row_height
+    let width = (view.room.w - 2.0 * FILE_PAD) / view.columns.to_f32()
+    // Content longer than its parent sticks out at the start, where it is cut off.
+    v.col("above", ui.Box { h: .Fixed { pt: positive(FILE_PAD + first.to_f32() * view.row_height - view.top + length) }, pad: ui.Insets.xy(FILE_PAD, 0.0), justify: .End }) { mut v =>
+        v.col("strip", ui.Box { h: .Fixed { pt: length } }) { mut v =>
+            for line in first..end {
+                v.row_ix(line, ui.Box { h: .Fixed { pt: view.row_height } }) { mut v =>
+                    for row in line * view.columns..(line + 1) * view.columns {
+                        if row >= s.rows.len() { break }
+                        let entry = s.rows[row]
+                        let look = FileLook { is_selected: s.selection.has(entry), is_hovered: s.hovered == .Some(row) }
+                        if s.is_grid { draw_file_tile(mut v, t, s.entries[entry], entry, look, width) } else { draw_file_row(mut v, t, s.entries[entry], entry, look) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@derive(Copy)
+priv struct FileLook { is_selected: bool, is_hovered: bool }
+
+priv fn FileLook.color(l: FileLook, t: Theme) -> ui.Color {
+    if l.is_selected { t.accent } else if l.is_hovered { t.accent.scale_alpha(0.6) } else { ui.Color.clear() }
+}
+
+priv fn FileEntry.glyph(entry: FileEntry) -> Icon { entry.icon ?? (if entry.is_folder { .Folder } else { .File }) }
+
+priv fn describe_file<Msg>(mut v: ui.View<Msg>, entry: FileEntry, look: FileLook) {
+    v.describe_label(entry.name)
+    v.describe(if look.is_selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, if entry.is_folder { "Folder" } else { "File" })
+}
+
+priv fn draw_file_row<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, entry: FileEntry, index: u64, look: FileLook) {
+    let style = v.style(ui.Style { bg: .Some(look.color(t)), radius: 6.0 })
+    let quiet = v.style(ui.Style { font: number_font(11.0), color: .Some(t.muted_foreground) })
+    v.row_ix(index, ui.Box { style, h: .Fill, pad: ui.Insets.xy(8.0, 0.0), gap: 12.0, align: .Center }) { mut v =>
+        describe_file(mut v, entry, look)
+        v.row("name", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            icon(mut v, "icon", entry.glyph(), 16.0, if look.is_selected { t.foreground } else { t.muted_foreground })
+            v.row("label", ui.Box {}) { mut v => fading_text(mut v, t, "text", entry.name, if look.is_selected { FILE_TEXT_ACTIVE } else { FILE_TEXT }, look.is_hovered) }
+        }
+        v.decorative()
+        v.row("size", ui.Box { w: .Fixed { pt: FILE_SIZE_WIDTH }, justify: .End }) { mut v =>
+            if !entry.is_folder && entry.size is .Some(bytes) { v.text("text", format_size(bytes), quiet) }
+        }
+        v.row("modified", ui.Box { w: .Fixed { pt: FILE_DATE_WIDTH } }) { mut v => v.text("text", entry.modified, quiet) }
+    }
+}
+
+priv fn draw_file_tile<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, entry: FileEntry, index: u64, look: FileLook, width: f32) {
+    let style = v.style(ui.Style { bg: .Some(look.color(t)), radius: 8.0 })
+    v.col_ix(index, ui.Box { w: .Fixed { pt: width }, h: .Fill, pad: ui.Insets.all(2.0) }) { mut v =>
+        v.col("tile", ui.Box { style, h: .Fill, pad: ui.Insets.xy(8.0, 10.0), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+            describe_file(mut v, entry, look)
+            icon(mut v, "icon", entry.glyph(), 32.0, if look.is_selected { t.foreground } else { t.muted_foreground })
+            // Short names are in the middle, and long ones fade out at the end.
+            let room = width - 20.0
+            let full = std.f32.ceil(v.measure_text(entry.name, FILE_TILE_TEXT.style(t).font))
+            v.row("label", ui.Box { w: .Fixed { pt: if full < room { full } else { room } }, h: .Hug }) { mut v => fading_text(mut v, t, "text", entry.name, FILE_TILE_TEXT, look.is_hovered) }
+            v.decorative()
+        }
+    }
+}
+
+/// How far a list of files can scroll.
+priv fn FileView.hidden(view: FileView, count: u64) -> f32 {
+    positive(((count + view.columns - 1) / view.columns).to_f32() * view.row_height + 2.0 * FILE_PAD - view.room.h)
+}
+
+priv fn draw_file_thumb<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: FileBrowserState, view: FileView, send: (move FileBrowserEvent) -> Msg) {
+    let (height, hidden) = (view.room.h, view.hidden(s.rows.len()))
+    let .Some((at, length)) = thumb_span(height, height, hidden, view.top) else { return }
+    let travel = height - 2.0 * THUMB_INSET - length
+    draw_side_thumb(mut v, t, at, length) { event =>
+        if event.kind is .Start {
+            let y = event.y - event.rect.y
+            // A press beside the thumb first centers it there.
+            let is_beside = y < at || y > at + length
+            .Some(send(.GrabAt(if is_beside { clamp_f32((y - THUMB_INSET - length * 0.5) / travel * hidden, 0.0, hidden) } else { view.top })))
+        } else if event.kind is .Move { .Some(send(.ScrollTo(clamp_f32(s.grabbed + event.dy / travel * hidden, 0.0, hidden)))) } else { .None }
+    }
+}
+
+priv fn files_reply<Msg: std.Storable>(event: ui.InputEvent, s: FileBrowserState, send: (move FileBrowserEvent) -> Msg) -> ui.Reply<Msg> {
+    let view = s.view.get()
+    let under = view.row_at(event.x, event.y, s.rows.len())
+    match event.kind {
+        .Down { button: .Left, clicks } => {
+            if clicks == 2 && under is .Some(row) { return .Send(send(.Open(row))) }
+            .Send(send(.Press { row: under, mods: event.mods }))
+        }
+        .Move => if s.hovered == under { .Pass } else { .Send(send(.Hover(under))) }
+        .Leave => if s.hovered is .Some(_) { .Send(send(.Hover(.None))) } else { .Pass }
+        .Wheel { dy, .. } => {
+            let next = clamp_f32(view.top + dy, 0.0, view.hidden(s.rows.len()))
+            // At either end, the page around the list scrolls instead.
+            if next == view.top { .Pass } else { .Send(send(.ScrollTo(next))) }
+        }
+        .Key { key, .. } => {
+            let mods = event.mods
+            let has_command = mods.cmd || mods.ctrl
+            let is_all = has_command && key == (ui.KeyIn.Char { ch: 'a' })
+            let moves = match key { .Up | .Down | .Left | .Right | .Home | .End | .PageUp | .PageDown | .Enter | .Backspace => !has_command && !mods.opt, _ => false }
+            if is_all || moves { .Send(send(.Key { key, mods })) } else { .Pass }
+        }
+        .Text { text } => .Send(send(.Type(text.clone())))
+        _ => .Pass
+    }
+}
+
+priv fn draw_save_name<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, name: ui.TextField, send: (move FileBrowserEvent) -> Msg) {
+    let field = Field { placeholder: "File name" }
+    field_frame(mut v, t, "name", field, ControlRoom {}) { mut v =>
+        let spec = field_spec(mut v, t, field, name.value, ControlRoom {})
+        v.text_field("input", field.placeholder, name, spec) { move change => send(.EditName(move change)) }
+        v.describe_label("File name")
+        v.on_key(.Enter, ui.Mods {}, send(.Confirm))
+    }
+}
+
+priv fn draw_file_footer<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, o: FileBrowserOptions, s: FileBrowserState, send: (move FileBrowserEvent) -> Msg) {
+    let confirm = if !o.confirm.is_empty() { o.confirm.clone() } else { match o.mode { .Open => "Open", .Folder => "Choose folder", .Save => "Save" } }
+    v.row("footer", ui.Box { h: .Fixed { pt: 56.0 }, pad: ui.Insets.xy(12.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
+        if o.mode == .Save {
+            draw_save_name(mut v, t, s.name, send)
+        } else {
+            v.row("chosen", ui.Box {}) { mut v => fading_text(mut v, t, "text", s.summary(o), FILE_QUIET, false) }
+        }
+        button(mut v, t, "cancel", "Cancel", ButtonOptions { variant: .Outline }, send(.Cancel))
+        button(mut v, t, "confirm", confirm, ButtonOptions { is_disabled: !s.can_confirm(o) }, send(.Confirm))
+    }
+}
+
+/// What the button would pick.
+priv fn FileBrowserState.summary(s: FileBrowserState, o: FileBrowserOptions) -> str {
+    let chosen = s.selected()
+    if o.mode == .Folder { return if chosen.len() > 0 { chosen[0].clone() } else { s.path.clone() } }
+    if chosen.len() > 1 { "${chosen.len()} selected" } else if chosen.len() == 1 && s.active is .Some(entry) { s.entries[entry].name.clone() } else { "" }
+}

@@ -23,6 +23,8 @@ pub enum StudioMsg {
     Picker(bloodyui.ColorPickerEvent)
     Rate(u64)
     Mark(Option<u64>)
+    Files { event: bloodyui.FileBrowserEvent, browser: ui.Id }
+    PickFiles(u64)
     Layout(u64)
     Period(u64)
     Tool(u64)
@@ -67,6 +69,9 @@ pub struct Studio {
     pub ink: u32 = 0x4a72c9
     pub stars: u64 = 3
     pub mark: Option<u64> = .Some(2)
+    pub files: bloodyui.FileBrowserState = sample_files()
+    /// The place of its mode in `FILE_MODES`.
+    pub file_mode: u64 = 0
     pub layout: u64 = 0
     pub period: u64 = 1
     /// Which tools are on.
@@ -120,6 +125,22 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
         .Picker(event) => if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
         .Rate(stars) => s.stars = stars
         .Mark(mark) => s.mark = mark
+        .Files { event, browser } => {
+            let options = file_options(s.file_mode)
+            match s.files.update(move event, options, browser, mut cmds) {
+                .Some(.Go(path)) => s.files.show(path, sample_folder(path), options)
+                .Some(.NewFolder { parent, .. }) => s.files.show(parent, sample_folder(parent), options)
+                .Some(.Pick(paths)) => s.picked = if paths.len() == 1 { paths[0].clone() } else { "${paths.len()} files" }
+                .Some(.Cancel) => s.picked = ""
+                .None => ()
+            }
+        }
+        .PickFiles(index) => {
+            s.file_mode = index
+            let path = s.files.path.clone()
+            s.files.show(path, sample_folder(path), file_options(index))
+            s.files.set_name("DSC_0142-print.tif")
+        }
         .Layout(index) => s.layout = index
         .Period(index) => s.period = index
         .Tool(index) => s.tools[index] = !s.tools[index]
@@ -587,4 +608,53 @@ fn draw_rating_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         }
     }
     example(mut v, t, "Color labels") { mut v => bloodyui.color_dots(mut v, t, "marks", "Color label", label_marks(), s.mark) { mark => .Studio(.Mark(mark)) } }
+}
+
+const FILE_FRAME: bloodyui.Class = bloodyui.css("w-full h-[440px] rounded-lg border bg-background overflow-hidden")
+const FILE_MODES: [bloodyui.FileMode; 3] = [.Open, .Folder, .Save]
+
+fn file_options(mode: u64) -> bloodyui.FileBrowserOptions {
+    bloodyui.FileBrowserOptions {
+        mode: FILE_MODES[mode], is_multiple: true
+        places: [
+            bloodyui.FilePlace { label: "Home", path: "/home/ada", icon: .House }, bloodyui.FilePlace { label: "Pictures", path: "/home/ada/Pictures", icon: .Image }
+            bloodyui.FilePlace { label: "Downloads", path: "/home/ada/Downloads", icon: .Download }, bloodyui.FilePlace { label: "Camera card", path: "/media/card", icon: .HardDrive }
+        ]
+    }
+}
+
+fn sample_files() -> bloodyui.FileBrowserState {
+    let files = bloodyui.FileBrowserState {}
+    files.show("/home/ada/Pictures", sample_folder("/home/ada/Pictures"), file_options(0))
+    files
+}
+
+fn sample_subfolder(name: str) -> bloodyui.FileEntry {
+    bloodyui.FileEntry { name: name.clone(), is_folder: true, modified: "2026-11-02 18:20", modified_at: 5 }
+}
+
+/// Made-up entries, as the gallery doesn't read the disk.
+fn sample_folder(path: str) -> Vec<bloodyui.FileEntry> {
+    if path == "/media/card" { return [] }
+    if path == "/home/ada" { return [sample_subfolder("Documents"), sample_subfolder("Downloads"), sample_subfolder("Pictures")] }
+    let out: Vec<bloodyui.FileEntry> = []
+    if path.ends_with("/Pictures") { for name in ["Alps", "Lisbon", "Portraits"] { out.push(sample_subfolder(name)) } }
+    for i in 0..24 {
+        let minute = 10 + (i * 7) % 50
+        out.push(bloodyui.FileEntry {
+            name: "DSC_0${131 + i}.NEF", size: .Some(24_100_000 + (i * 7919) % 90 * 41_000), modified: "2026-10-1${i / 10} 09:${minute}", modified_at: (i / 10 * 100 + minute).to_i64(), icon: .Some(.Image)
+        })
+    }
+    out
+}
+
+fn draw_files_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let modes = [bloodyui.Segment { label: "Open files" }, bloodyui.Segment { label: "Pick a folder" }, bloodyui.Segment { label: "Save" }]
+    bloodyui.segmented(mut v, t, "mode", "Mode", modes, s.file_mode, bloodyui.SegmentedOptions {}) { index => .Studio(.PickFiles(index)) }
+    let frame = FILE_FRAME.frame(mut v, t)
+    v.col("frame", frame) { mut v =>
+        let id = v.scope_id().child("files")
+        bloodyui.file_browser(mut v, t, "files", file_options(s.file_mode), s.files) { move event => .Studio(.Files { event: move event, browser: id }) }
+    }
+    if !s.picked.is_empty() { bloodyui.text(mut v, t, "picked", s.picked, HINT) }
 }

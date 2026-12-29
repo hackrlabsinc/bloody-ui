@@ -43,3 +43,25 @@ test "a menu stays inside the window" {
     assert menu_corner(ui.Rect { x: 700.0, y: 540.0, w: 80.0, h: 30.0 }, size, room) == (ui.canvas.Pt { x: 594.0, y: 236.0 })
     assert submenu_corner(ui.Rect { x: 500.0, y: 100.0, w: 200.0, h: 300.0 }, 150.0, size, room).x == 303.0
 }
+
+fn draw_test_dialog(_: u64, mut v: ui.View<u64>) {
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        dialog_with(mut v, Theme.light(), "export", "Export", DialogOptions { width: 960.0, height: .Some(680.0), has_padding: false }, 1) { mut v =>
+            v.rect("body", ui.Box { h: .Fill })
+        }
+    }
+}
+
+test "a large dialog gets smaller in a small window" {
+    for (width, height, wanted) in [(1600.0f32, 1000.0f32, (960.0f32, 680.0f32)), (800.0, 600.0, (768.0, 568.0))] {
+        let scene = ui.Scene.new<u64>(width, height)
+        let shell = ui.FakeShell {}
+        let n: u64 = 0
+        let _ = scene.step_with(n, mut shell, ui.OutlineText {}, draw_test_dialog)
+        let panel = ui.key("root").child("export").child("center").child("panel")
+        let .Some(rect) = scene.rect_of(panel) else { assert false; return }
+        assert (rect.w, rect.h) == wanted
+        let .Some(body) = scene.rect_of(panel.child("body")) else { assert false; return }
+        assert body.h == rect.h
+    }
+}
