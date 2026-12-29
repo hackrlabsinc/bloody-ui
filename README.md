@@ -41,12 +41,13 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 
 ## Text fields
 
-`input`, `search_input`, `password_input` and `number_input` all take a `Field`: a label, placeholder, description, error, icon, and a prefix or suffix such as `$` or `%`.
+`input`, `search_input`, `password_input`, `number_input` and `phone_input` all take a `Field`: a label, placeholder, description, error, icon, and a prefix or suffix such as `$` or `%`.
 
 `input` and `search_input` send you the new text. The others need more than text, so keep their state in your app and pass each event to its `update`:
 
 - `PasswordState` has the password in `value`. The field shows dots until someone reveals it.
 - `NumberState` has the number in `amount`, counted in its last decimal, so with `decimals: 2` an amount of 1250 is 12.50. `NumberOptions` sets the limits, the step and the decimals. The field groups digits while you type, and goes back within its limits when you leave it. The buttons at its ends and the Up and Down keys step it, and Shift makes a step ten times as big.
+- `PhoneState` has the two-letter code of its `country`, and `number()` returns the number like `+14155550123`. A number typed or pasted with a `+` picks its country. While `is_open()`, put a `click_away` behind the page as for a `select`. `is_possible()` only checks the length, so confirm important numbers with a message.
 - `CodeState` has the digits of a `code_input` for one-time codes, and its `update` returns `true` once the code is complete. Pasting a code fills every box.
 
 ## Menus and overlays

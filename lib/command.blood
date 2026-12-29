@@ -33,11 +33,12 @@ pub struct CommandState {
     pub highlighted: u64 = 0
     /// How far the list has scrolled, in rows.
     pub scroll: f32 = 0.0
+    /// How many rows show at once.
+    pub rows: u64 = 9
 }
 
 priv const ROW_HEIGHT: f32 = 36.0
 priv const LIST_PADDING: f32 = 6.0
-priv const VISIBLE_ROWS: u64 = 9
 
 /// Applies `event`, and returns the index in `commands` to run, if any. `menu` is the id of the
 /// `command_menu`, whose search field gets keyboard focus on opening.
@@ -65,7 +66,7 @@ pub fn CommandState.update<Msg>(
         }
         .Point(position) => s.highlighted = position
         .Scroll(points) => {
-            let most = hidden_rows(matching(commands, s.query).len()).to_f32()
+            let most = s.hidden_rows(matching(commands, s.query).len()).to_f32()
             let scroll = s.scroll + points / ROW_HEIGHT
             s.scroll = if scroll < 0.0 { 0.0 } else if scroll > most { most } else { scroll }
         }
@@ -93,12 +94,12 @@ priv fn CommandState.highlight_near(mut s: CommandState, commands: [Command], by
     let first = s.scroll.to_u64()
     if s.highlighted < first {
         s.scroll = s.highlighted.to_f32()
-    } else if s.highlighted >= first + VISIBLE_ROWS {
-        s.scroll = (s.highlighted + 1 - VISIBLE_ROWS).to_f32()
+    } else if s.highlighted >= first + s.rows {
+        s.scroll = (s.highlighted + 1 - s.rows).to_f32()
     }
 }
 
-priv fn hidden_rows(count: u64) -> u64 { if count > VISIBLE_ROWS { count - VISIBLE_ROWS } else { 0 } }
+priv fn CommandState.hidden_rows(s: CommandState, count: u64) -> u64 { if count > s.rows { count - s.rows } else { 0 } }
 
 /// The indices of `commands` whose label or hint has every word of `query`, ignoring ASCII case.
 pub fn matching(commands: [Command], query: str) -> Vec<u64> {
@@ -162,7 +163,7 @@ pub fn command_menu<Msg: std.Clone>(
         v.col("top", ui.Box { style: top, h: .Fill, align: .Center }) { mut v =>
             v.col("panel", panel) { mut v =>
                 v.describe_dialog()
-                draw_search(mut v, t, state, send)
+                draw_command_search(mut v, t, state, "Search commands", send)
                 separator(mut v, t, "line")
                 draw_matches(mut v, t, state, commands, send)
             }
@@ -170,7 +171,7 @@ pub fn command_menu<Msg: std.Clone>(
     }
 }
 
-priv fn draw_search<Msg>(mut v: ui.View<Msg>, t: Theme, state: CommandState, send: (move CommandEvent) -> Msg) {
+fn draw_command_search<Msg>(mut v: ui.View<Msg>, t: Theme, state: CommandState, label: str, send: (move CommandEvent) -> Msg) {
     let frame = COMMAND_SEARCH.frame(mut v, t)
     let field_style = v.style(ui.Style {
         color: .Some(field_ink(t, state.query))
@@ -180,17 +181,18 @@ priv fn draw_search<Msg>(mut v: ui.View<Msg>, t: Theme, state: CommandState, sen
     })
     v.row("search", frame) { mut v =>
         icon(mut v, "icon", .Search, 16.0, t.muted_foreground)
-        v.field("field", "Search commands", state.query, ui.FieldSpec { h: .Fixed { pt: 32.0 }, style: field_style }) { move query =>
+        v.field("field", label, state.query, ui.FieldSpec { h: .Fixed { pt: 32.0 }, style: field_style }) { move query =>
             send(.Search(move query))
         }
-        v.describe_label("Search commands")
+        v.describe_label(label)
         v.on_key(.Down, ui.Mods {}, send(.Next))
         v.on_key(.Up, ui.Mods {}, send(.Previous))
         v.on_key(.Enter, ui.Mods {}, send(.Run))
+        v.on_key(.Escape, ui.Mods {}, send(.Close))
     }
 }
 
-priv fn draw_matches<Msg>(
+fn draw_matches<Msg>(
     mut v: ui.View<Msg>, t: Theme, state: CommandState, commands: [Command], send: (move CommandEvent) -> Msg,
 ) {
     let matches = matching(commands, state.query)
@@ -202,7 +204,7 @@ priv fn draw_matches<Msg>(
     }
     let list = COMMAND_LIST.frame(mut v, t)
     let first = state.scroll.to_u64()
-    let end = if matches.len() - first > VISIBLE_ROWS { first + VISIBLE_ROWS } else { matches.len() }
+    let end = if matches.len() - first > state.rows { first + state.rows } else { matches.len() }
     let rows = (end - first).to_f32()
     let height = rows * ROW_HEIGHT + 2.0 * LIST_PADDING
     let thumb = v.style(thumb_style(t))
@@ -214,7 +216,7 @@ priv fn draw_matches<Msg>(
                 _ => .Pass
             }
         }
-        let hidden = hidden_rows(matches.len()).to_f32()
+        let hidden = state.hidden_rows(matches.len()).to_f32()
         // Low enough to leave the labels of the first and last row alone.
         scroll_fades(mut v, t.popover, 12.0, state.scroll * ROW_HEIGHT, (hidden - state.scroll) * ROW_HEIGHT)
         if thumb_span(height, rows, hidden, state.scroll) is .Some((top, length)) {

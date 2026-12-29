@@ -112,3 +112,25 @@ test "the first character after a backspace that did nothing is kept" {
     type_text(mut scene, mut s, "2")
     assert s.inputs.quantity.amount == .Some(123)
 }
+
+test "a phone number is formatted, and picking a country keeps its digits" {
+    let s = State {}
+    let scene = open_page(mut s, .PhoneInput)
+    focus(mut scene, mut s, field_on(.PhoneInput, "Default", "phone"))
+    for key in ["4", "1", "5", "5", "5"] { type_text(mut scene, mut s, key) }
+    assert s.inputs.phone.number() == "+141555"
+    let country = on_page(.PhoneInput, ["Default", "preview", "form", "phone", "box", "country", "button"])
+    click(mut scene, mut s, country)
+    assert s.inputs.phone.is_open()
+    type_text(mut scene, mut s, "king")
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert !s.inputs.phone.is_open()
+    assert s.inputs.phone.country == "GB"
+    assert s.inputs.phone.number() == "+4441555"
+    // Focus is back on the number.
+    type_text(mut scene, mut s, "9")
+    assert s.inputs.phone.number() == "+44415559"
+    click(mut scene, mut s, country)
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert !s.inputs.phone.is_open()
+}

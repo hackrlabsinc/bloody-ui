@@ -10,6 +10,7 @@ pub enum InputMsg {
     Quantity(bloodyui.NumberEvent)
     Amount(bloodyui.NumberEvent)
     Discount(bloodyui.NumberEvent)
+    Phone(bloodyui.PhoneEvent)
     Code(bloodyui.CodeEvent)
     Pin(bloodyui.CodeEvent)
 }
@@ -24,6 +25,7 @@ pub struct Inputs {
     pub quantity: bloodyui.NumberState = bloodyui.NumberState.of(3, bloodyui.NumberOptions { min: .Some(0), max: .Some(99) })
     pub amount: bloodyui.NumberState = bloodyui.NumberState.of(125000, bloodyui.NumberOptions { min: .Some(0), decimals: 2, step: 100 })
     pub discount: bloodyui.NumberState = bloodyui.NumberState.of(75, bloodyui.NumberOptions { min: .Some(0), max: .Some(1000), decimals: 1, step: 5 })
+    pub phone: bloodyui.PhoneState = bloodyui.PhoneState {}
     pub code: bloodyui.CodeState = bloodyui.CodeState {}
     pub pin: bloodyui.CodeState = bloodyui.CodeState { length: 4 }
 }
@@ -41,12 +43,13 @@ fn Inputs.update(mut s: Inputs, move msg: InputMsg, mut cmds: ui.Cmds<Msg>) {
         .Quantity(event) => s.quantity.update(move event)
         .Amount(event) => s.amount.update(move event)
         .Discount(event) => s.discount.update(move event)
-        .Code(event) => { let _ = s.code.update(move event, code_id("Code", "code"), mut cmds) }
-        .Pin(event) => { let _ = s.pin.update(move event, code_id("Four digits", "pin"), mut cmds) }
+        .Phone(event) => s.phone.update(move event, input_id(.PhoneInput, "Default", "phone"), mut cmds)
+        .Code(event) => { let _ = s.code.update(move event, input_id(.CodeInput, "Code", "code"), mut cmds) }
+        .Pin(event) => { let _ = s.pin.update(move event, input_id(.CodeInput, "Four digits", "pin"), mut cmds) }
     }
 }
 
-fn code_id(title: str, key: str) -> ui.Id { page_column(.CodeInput).child(title).child("preview").child("form").child(key) }
+fn input_id(page: Page, title: str, key: str) -> ui.Id { page_column(page).child(title).child("preview").child("form").child(key) }
 
 fn draw_input_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let form = FORM.frame(mut v, t)
@@ -109,6 +112,16 @@ fn draw_number_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example(mut v, t, "Percent") { mut v =>
         v.col("form", form) { mut v =>
             bloodyui.number_input(mut v, t, "discount", discount, s.discount, { move event => .Inputs(.Discount(move event)) })
+        }
+    }
+}
+
+fn draw_phone_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    let phone = bloodyui.Field { label: "Phone", placeholder: "Phone number", description: s.phone.number() }
+    example(mut v, t, "Default") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.phone_input(mut v, t, "phone", phone, s.phone, { move event => .Inputs(.Phone(move event)) })
         }
     }
 }

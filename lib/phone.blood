@@ -1,0 +1,209 @@
+/// A phone number with a picker for its country.
+namespace bloodyui
+
+/// What a `phone_input` reports. Pass each one to `PhoneState.update`.
+pub enum PhoneEvent {
+    Edit(ui.FieldChange)
+    /// From the list of countries.
+    Pick(CommandEvent)
+}
+
+/// The state of a `phone_input`, which the app keeps. Make one with `PhoneState.of`.
+pub struct PhoneState {
+    /// The two-letter code of the country in `COUNTRIES`.
+    pub country: str = "US"
+    text: ui.TextField = ui.TextField {}
+    picker: CommandState = CommandState {}
+}
+
+/// The most digits in a phone number, with its calling code.
+priv const PHONE_DIGITS: u64 = 15
+priv const PICKER_ROWS: u64 = 6
+
+/// `number` can be like `+14155550123`, or be empty to start with a country only.
+pub fn PhoneState.of(country: str, number: str) -> PhoneState {
+    let s = PhoneState { country: country.clone() }
+    s.set(number)
+    s
+}
+
+fn country_index(code: str) -> u64 {
+    for i in 0..COUNTRIES.len() { if COUNTRIES[i].code == code { return i } }
+    0
+}
+
+pub fn PhoneState.is_open(s: PhoneState) -> bool { s.picker.is_open }
+
+/// The number like `+14155550123`, or nothing while the field is empty.
+pub fn PhoneState.number(s: PhoneState) -> str {
+    let country = COUNTRIES[country_index(s.country)]
+    let digits = digits_of(s.text.value)
+    if digits.is_empty() { return "" }
+    // The 0 that some countries put first is only for calls inside them. Italy's stays.
+    if digits.starts_with("0") && !keeps_zero(s.country) { digits = digits[1..digits.len()].clone() }
+    "+${country.dial}${digits}"
+}
+
+/// Whether the number has a possible length. Only its country's phone network knows if it exists.
+pub fn PhoneState.is_possible(s: PhoneState) -> bool {
+    let number = s.number()
+    if number.starts_with("+1") { number.len() == 12 } else { number.len() > 7 && number.len() <= PHONE_DIGITS + 1 }
+}
+
+priv fn keeps_zero(country: str) -> bool { country == "IT" || country == "SM" || country == "VA" }
+
+/// Changes the number from the app.
+pub fn PhoneState.set(mut s: PhoneState, number: str) { s.text.set(s.read(number)) }
+
+/// Applies `event`. `input` is the id of the `phone_input`, for keyboard focus.
+pub fn PhoneState.update<Msg>(mut s: PhoneState, move event: PhoneEvent, input: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    let box = input.child("box")
+    match move event {
+        .Edit(change) => {
+            if s.text.apply_change(change) != .Changed { return }
+            let typed = s.text.value.clone()
+            let shown = s.read(typed)
+            reformat(mut s.text, shown, is_digit)
+        }
+        .Pick(.Open) => {
+            if s.picker.is_open { s.close(box, mut cmds); return }
+            let at = country_index(s.country)
+            let last = COUNTRIES.len() - PICKER_ROWS
+            s.picker = CommandState { is_open: true, rows: PICKER_ROWS, highlighted: at, scroll: (if at > last { last } else { at }).to_f32() }
+            cmds.focus(box.child("float").child("menu").child("search").child("field"))
+        }
+        .Pick(.Close) => s.close(box, mut cmds)
+        .Pick(pick) => {
+            if s.picker.update(move pick, country_commands(), box, mut cmds) is .Some(index) {
+                let digits = digits_of(s.text.value)
+                s.country = COUNTRIES[index].code.clone()
+                s.text.set(s.read(digits))
+                s.close(box, mut cmds)
+            }
+        }
+    }
+}
+
+priv fn PhoneState.close<Msg>(mut s: PhoneState, box: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    s.picker = CommandState {}
+    cmds.focus(box.child("input"))
+}
+
+/// `typed` as the field shows it. A calling code in it picks the country.
+priv fn PhoneState.read(mut s: PhoneState, typed: str) -> str {
+    let digits = digits_of(typed)
+    if typed.trim().starts_with("+") {
+        let .Some(index) = country_of(digits, s.country) else {
+            // Not enough of the calling code yet.
+            return "+${digits[0..if digits.len() > 4 { 4 } else { digits.len() }]}"
+        }
+        s.country = COUNTRIES[index].code.clone()
+        digits = digits[COUNTRIES[index].dial.len()..digits.len()].clone()
+    }
+    let country = COUNTRIES[country_index(s.country)]
+    // A pasted `1 415 555 0123`.
+    if country.dial == "1" && digits.len() == 11 && digits.starts_with("1") { digits = digits[1..11].clone() }
+    let most = PHONE_DIGITS - country.dial.len()
+    if digits.len() > most { digits = digits[0..most].clone() }
+    if digits.starts_with("0") && !keeps_zero(s.country) {
+        return "0${format_phone(digits[1..digits.len()].clone(), country.format)}"
+    }
+    format_phone(digits, country.format)
+}
+
+/// The country with the longest calling code that `digits` start with. The current one wins a tie,
+/// then the largest country.
+fn country_of(digits: str, current: str) -> Option<u64> {
+    let best: Option<u64> = .None
+    let best_rank: u64 = 0
+    for i in 0..COUNTRIES.len() {
+        let country = COUNTRIES[i]
+        if !digits.starts_with(country.dial) { continue }
+        let is_main = country.code == "US" || country.code == "RU"
+        let rank = country.dial.len() * 4 + (if country.code == current { 2 } else if is_main { 1 } else { 0 })
+        if best is .None || rank > best_rank { best = .Some(i); best_rank = rank }
+    }
+    best
+}
+
+fn digits_of(text: str) -> str {
+    let digits = ""
+    for i in 0..text.len() { if is_digit(text.byte(i)) { digits.push(text[i..i + 1]) } }
+    digits
+}
+
+/// Puts `digits` into `format`. It stops at the last digit, and digits without a place go at the end.
+fn format_phone(digits: str, format: str) -> str {
+    let pattern = if format.is_empty() { "### ### ### ### ###" } else { format }
+    let shown = ""
+    let used: u64 = 0
+    for i in 0..pattern.len() {
+        if used == digits.len() { break }
+        if pattern.byte(i) == '#' {
+            shown.push(digits[used..used + 1])
+            used += 1
+        } else { shown.push(pattern[i..i + 1]) }
+    }
+    shown.push(digits[used..digits.len()])
+    shown
+}
+
+priv fn country_commands() -> Vec<Command> {
+    let all: Vec<Command> = []
+    for country in COUNTRIES { all.push(Command { label: country.name.clone(), hint: "+${country.dial}" }) }
+    all
+}
+
+priv const COUNTRY_WIDTH: f32 = 57.0
+priv const COUNTRY_BUTTON: Class = css("w-14 h-full pl-2.5 pr-1.5 items-center justify-between hover:bg-accent active:bg-input")
+priv const COUNTRY_CODE: Class = css("text-[13px]")
+priv const COUNTRY_MENU: Class = css("w-full rounded-lg border bg-popover/90 backdrop-blur shadow-lg overflow-hidden")
+
+/// An `input` for a phone number. Its left end opens a list of countries. A number that starts
+/// with `+` picks its country. While `s.is_open()`, put a `click_away` behind it that sends
+/// `.Pick(.Close)`.
+pub fn phone_input<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: PhoneState, send: (move PhoneEvent) -> Msg,
+) {
+    let country = COUNTRIES[country_index(s.country)]
+    let shown = Field { prefix: "+${country.dial}", ..field.clone() }
+    let controls = ControlRoom { left: COUNTRY_WIDTH }
+    field_frame(mut v, t, key, shown, controls) { mut v =>
+        let spec = field_spec(mut v, t, shown, s.text.value, controls)
+        v.text_field("input", field.placeholder, s.text, spec) { move change => send(.Edit(move change)) }
+        v.describe_label(field.label)
+        draw_country_button(mut v, t, country, s.picker.is_open, send(.Pick(.Open)))
+        if s.picker.is_open { draw_countries(mut v, t, s.picker, send) }
+    }
+}
+
+priv fn draw_country_button<Msg>(mut v: ui.View<Msg>, t: Theme, country: Country, is_open: bool, move toggle: Msg) {
+    let inset = v.style(ui.Style { pad: ui.Insets.all(1.0) })
+    let style = ui.Style { radii: .Some(ui.CornerRadii { tl: 5.0, bl: 5.0 }), ..COUNTRY_BUTTON.style(t) }
+    let button = COUNTRY_BUTTON.frame_with(mut v, style)
+    v.row("country", ui.Box { style: inset, w: .Hug, h: .Fill }) { mut v =>
+        v.row("button", button) { mut v =>
+            v.on_click(move toggle)
+            v.describe_label("Country")
+            v.describe(if is_open { ui.EXPANDED } else { 0 }, country.name)
+            text(mut v, t, "code", country.code, COUNTRY_CODE)
+            v.decorative()
+            icon(mut v, "chevron", .ChevronDown, 12.0, t.muted_foreground)
+        }
+        draw_divider(mut v, t, "line")
+    }
+}
+
+priv fn draw_countries<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, picker: CommandState, send: (move PhoneEvent) -> Msg) {
+    let style = ui.Style { overlay: true, blocks_input: false, ..COUNTRY_MENU.style(t) }
+    let menu = COUNTRY_MENU.frame_with(mut v, style)
+    let commands = country_commands()
+    v.col("float", ui.Box { gap: 4.0 }) { mut v =>
+        v.spacer("offset", .Fill, .Fixed { pt: 32.0 })
+        v.col("menu", menu) { mut v =>
+            draw_command_search(mut v, t, picker, "Search countries", { move event => send(.Pick(move event)) })
+            separator(mut v, t, "line")
+            draw_matches(mut v, t, picker, commands, { move event => send(.Pick(move event)) })
+        }
+    }
+}

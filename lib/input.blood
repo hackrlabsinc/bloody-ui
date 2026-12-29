@@ -426,11 +426,11 @@ pub fn number_input<Msg: std.Storable>(
 /// How wide a button and the line next to it are.
 priv const STEPPER_WIDTH: f32 = 33.0
 priv const STEP_BUTTON: Class = css("w-8 h-full items-center justify-center hover:bg-accent active:bg-input")
-priv const DIVIDER: Class = css("w-[1px] h-full bg-input")
+const DIVIDER: Class = css("w-[1px] h-full bg-input")
 
 priv struct StepButton { label: str, icon: Icon, is_first: bool, is_enabled: bool }
 
-priv fn draw_divider<Msg>(mut v: ui.View<Msg>, t: Theme, key: str) {
+fn draw_divider<Msg>(mut v: ui.View<Msg>, t: Theme, key: str) {
     let frame = DIVIDER.frame(mut v, t)
     v.rect(key, frame)
     v.decorative()

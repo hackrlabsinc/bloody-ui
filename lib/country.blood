@@ -1,0 +1,246 @@
+/// Every country with a calling code.
+namespace bloodyui
+
+@derive(Eq, Show)
+pub struct Country {
+    /// The two-letter ISO 3166 code.
+    pub code: str
+    pub name: str
+    /// The calling code without its `+`. Where the area code tells countries apart, as in the
+    /// Caribbean, it is part of this.
+    pub dial: str
+    /// How a mobile number is written, with a `#` for each digit. Empty where the length varies.
+    pub format: str = ""
+}
+
+/// In the order of their names.
+pub const COUNTRIES: [Country; 228] = [
+    Country { code: "AF", name: "Afghanistan", dial: "93" }
+    Country { code: "AL", name: "Albania", dial: "355" }
+    Country { code: "DZ", name: "Algeria", dial: "213", format: "### ## ## ##" }
+    Country { code: "AS", name: "American Samoa", dial: "1684", format: "###-####" }
+    Country { code: "AD", name: "Andorra", dial: "376", format: "### ###" }
+    Country { code: "AO", name: "Angola", dial: "244", format: "### ### ###" }
+    Country { code: "AI", name: "Anguilla", dial: "1264", format: "###-####" }
+    Country { code: "AG", name: "Antigua and Barbuda", dial: "1268", format: "###-####" }
+    Country { code: "AR", name: "Argentina", dial: "54" }
+    Country { code: "AM", name: "Armenia", dial: "374", format: "## ######" }
+    Country { code: "AW", name: "Aruba", dial: "297", format: "### ####" }
+    Country { code: "AU", name: "Australia", dial: "61", format: "### ### ###" }
+    Country { code: "AT", name: "Austria", dial: "43" }
+    Country { code: "AZ", name: "Azerbaijan", dial: "994", format: "## ### ## ##" }
+    Country { code: "BS", name: "Bahamas", dial: "1242", format: "###-####" }
+    Country { code: "BH", name: "Bahrain", dial: "973", format: "#### ####" }
+    Country { code: "BD", name: "Bangladesh", dial: "880", format: "####-######" }
+    Country { code: "BB", name: "Barbados", dial: "1246", format: "###-####" }
+    Country { code: "BY", name: "Belarus", dial: "375", format: "## ###-##-##" }
+    Country { code: "BE", name: "Belgium", dial: "32", format: "### ## ## ##" }
+    Country { code: "BZ", name: "Belize", dial: "501", format: "###-####" }
+    Country { code: "BJ", name: "Benin", dial: "229" }
+    Country { code: "BM", name: "Bermuda", dial: "1441", format: "###-####" }
+    Country { code: "BT", name: "Bhutan", dial: "975" }
+    Country { code: "BO", name: "Bolivia", dial: "591" }
+    Country { code: "BA", name: "Bosnia and Herzegovina", dial: "387", format: "## ###-###" }
+    Country { code: "BW", name: "Botswana", dial: "267", format: "## ### ###" }
+    Country { code: "BR", name: "Brazil", dial: "55", format: "(##) #####-####" }
+    Country { code: "VG", name: "British Virgin Islands", dial: "1284", format: "###-####" }
+    Country { code: "BN", name: "Brunei", dial: "673", format: "### ####" }
+    Country { code: "BG", name: "Bulgaria", dial: "359" }
+    Country { code: "BF", name: "Burkina Faso", dial: "226", format: "## ## ## ##" }
+    Country { code: "BI", name: "Burundi", dial: "257", format: "## ## ## ##" }
+    Country { code: "KH", name: "Cambodia", dial: "855" }
+    Country { code: "CM", name: "Cameroon", dial: "237", format: "# ## ## ## ##" }
+    Country { code: "CA", name: "Canada", dial: "1", format: "(###) ###-####" }
+    Country { code: "CV", name: "Cape Verde", dial: "238", format: "### ## ##" }
+    Country { code: "KY", name: "Cayman Islands", dial: "1345", format: "###-####" }
+    Country { code: "CF", name: "Central African Republic", dial: "236", format: "## ## ## ##" }
+    Country { code: "TD", name: "Chad", dial: "235", format: "## ## ## ##" }
+    Country { code: "CL", name: "Chile", dial: "56", format: "# #### ####" }
+    Country { code: "CN", name: "China", dial: "86", format: "### #### ####" }
+    Country { code: "CO", name: "Colombia", dial: "57", format: "### #######" }
+    Country { code: "KM", name: "Comoros", dial: "269", format: "### ## ##" }
+    Country { code: "CG", name: "Congo", dial: "242", format: "## ### ####" }
+    Country { code: "CD", name: "Congo (DRC)", dial: "243", format: "### ### ###" }
+    Country { code: "CK", name: "Cook Islands", dial: "682", format: "## ###" }
+    Country { code: "CR", name: "Costa Rica", dial: "506", format: "#### ####" }
+    Country { code: "CI", name: "Côte d’Ivoire", dial: "225", format: "## ## ## ####" }
+    Country { code: "HR", name: "Croatia", dial: "385" }
+    Country { code: "CU", name: "Cuba", dial: "53", format: "# #######" }
+    Country { code: "CW", name: "Curaçao", dial: "599" }
+    Country { code: "CY", name: "Cyprus", dial: "357", format: "## ######" }
+    Country { code: "CZ", name: "Czechia", dial: "420", format: "### ### ###" }
+    Country { code: "DK", name: "Denmark", dial: "45", format: "## ## ## ##" }
+    Country { code: "DJ", name: "Djibouti", dial: "253", format: "## ## ## ##" }
+    Country { code: "DM", name: "Dominica", dial: "1767", format: "###-####" }
+    Country { code: "DO", name: "Dominican Republic", dial: "1809", format: "###-####" }
+    Country { code: "EC", name: "Ecuador", dial: "593", format: "## ### ####" }
+    Country { code: "EG", name: "Egypt", dial: "20", format: "### ### ####" }
+    Country { code: "SV", name: "El Salvador", dial: "503", format: "#### ####" }
+    Country { code: "GQ", name: "Equatorial Guinea", dial: "240", format: "### ### ###" }
+    Country { code: "ER", name: "Eritrea", dial: "291", format: "# ### ###" }
+    Country { code: "EE", name: "Estonia", dial: "372", format: "#### ####" }
+    Country { code: "SZ", name: "Eswatini", dial: "268", format: "#### ####" }
+    Country { code: "ET", name: "Ethiopia", dial: "251", format: "## ### ####" }
+    Country { code: "FK", name: "Falkland Islands", dial: "500", format: "#####" }
+    Country { code: "FO", name: "Faroe Islands", dial: "298", format: "######" }
+    Country { code: "FJ", name: "Fiji", dial: "679", format: "### ####" }
+    Country { code: "FI", name: "Finland", dial: "358" }
+    Country { code: "FR", name: "France", dial: "33", format: "# ## ## ## ##" }
+    Country { code: "GF", name: "French Guiana", dial: "594", format: "### ## ## ##" }
+    Country { code: "PF", name: "French Polynesia", dial: "689", format: "## ## ## ##" }
+    Country { code: "GA", name: "Gabon", dial: "241", format: "## ## ## ##" }
+    Country { code: "GM", name: "Gambia", dial: "220", format: "### ####" }
+    Country { code: "GE", name: "Georgia", dial: "995", format: "### ## ## ##" }
+    Country { code: "DE", name: "Germany", dial: "49" }
+    Country { code: "GH", name: "Ghana", dial: "233", format: "## ### ####" }
+    Country { code: "GI", name: "Gibraltar", dial: "350", format: "### #####" }
+    Country { code: "GR", name: "Greece", dial: "30", format: "### ### ####" }
+    Country { code: "GL", name: "Greenland", dial: "299", format: "## ## ##" }
+    Country { code: "GD", name: "Grenada", dial: "1473", format: "###-####" }
+    Country { code: "GP", name: "Guadeloupe", dial: "590", format: "### ## ## ##" }
+    Country { code: "GU", name: "Guam", dial: "1671", format: "###-####" }
+    Country { code: "GT", name: "Guatemala", dial: "502", format: "#### ####" }
+    Country { code: "GN", name: "Guinea", dial: "224", format: "### ## ## ##" }
+    Country { code: "GW", name: "Guinea-Bissau", dial: "245", format: "### ### ###" }
+    Country { code: "GY", name: "Guyana", dial: "592", format: "### ####" }
+    Country { code: "HT", name: "Haiti", dial: "509", format: "## ## ####" }
+    Country { code: "HN", name: "Honduras", dial: "504", format: "####-####" }
+    Country { code: "HK", name: "Hong Kong", dial: "852", format: "#### ####" }
+    Country { code: "HU", name: "Hungary", dial: "36", format: "## ### ####" }
+    Country { code: "IS", name: "Iceland", dial: "354", format: "### ####" }
+    Country { code: "IN", name: "India", dial: "91", format: "##### #####" }
+    Country { code: "ID", name: "Indonesia", dial: "62" }
+    Country { code: "IR", name: "Iran", dial: "98", format: "### ### ####" }
+    Country { code: "IQ", name: "Iraq", dial: "964", format: "### ### ####" }
+    Country { code: "IE", name: "Ireland", dial: "353", format: "## ### ####" }
+    Country { code: "IL", name: "Israel", dial: "972", format: "##-###-####" }
+    Country { code: "IT", name: "Italy", dial: "39", format: "### ### ####" }
+    Country { code: "JM", name: "Jamaica", dial: "1876", format: "###-####" }
+    Country { code: "JP", name: "Japan", dial: "81", format: "##-####-####" }
+    Country { code: "JO", name: "Jordan", dial: "962", format: "# #### ####" }
+    Country { code: "KZ", name: "Kazakhstan", dial: "7", format: "### ###-##-##" }
+    Country { code: "KE", name: "Kenya", dial: "254", format: "### ######" }
+    Country { code: "KI", name: "Kiribati", dial: "686" }
+    Country { code: "XK", name: "Kosovo", dial: "383", format: "## ### ###" }
+    Country { code: "KW", name: "Kuwait", dial: "965", format: "#### ####" }
+    Country { code: "KG", name: "Kyrgyzstan", dial: "996", format: "### ### ###" }
+    Country { code: "LA", name: "Laos", dial: "856" }
+    Country { code: "LV", name: "Latvia", dial: "371", format: "## ### ###" }
+    Country { code: "LB", name: "Lebanon", dial: "961", format: "## ### ###" }
+    Country { code: "LS", name: "Lesotho", dial: "266", format: "#### ####" }
+    Country { code: "LR", name: "Liberia", dial: "231" }
+    Country { code: "LY", name: "Libya", dial: "218", format: "##-#######" }
+    Country { code: "LI", name: "Liechtenstein", dial: "423", format: "### ## ##" }
+    Country { code: "LT", name: "Lithuania", dial: "370", format: "### #####" }
+    Country { code: "LU", name: "Luxembourg", dial: "352" }
+    Country { code: "MO", name: "Macao", dial: "853", format: "#### ####" }
+    Country { code: "MG", name: "Madagascar", dial: "261", format: "## ## ### ##" }
+    Country { code: "MW", name: "Malawi", dial: "265", format: "### ## ## ##" }
+    Country { code: "MY", name: "Malaysia", dial: "60" }
+    Country { code: "MV", name: "Maldives", dial: "960", format: "###-####" }
+    Country { code: "ML", name: "Mali", dial: "223", format: "## ## ## ##" }
+    Country { code: "MT", name: "Malta", dial: "356", format: "#### ####" }
+    Country { code: "MH", name: "Marshall Islands", dial: "692", format: "###-####" }
+    Country { code: "MQ", name: "Martinique", dial: "596", format: "### ## ## ##" }
+    Country { code: "MR", name: "Mauritania", dial: "222", format: "## ## ## ##" }
+    Country { code: "MU", name: "Mauritius", dial: "230", format: "#### ####" }
+    Country { code: "MX", name: "Mexico", dial: "52", format: "### ### ####" }
+    Country { code: "FM", name: "Micronesia", dial: "691", format: "### ####" }
+    Country { code: "MD", name: "Moldova", dial: "373", format: "### ## ###" }
+    Country { code: "MC", name: "Monaco", dial: "377" }
+    Country { code: "MN", name: "Mongolia", dial: "976", format: "#### ####" }
+    Country { code: "ME", name: "Montenegro", dial: "382", format: "## ### ###" }
+    Country { code: "MS", name: "Montserrat", dial: "1664", format: "###-####" }
+    Country { code: "MA", name: "Morocco", dial: "212", format: "###-######" }
+    Country { code: "MZ", name: "Mozambique", dial: "258", format: "## ### ####" }
+    Country { code: "MM", name: "Myanmar", dial: "95" }
+    Country { code: "NA", name: "Namibia", dial: "264", format: "## ### ####" }
+    Country { code: "NR", name: "Nauru", dial: "674", format: "### ####" }
+    Country { code: "NP", name: "Nepal", dial: "977", format: "###-#######" }
+    Country { code: "NL", name: "Netherlands", dial: "31", format: "# ########" }
+    Country { code: "NC", name: "New Caledonia", dial: "687", format: "##.##.##" }
+    Country { code: "NZ", name: "New Zealand", dial: "64" }
+    Country { code: "NI", name: "Nicaragua", dial: "505", format: "#### ####" }
+    Country { code: "NE", name: "Niger", dial: "227", format: "## ## ## ##" }
+    Country { code: "NG", name: "Nigeria", dial: "234", format: "### ### ####" }
+    Country { code: "NU", name: "Niue", dial: "683" }
+    Country { code: "KP", name: "North Korea", dial: "850" }
+    Country { code: "MK", name: "North Macedonia", dial: "389", format: "## ### ###" }
+    Country { code: "MP", name: "Northern Mariana Islands", dial: "1670", format: "###-####" }
+    Country { code: "NO", name: "Norway", dial: "47", format: "### ## ###" }
+    Country { code: "OM", name: "Oman", dial: "968", format: "#### ####" }
+    Country { code: "PK", name: "Pakistan", dial: "92", format: "### #######" }
+    Country { code: "PW", name: "Palau", dial: "680", format: "### ####" }
+    Country { code: "PS", name: "Palestine", dial: "970", format: "### ### ###" }
+    Country { code: "PA", name: "Panama", dial: "507", format: "####-####" }
+    Country { code: "PG", name: "Papua New Guinea", dial: "675", format: "#### ####" }
+    Country { code: "PY", name: "Paraguay", dial: "595" }
+    Country { code: "PE", name: "Peru", dial: "51", format: "### ### ###" }
+    Country { code: "PH", name: "Philippines", dial: "63", format: "### ### ####" }
+    Country { code: "PL", name: "Poland", dial: "48", format: "### ### ###" }
+    Country { code: "PT", name: "Portugal", dial: "351", format: "### ### ###" }
+    Country { code: "PR", name: "Puerto Rico", dial: "1787", format: "###-####" }
+    Country { code: "QA", name: "Qatar", dial: "974", format: "#### ####" }
+    Country { code: "RE", name: "Réunion", dial: "262", format: "### ## ## ##" }
+    Country { code: "RO", name: "Romania", dial: "40", format: "### ### ###" }
+    Country { code: "RU", name: "Russia", dial: "7", format: "### ###-##-##" }
+    Country { code: "RW", name: "Rwanda", dial: "250", format: "### ### ###" }
+    Country { code: "WS", name: "Samoa", dial: "685" }
+    Country { code: "SM", name: "San Marino", dial: "378" }
+    Country { code: "ST", name: "São Tomé and Príncipe", dial: "239", format: "### ####" }
+    Country { code: "SA", name: "Saudi Arabia", dial: "966", format: "## ### ####" }
+    Country { code: "SN", name: "Senegal", dial: "221", format: "## ### ## ##" }
+    Country { code: "RS", name: "Serbia", dial: "381" }
+    Country { code: "SC", name: "Seychelles", dial: "248", format: "# ### ###" }
+    Country { code: "SL", name: "Sierra Leone", dial: "232", format: "## ######" }
+    Country { code: "SG", name: "Singapore", dial: "65", format: "#### ####" }
+    Country { code: "SX", name: "Sint Maarten", dial: "1721", format: "###-####" }
+    Country { code: "SK", name: "Slovakia", dial: "421", format: "### ### ###" }
+    Country { code: "SI", name: "Slovenia", dial: "386", format: "## ### ###" }
+    Country { code: "SB", name: "Solomon Islands", dial: "677" }
+    Country { code: "SO", name: "Somalia", dial: "252" }
+    Country { code: "ZA", name: "South Africa", dial: "27", format: "## ### ####" }
+    Country { code: "KR", name: "South Korea", dial: "82", format: "##-####-####" }
+    Country { code: "SS", name: "South Sudan", dial: "211", format: "### ### ###" }
+    Country { code: "ES", name: "Spain", dial: "34", format: "### ### ###" }
+    Country { code: "LK", name: "Sri Lanka", dial: "94", format: "## ### ####" }
+    Country { code: "KN", name: "St. Kitts and Nevis", dial: "1869", format: "###-####" }
+    Country { code: "LC", name: "St. Lucia", dial: "1758", format: "###-####" }
+    Country { code: "PM", name: "St. Pierre and Miquelon", dial: "508", format: "## ## ##" }
+    Country { code: "VC", name: "St. Vincent and the Grenadines", dial: "1784", format: "###-####" }
+    Country { code: "SD", name: "Sudan", dial: "249", format: "## ### ####" }
+    Country { code: "SR", name: "Suriname", dial: "597", format: "###-####" }
+    Country { code: "SE", name: "Sweden", dial: "46", format: "## ### ## ##" }
+    Country { code: "CH", name: "Switzerland", dial: "41", format: "## ### ## ##" }
+    Country { code: "SY", name: "Syria", dial: "963", format: "### ### ###" }
+    Country { code: "TW", name: "Taiwan", dial: "886", format: "### ### ###" }
+    Country { code: "TJ", name: "Tajikistan", dial: "992", format: "### ## ####" }
+    Country { code: "TZ", name: "Tanzania", dial: "255", format: "### ### ###" }
+    Country { code: "TH", name: "Thailand", dial: "66", format: "## ### ####" }
+    Country { code: "TL", name: "Timor-Leste", dial: "670", format: "#### ####" }
+    Country { code: "TG", name: "Togo", dial: "228", format: "## ## ## ##" }
+    Country { code: "TK", name: "Tokelau", dial: "690" }
+    Country { code: "TO", name: "Tonga", dial: "676" }
+    Country { code: "TT", name: "Trinidad and Tobago", dial: "1868", format: "###-####" }
+    Country { code: "TN", name: "Tunisia", dial: "216", format: "## ### ###" }
+    Country { code: "TR", name: "Türkiye", dial: "90", format: "### ### ## ##" }
+    Country { code: "TM", name: "Turkmenistan", dial: "993", format: "## ######" }
+    Country { code: "TC", name: "Turks and Caicos Islands", dial: "1649", format: "###-####" }
+    Country { code: "TV", name: "Tuvalu", dial: "688" }
+    Country { code: "UG", name: "Uganda", dial: "256", format: "### ######" }
+    Country { code: "UA", name: "Ukraine", dial: "380", format: "## ### ## ##" }
+    Country { code: "AE", name: "United Arab Emirates", dial: "971", format: "## ### ####" }
+    Country { code: "GB", name: "United Kingdom", dial: "44", format: "#### ######" }
+    Country { code: "US", name: "United States", dial: "1", format: "(###) ###-####" }
+    Country { code: "VI", name: "U.S. Virgin Islands", dial: "1340", format: "###-####" }
+    Country { code: "UY", name: "Uruguay", dial: "598" }
+    Country { code: "UZ", name: "Uzbekistan", dial: "998", format: "## ### ## ##" }
+    Country { code: "VU", name: "Vanuatu", dial: "678" }
+    Country { code: "VA", name: "Vatican City", dial: "379" }
+    Country { code: "VE", name: "Venezuela", dial: "58", format: "###-#######" }
+    Country { code: "VN", name: "Vietnam", dial: "84", format: "### ### ###" }
+    Country { code: "WF", name: "Wallis and Futuna", dial: "681", format: "## ## ##" }
+    Country { code: "YE", name: "Yemen", dial: "967", format: "### ### ###" }
+    Country { code: "ZM", name: "Zambia", dial: "260", format: "## #######" }
+    Country { code: "ZW", name: "Zimbabwe", dial: "263", format: "## ### ####" }
+]

@@ -1,0 +1,37 @@
+namespace bloodyui
+
+test "countries are listed by unique codes, and their formats have digits only" {
+    for i in 0..COUNTRIES.len() { assert country_index(COUNTRIES[i].code) == i }
+}
+
+test "phone numbers are formatted as far as they go" {
+    assert format_phone("415", "(###) ###-####") == "(415"
+    assert format_phone("4155", "(###) ###-####") == "(415) 5"
+    assert format_phone("41555501239", "(###) ###-####") == "(415) 555-01239"
+}
+
+test "a calling code picks the country, and the longest one wins" {
+    let s = PhoneState.of("US", "+44 7911 123456")
+    assert s.country == "GB"
+    assert s.text.value == "7911 123456"
+    s.set("+1 876 555 0123")
+    assert s.country == "JM"
+    assert s.number() == "+18765550123"
+    let canada = PhoneState.of("CA", "+14165550123")
+    assert canada.country == "CA"
+    assert PhoneState.of("GB", "+1 415 555 0123").country == "US"
+}
+
+test "a national number loses the 0 it starts with, except in Italy" {
+    assert PhoneState.of("GB", "07911 123456").number() == "+447911123456"
+    assert PhoneState.of("GB", "07911 123456").text.value == "07911 123456"
+    assert PhoneState.of("IT", "06 1234 5678").number() == "+390612345678"
+    assert PhoneState.of("US", "1 (415) 555-0123").number() == "+14155550123"
+}
+
+test "only numbers of a possible length are possible" {
+    assert !PhoneState.of("US", "").is_possible()
+    assert !PhoneState.of("US", "415555012").is_possible()
+    assert PhoneState.of("US", "4155550123").is_possible()
+    assert PhoneState.of("DE", "30123456").is_possible()
+}

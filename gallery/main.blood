@@ -107,6 +107,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if !s.command.is_open { bloodyui.command_shortcut(mut v, .Command(.Open)) }
         bloodyui.sidebar_shortcut(mut v, .Nav(.Toggle))
         if s.invoices.has_menu() { bloodyui.click_away(mut v, "table-away", .Invoices(.CloseMenu)) }
+        if s.inputs.phone.is_open() { bloodyui.click_away(mut v, "phone-away", .Inputs(.Phone(.Pick(.Close)))) }
         if s.is_select_open { bloodyui.click_away(mut v, "away", .ToggleSelect) }
         bloodyui.sidebar_layout(mut v, t, "layout", s.nav, { event => .Nav(event) }, { mut v, look => draw_sidebar(s, mut v, t, look) }, { mut v =>
             bloodyui.scroll_area(mut v, t, "content-${s.page.title()}", CONTENT) { mut v =>
