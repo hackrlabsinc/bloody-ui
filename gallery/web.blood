@@ -1,0 +1,42 @@
+/// The gallery in a browser. The page calls these functions and provides `ui.WindowHost`.
+namespace gallery
+
+/// How many events one call handles. The browser merges moves, so the rest rarely has to wait.
+priv const MAX_EVENTS: u64 = 64
+
+struct WebApp {
+    state: State
+    window: ui.Window
+    scene: ui.Scene<Msg>
+    turns: bloodyui.Loop
+}
+
+/// Opens the gallery and returns its handle, or 0 without a window. `now_ns` is the local time
+/// since 1970, because WebAssembly has no clock.
+@export("gallery_open")
+fn open_on_web(width: f32, height: f32, is_dark: bool, now_ns: i64) -> u64 {
+    provide { ui.WindowHost, bloodyui.NativeHost } {
+        let window = ui.Window.open(width, height, "BloodyUI", if is_dark { .Dark } else { .Light }, ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 0 }
+        let state = State { is_dark }
+        state.inputs.start_on(std.time.utc(std.time.Timestamp { ns: now_ns }).date)
+        std.hot.box_new<WebApp>(WebApp { state: move state, window: move window, scene: ui.Scene.new<Msg>(width, height), turns: bloodyui.Loop.new() })
+    }
+}
+
+/// Handles the input since the last call, then draws. Returns whether an animation is running.
+@export("gallery_turn")
+fn turn_on_web(handle: u64) -> bool {
+    let .Some(app) = std.hot.try_box_take<WebApp>(handle) else { return false }
+    defer { std.hot.box_put<WebApp>(handle, move app) }
+    provide { ui.WindowHost, bloodyui.NativeHost } {
+        let events = std.buf.filled<ui.engine.HostEvent>(MAX_EVENTS, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, MAX_EVENTS)
+        let count = app.window.poll(0, mut into)
+        for i in 0..count {
+            let _ = app.turns.handle_event(mut app.window, mut app.scene, mut app.state, events.get(i), draw, on)
+        }
+        app.turns.draw_frame(mut app.window, mut app.scene, app.state, draw)
+    }
+    app.turns.is_active
+}

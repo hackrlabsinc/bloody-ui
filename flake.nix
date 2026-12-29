@@ -102,11 +102,21 @@
         runtimeInputs = [pkgs.fswatch];
         text = builtins.readFile ./dev.sh;
       };
+      shaders = pkgs.writeShellApplication {
+        name = "bloodyui-shaders";
+        runtimeInputs = [pkgs.wgpu-utils];
+        text = "exec web/translate.sh";
+      };
     in {
       dev = {
         type = "app";
         program = lib.getExe dev;
         meta.description = "Open the gallery and rebuild it on every save";
+      };
+      shaders = {
+        type = "app";
+        program = lib.getExe shaders;
+        meta.description = "Translate the shaders in web for WebGL2";
       };
     });
 
