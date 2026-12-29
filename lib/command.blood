@@ -36,6 +36,7 @@ pub struct CommandState {
 }
 
 priv const ROW_HEIGHT: f32 = 36.0
+priv const LIST_PADDING: f32 = 6.0
 priv const VISIBLE_ROWS: u64 = 9
 
 /// Applies `event`, and returns the index in `commands` to run, if any. `menu` is the id of the
@@ -139,7 +140,7 @@ pub fn command_shortcut<Msg>(mut v: ui.View<Msg>, move open: Msg) {
 priv const COMMAND_PANEL: Class = css("w-[560px] rounded-xl border bg-popover shadow-lg overflow-hidden")
 priv const COMMAND_SEARCH: Class = css("w-full h-12 px-4 gap-2 items-center")
 priv const COMMAND_FIELD: Class = css("text-sm")
-priv const COMMAND_LIST: Class = css("w-full p-1.5")
+priv const COMMAND_LIST: Class = css("w-full py-1.5 pl-1.5 pr-3")
 priv const COMMAND_ROW: Class = css("w-full h-9 px-2.5 gap-2.5 items-center rounded-md")
 priv const COMMAND_ROW_ACTIVE: Class = COMMAND_ROW.with("bg-accent")
 priv const COMMAND_LABEL: Class = css("text-[13px] text-popover-foreground")
@@ -200,38 +201,56 @@ priv fn draw_matches<Msg>(
         return
     }
     let list = COMMAND_LIST.frame(mut v, t)
-    let row = COMMAND_ROW.frame(mut v, t)
-    let active_row = COMMAND_ROW_ACTIVE.frame(mut v, t)
     let first = state.scroll.to_u64()
     let end = if matches.len() - first > VISIBLE_ROWS { first + VISIBLE_ROWS } else { matches.len() }
-    v.col("list", list) { mut v =>
-        for i in first..end {
-            let command = commands[matches[i]]
-            let is_active = i == state.highlighted
-            v.row_ix(i, if is_active { active_row } else { row }) { mut v =>
-                v.on_click(send(.Pick(i)))
-                v.describe_label(command.label)
-                v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, command.hint)
-                if command.icon is .Some(name) { icon(mut v, "icon", name, 16.0, t.muted_foreground) }
-                text(mut v, t, "label", command.label, COMMAND_LABEL)
-                v.decorative()
-                v.space()
-                if !command.hint.is_empty() {
-                    text(mut v, t, "hint", command.hint, COMMAND_HINT)
-                    v.decorative()
-                }
+    let rows = (end - first).to_f32()
+    let height = rows * ROW_HEIGHT + 2.0 * LIST_PADDING
+    let thumb = v.style(thumb_style(t))
+    v.stack("matches", ui.Box { h: .Fixed { pt: height } }) { mut v =>
+        v.col("list", list) { mut v => draw_rows(mut v, t, state, commands, matches, first, end, send) }
+        v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
+            match event.kind {
+                .Wheel { dy, .. } => .Send(send(.Scroll(dy)))
+                _ => .Pass
             }
-            if !is_active {
-                v.on_input_masked(ui.InputMask.of(.Move)) { move event =>
-                    if event.kind is .Move { .Send(send(.Point(i))) } else { .Pass }
-                }
+        }
+        let hidden = hidden_rows(matches.len()).to_f32()
+        if thumb_span(height, rows, hidden, state.scroll) is .Some((top, length)) {
+            let inset = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
+            v.col("track", ui.Box { style: inset, h: .Fill, align: .End }) { mut v =>
+                v.rect("thumb", ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: length } })
+                v.decorative()
             }
         }
     }
-    v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
-        match event.kind {
-            .Wheel { dy, .. } => .Send(send(.Scroll(dy)))
-            _ => .Pass
+}
+
+priv fn draw_rows<Msg>(
+    mut v: ui.View<Msg>, t: Theme, state: CommandState, commands: [Command], matches: [u64], first: u64, end: u64,
+    send: (move CommandEvent) -> Msg,
+) {
+    let row = COMMAND_ROW.frame(mut v, t)
+    let active_row = COMMAND_ROW_ACTIVE.frame(mut v, t)
+    for i in first..end {
+        let command = commands[matches[i]]
+        let is_active = i == state.highlighted
+        v.row_ix(i, if is_active { active_row } else { row }) { mut v =>
+            v.on_click(send(.Pick(i)))
+            v.describe_label(command.label)
+            v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, command.hint)
+            if command.icon is .Some(name) { icon(mut v, "icon", name, 16.0, t.muted_foreground) }
+            text(mut v, t, "label", command.label, COMMAND_LABEL)
+            v.decorative()
+            v.space()
+            if !command.hint.is_empty() {
+                text(mut v, t, "hint", command.hint, COMMAND_HINT)
+                v.decorative()
+            }
+        }
+        if !is_active {
+            v.on_input_masked(ui.InputMask.of(.Move)) { move event =>
+                if event.kind is .Move { .Send(send(.Point(i))) } else { .Pass }
+            }
         }
     }
 }

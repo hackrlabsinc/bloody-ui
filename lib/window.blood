@@ -18,9 +18,14 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     let no_event = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let event = std.buf.filled<ui.engine.HostEvent>(1, no_event)
     let text_drag = TextDrag {}
+    let scroll_drag = ScrollDrag {}
     let was_active = false
     loop {
-        let frame = scene.step_host_with(state, mut window, draw)
+        let frame = scene.step_host_with_deferred(state, mut window, draw)
+        if !(frame is .Idle) {
+            place_thumbs(mut scene)
+            window.encode(scene, frame)
+        }
         let active = scene.wants_frame()
         // One idle frame after an animation ends tells the host to stop its frame timer.
         if !(frame is .Idle) || window.has_pending_submit() || was_active && !active {
@@ -38,6 +43,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
             let handled = event.get(0)
             if handled.kind == 0 { break }
             text_drag.follow(mut scene, before, handled)
+            scroll_drag.follow(mut scene, handled)
         }
     }
 }

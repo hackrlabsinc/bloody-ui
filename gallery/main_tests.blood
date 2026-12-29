@@ -16,7 +16,7 @@ fn step(mut scene: ui.Scene<Msg>, s: State) {
 
 /// The id of a node on the current page, from the path of keys inside its column.
 fn on_page(page: Page, path: [str]) -> ui.Id {
-    let id = ui.key("root").child("layout").child("content-${page.title()}").child("column")
+    let id = ui.key("root").child("layout").child("content-${page.title()}").child("scroll").child("column")
     for key in path { id = id.child(key) }
     id
 }
@@ -44,7 +44,7 @@ test "every page has a unique title and draws" {
 test "a sidebar item opens its page" {
     let s = State {}
     let scene = open_page(mut s, .Button)
-    let item = ui.key("root").child("layout").child("sidebar").child("nav").child("Display").child("Table")
+    let item = ui.key("root").child("layout").child("sidebar").child("nav").child("scroll").child("Display").child("Table")
     scene.input_with(mut s, .Activate { id: item }, draw, on)
     assert s.page == .Table
 }
@@ -112,7 +112,7 @@ test "a select picks the clicked option" {
 test "a click elsewhere closes a select" {
     let s = State { is_select_open: true }
     let scene = open_page(mut s, .Select)
-    click(mut scene, mut s, ui.key("root").child("layout").child("sidebar").child("nav").child("Inputs").child("Button"))
+    click(mut scene, mut s, ui.key("root").child("layout").child("sidebar").child("nav").child("scroll").child("Inputs").child("Button"))
     assert !s.is_select_open
     assert s.page == .Select
 }
@@ -162,7 +162,7 @@ test "arrow keys wrap and scroll the highlight into view" {
     let last = commands().len() - 1
     press(mut scene, mut s, .Up)
     assert s.command.highlighted == last
-    let row = ui.key("root").child("command").child("top").child("panel").child("list").index(last)
+    let row = ui.key("root").child("command").child("top").child("panel").child("matches").child("list").index(last)
     assert scene.rect_of(row) is .Some(_)
     press(mut scene, mut s, .Down)
     assert s.command.highlighted == 0
@@ -172,7 +172,7 @@ test "arrow keys wrap and scroll the highlight into view" {
 test "a clicked command runs, and escape closes the menu" {
     let s = State {}
     let scene = open_menu(mut s)
-    click(mut scene, mut s, ui.key("root").child("command").child("top").child("panel").child("list").index(2))
+    click(mut scene, mut s, ui.key("root").child("command").child("top").child("panel").child("matches").child("list").index(2))
     assert s.page == .Icons
     assert !s.command.is_open
 
@@ -247,4 +247,24 @@ test "a drag that starts outside a field selects nothing" {
     scene.input_with(mut s, .Down { x: 700.0, y: 860.0 }, draw, on)
     drag.follow(mut scene, .None, pointer(ui.engine.EV_DOWN, 700.0, 860.0, 0, SECOND))
     assert !drag.is_down
+}
+
+test "dragging the scrollbar scrolls the sidebar" {
+    let s = State {}
+    let scene = open_page(mut s, .Button)
+    let nav = ui.key("root").child("layout").child("sidebar").child("nav").child("scroll")
+    let .Some(rect) = scene.rect_of(nav) else { assert false; return }
+    let .Some(range) = scene.scroll_range_of(nav) else { assert false; return }
+    assert range.most > 0.0
+    let x = rect.x + rect.w - 5.0
+    let drag = bloodyui.ScrollDrag {}
+    drag.follow(mut scene, pointer(ui.engine.EV_DOWN, x, rect.y + 10.0, 0, SECOND))
+    assert drag.scroll == nav
+    drag.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y + 5000.0, 0, SECOND))
+    assert scene.scroll_of(nav) == range.most
+    drag.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y - 5000.0, 0, SECOND))
+    assert scene.scroll_of(nav) == 0.0
+    drag.follow(mut scene, pointer(ui.engine.EV_UP, x, rect.y, 0, SECOND))
+    drag.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y + 300.0, 0, SECOND))
+    assert scene.scroll_of(nav) == 0.0
 }

@@ -1,0 +1,12 @@
+namespace bloodyui
+
+test "a thumb shows only when content overflows" {
+    assert thumb_span(400.0, 400.0, 0.0, 0.0) is .None
+    assert thumb_span(406.0, 200.0, 200.0, 0.0) == .Some((3.0, 200.0))
+}
+
+test "a thumb reaches the end of its track and never gets too small to grab" {
+    let .Some((top, height)) = thumb_span(406.0, 406.0, 100000.0, 100000.0) else { assert false; return }
+    assert height == 28.0
+    assert top + height == 403.0
+}

@@ -1,0 +1,132 @@
+/// Scrolling containers with a scrollbar. `ui` has no scrollbar, and a view can't read how far it
+/// has scrolled, so `run` places each thumb after layout. Scrolling then only repaints.
+namespace bloodyui
+
+const THUMB_WIDTH: f32 = 6.0
+const THUMB_INSET: f32 = 3.0
+priv const THUMB_MIN_HEIGHT: f32 = 28.0
+/// How far from the right edge a press still grabs the scrollbar.
+priv const GRAB_WIDTH: f32 = 12.0
+
+/// A column that scrolls when its content is taller than it, laid out by `c`. Leave a few points of
+/// padding on the right for the scrollbar.
+pub fn scroll_area<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class, body: (mut ui.View<Msg>) -> ()) {
+    let frame = c.frame(mut v, t)
+    let thumb = v.style(thumb_style(t))
+    v.stack(key, ui.Box { w: frame.w, h: frame.h, min_w: frame.min_w, max_w: frame.max_w, min_h: frame.min_h, max_h: frame.max_h }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, ..frame }) { mut v => body(mut v) }
+        v.rect("thumb", ui.Box { style: thumb, w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } })
+        v.decorative()
+    }
+}
+
+fn thumb_style(t: Theme) -> ui.Style {
+    ui.Style { corners: .Capsule, bg: .Some(t.muted_foreground.scale_alpha(0.32)) }
+}
+
+/// Where the thumb goes in a view that shows `shown` of `shown + hidden`, after scrolling `offset`
+/// of `hidden`. Returns its top and height within `track`, or `None` when everything fits.
+fn thumb_span(track: f32, shown: f32, hidden: f32, offset: f32) -> Option<(f32, f32)> {
+    let length = track - 2.0 * THUMB_INSET
+    if hidden < 0.5 || length < THUMB_MIN_HEIGHT { return .None }
+    let ideal = length * shown / (shown + hidden)
+    let height = if ideal < THUMB_MIN_HEIGHT { THUMB_MIN_HEIGHT } else { ideal }
+    .Some((THUMB_INSET + (length - height) * ui.clamp01(offset / hidden), height))
+}
+
+/// A `scroll_area` in the last frame.
+@derive(Copy)
+struct Area {
+    scroll: ui.Id
+    thumb: u64
+    rect: ui.Rect
+    /// How far the content can scroll, and has.
+    hidden: f32
+    offset: f32
+}
+
+fn Area.thumb_rect(a: Area) -> ui.Rect {
+    let .Some((top, height)) = thumb_span(a.rect.h, a.rect.h, a.hidden, a.offset) else { return ui.Rect.zero() }
+    ui.Rect { x: a.rect.x + a.rect.w - THUMB_INSET - THUMB_WIDTH, y: a.rect.y + top, w: THUMB_WIDTH, h: height }
+}
+
+fn scroll_areas<Msg>(scene: ui.Scene<Msg>) -> Vec<Area> {
+    let areas: Vec<Area> = []
+    let shown = scene.slab.shown
+    for i in 0..shown.id.len() {
+        if !(shown.kind[i] is .Scroll) || i + 1 >= shown.id.len() { continue }
+        let id = shown.id[i]
+        let .Some(thumb) = thumb_node(scene, i) else { continue }
+        let .Some(range) = scene.scroll_range_of(id) else { continue }
+        let offset = scene.eph.scroll_at(id, scene.now_ns).x
+        areas.push(Area { scroll: id, thumb, rect: shown.presented[i], hidden: range.most, offset })
+    }
+    areas
+}
+
+/// The row of the thumb beside scroll node `i`.
+priv fn thumb_node<Msg>(scene: ui.Scene<Msg>, i: u64) -> Option<u64> {
+    let decl = scene.slab.v.decl
+    let parent = decl.parent[i].to_u64()
+    if parent >= decl.id.len() { return .None }
+    let row = decl.find(decl.id[parent].child("thumb"))?
+    .Some(row.to_u64())
+}
+
+/// Moves every thumb to match how far its area has scrolled. Call it between a step and its encode.
+fn place_thumbs<Msg>(mut scene: ui.Scene<Msg>) {
+    for area in scroll_areas(scene) {
+        if area.thumb < scene.slab.shown.presented.len() { scene.slab.shown.presented[area.thumb] = area.thumb_rect() }
+    }
+}
+
+/// The scrollbar being dragged.
+@derive(Copy)
+struct ScrollDrag {
+    scroll: ui.Id = ui.Id.none()
+    /// From the top of the thumb to the pointer.
+    grab: f32 = 0.0
+}
+
+/// Updates the drag after `scene` handled `event`.
+fn ScrollDrag.follow<Msg>(mut d: ScrollDrag, mut scene: ui.Scene<Msg>, event: ui.engine.HostEvent) {
+    let (x, y) = (event.a.to_f32() / 16.0, event.b.to_f32() / 16.0)
+    let is_left = ui.engine.button_from_mods(event.mods) is .Left
+    if event.kind == ui.engine.EV_DOWN && is_left {
+        d.press(mut scene, x, y)
+    } else if event.kind == ui.engine.EV_MOVE {
+        d.move_to(mut scene, y)
+    } else if event.kind == ui.engine.EV_UP && is_left {
+        d = ScrollDrag {}
+    }
+}
+
+/// Grabs the thumb, or first centers it on a press elsewhere in the track.
+fn ScrollDrag.press<Msg>(mut d: ScrollDrag, mut scene: ui.Scene<Msg>, x: f32, y: f32) {
+    d = ScrollDrag {}
+    if !scene.pressed().is_none() { return }
+    let .Some(range) = scene.scroll_range(x, y) else { return }
+    for area in scroll_areas(scene) {
+        let right = area.rect.x + area.rect.w
+        if area.scroll.bits != range.key || x < right - GRAB_WIDTH || x > right { continue }
+        let thumb = area.thumb_rect()
+        if thumb.h == 0.0 { continue }
+        let is_on_thumb = y >= thumb.y && y <= thumb.y + thumb.h
+        d = ScrollDrag { scroll: area.scroll, grab: if is_on_thumb { y - thumb.y } else { thumb.h * 0.5 } }
+        d.move_to(mut scene, y)
+        return
+    }
+}
+
+fn ScrollDrag.move_to<Msg>(d: ScrollDrag, mut scene: ui.Scene<Msg>, y: f32) {
+    if d.scroll.is_none() { return }
+    for area in scroll_areas(scene) {
+        if area.scroll != d.scroll { continue }
+        let room = area.rect.h - 2.0 * THUMB_INSET - area.thumb_rect().h
+        if room <= 0.0 { return }
+        let offset = ui.clamp01((y - d.grab - area.rect.y - THUMB_INSET) / room) * area.hidden
+        let _ = scene.eph.scroll_by(area.scroll, offset - area.offset, area.hidden, scene.now_ns)
+        scene.scroll_moved = true
+        scene.pending = scene.pending.join(.Paint)
+    }
+}

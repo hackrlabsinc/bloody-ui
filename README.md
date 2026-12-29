@@ -31,6 +31,7 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 
 - a hand over controls and an I-beam over text fields
 - text selection by dragging, Shift-click, double-click and triple-click
+- a scrollbar you can drag, in every `scroll_area`
 
 ## Menus and overlays
 
