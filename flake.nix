@@ -89,10 +89,24 @@
           '';
         }
         // uiToolchain system);
+
+      # The website, with the gallery as WebAssembly.
+      site =
+        (blood-nix.lib.${system}.buildBloodPackage {
+          pname = "bloodyui-site";
+          version = "0.1.0";
+          src = ./.;
+          emit = "cdylib";
+          target = "wasm32-unknown-unknown";
+          doCheck = false;
+        }).overrideAttrs {
+          buildPhase = "bash www/build.sh \"$TMPDIR/site\"";
+          installPhase = "cp -r \"$TMPDIR/site\" \"$out\"";
+        };
     });
 
     checks = forAllSystems (system: {
-      inherit (self.packages.${system}) default;
+      inherit (self.packages.${system}) default site;
     });
 
     apps = forAllSystems (system: let
@@ -107,7 +121,28 @@
         runtimeInputs = [pkgs.wgpu-utils];
         text = "exec web/translate.sh";
       };
+      # `nix run .#site` serves the site, and `nix run .#deploy` publishes it.
+      wrangler = name: command: description: {
+        type = "app";
+        program = lib.getExe (pkgs.writeShellApplication {
+          name = "bloodyui-${name}";
+          runtimeInputs = [pkgs.wrangler];
+          text = ''
+            if [ ! -f www/wrangler.jsonc ]; then
+              echo "Run this from the root of the bloodyui checkout." >&2
+              exit 1
+            fi
+            rm -rf www/dist
+            cp -r --no-preserve=mode ${self.packages.${system}.site} www/dist
+            cd www
+            exec wrangler ${command} "$@"
+          '';
+        });
+        meta.description = description;
+      };
     in {
+      site = wrangler "site" "dev" "Serve the website";
+      deploy = wrangler "deploy" "deploy" "Publish the website";
       dev = {
         type = "app";
         program = lib.getExe dev;

@@ -1,6 +1,6 @@
 # BloodyUI
 
-UI components for [Blood](https://blood-lang.org) apps, built on Blood's native `ui` package.
+UI components for [Blood](https://blood-lang.org) apps, built on Blood's native `ui` package. [Try them in your browser](https://bloodyui.mo-384.workers.dev).
 
 Blood is pre-alpha and breaks compatibility between releases. This project uses Blood 0.0.26.
 
@@ -11,6 +11,8 @@ Blood is pre-alpha and breaks compatibility between releases. This project uses 
 | `lib/` | The `bloodyui` library |
 | `gallery/` | An app that shows every component |
 | `gallery/samples/` | The example code on each page of the gallery |
+| `web/` | The host that runs an app in a browser |
+| `www/` | The website |
 
 ## Styling
 
@@ -174,6 +176,26 @@ let invoices = bloodyui.TableState.new(move columns, move options, rows.len(), v
 
 `gallery/invoices.blood` is a complete example with 10,000 rows.
 
+## Browsers
+
+The files in `web` run an app in a browser, with WebGPU, or with WebGL2 where that is missing. `gallery/web.blood` shows the two functions the app has to export, and `www/public/gallery.js` how a page starts it:
+
+```js
+import { start } from '/web/host.js'
+
+await start(element, { wasm: '/app.wasm', name: 'app', fonts: { sans: 'Inter', mono: 'Geist Mono' } })
+```
+
+- The page has to declare both fonts with `@font-face`.
+- `start` returns `null` in a browser with neither API.
+- In an element narrower than `minWidth`, the app is drawn smaller.
+- `window_blur` shows its surface's own background.
+- Images from `ui.Window.upload_image` disappear if the system resets the GPU while the page is open.
+
+It is tested in Chromium, and only briefly in Firefox. Safari, input methods and screen readers are untested.
+
+The WebGL2 shaders are translated from the `.wgsl` files. After you change one, run `nix run .#shaders`, or `web/translate.sh` with [`naga`](https://github.com/gfx-rs/wgpu/tree/trunk/naga-cli) installed.
+
 ## Fonts
 
 Text uses the system's sans-serif font. The Nix package and shell use Inter and Geist Mono on Linux.
@@ -188,6 +210,8 @@ Run `nix develop`, or `direnv allow` if you use direnv. The shell has Blood, Cla
 | `nix run` | Opens the gallery |
 | `nix flake check` | Checks, tests, lints and builds everything in a sandbox |
 | `nix fmt` | Formats the Nix files |
+| `nix run .#site` | Serves the website |
+| `nix run .#deploy` | Publishes the website to Cloudflare |
 
 `nix run .#dev -- --page "Radio group" --light` opens a page in the light theme.
 
@@ -206,6 +230,8 @@ blood lint
 blood bench gallery
 blood run gallery.main
 ```
+
+`www/build.sh` builds the website into `www/dist`. It needs `wasm-ld`, which comes with LLVM.
 
 After you change a file in `gallery/samples`, run `blood run gallery.samples.main` from the root of the checkout. It copies the examples into the gallery, and a test fails until you do.
 

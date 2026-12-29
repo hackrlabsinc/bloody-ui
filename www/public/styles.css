@@ -1,0 +1,253 @@
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/inter.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('/fonts/geist-mono.woff2') format('woff2');
+  font-display: swap;
+}
+
+/* The colors of `Theme.dark` and `Theme.light` in lib/theme.blood. */
+:root {
+  --page: #0b0b0d;
+  --window: #101012;
+  --text: #ededef;
+  --muted: #9a9aa3;
+  --border: #28282c;
+  --ring: #71717a;
+  --keyword: #ff7f87;
+  --type: #86bdff;
+  --string: #8fd0a5;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --page: #f4f4f5;
+    --window: #fff;
+    --text: #18181b;
+    --muted: #62626a;
+    --border: #dcdce0;
+    --ring: #8b8b94;
+    --keyword: #b3122a;
+    --type: #1f5bb8;
+    --string: #157a3e;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  background: var(--page);
+  color: var(--text);
+  font: 14px/1.6 Inter, system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+header,
+main {
+  max-width: 1248px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--ring);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-color: currentcolor;
+}
+
+header a {
+  padding-block: 8px;
+  text-decoration: none;
+}
+
+header a:not(.brand) {
+  color: var(--muted);
+}
+
+header a:hover {
+  color: var(--text);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+h1 {
+  margin-top: 40px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+h1 a {
+  text-decoration-thickness: 1px;
+}
+
+.lead {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+/* Leaves the lead above it and some of the page below in view, to scroll by. */
+#gallery {
+  position: relative;
+  height: clamp(480px, 100svh - 232px, 860px);
+  margin-top: 24px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--window);
+}
+
+#gallery picture {
+  position: absolute;
+  inset: 0;
+}
+
+/* The picture has the size of the app that replaces it. */
+#gallery img {
+  width: 1198px;
+  max-width: none;
+}
+
+#notice {
+  margin-top: 12px;
+  color: var(--muted);
+}
+
+section {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px 64px;
+  margin-top: 72px;
+}
+
+section:last-child {
+  margin-bottom: 96px;
+}
+
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+section p {
+  max-width: 60ch;
+  color: var(--muted);
+}
+
+h2 + p,
+section p + p {
+  margin-top: 8px;
+}
+
+section a {
+  color: var(--text);
+}
+
+code {
+  font-family: 'Geist Mono', monospace;
+  font-size: 13px;
+}
+
+p code {
+  color: var(--text);
+}
+
+pre {
+  overflow-x: auto;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--window);
+  line-height: 1.7;
+}
+
+pre b {
+  color: var(--keyword);
+  font-weight: inherit;
+}
+
+pre i {
+  color: var(--type);
+  font-style: inherit;
+}
+
+pre span {
+  color: var(--string);
+}
+
+table {
+  align-self: start;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+  text-align: start;
+}
+
+tr:first-child > * {
+  padding-top: 2px;
+}
+
+td {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+@media (max-width: 800px) {
+  header,
+  main {
+    padding-inline: 16px;
+  }
+
+  h1 {
+    margin-top: 20px;
+    font-size: 24px;
+  }
+
+  /* Room beside the window for a thumb that scrolls the page. */
+  #gallery {
+    height: clamp(420px, 100svh - 260px, 720px);
+  }
+
+  section {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 56px;
+  }
+}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bloody UI: native desktop components for Blood</title>
+    <meta
+      name="description"
+      content="UI components for native desktop apps in Blood, styled with utility classes that are checked when you build."
+    />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f4f5" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="preload" href="/gallery.wasm" as="fetch" type="application/wasm" crossorigin />
+    <link rel="modulepreload" href="/web/host.js" />
+    <link rel="modulepreload" href="/web/accessibility.js" />
+    <link rel="modulepreload" href="/web/renderer.js" />
+    <link rel="modulepreload" href="/web/text.js" />
+    <script type="module" src="/gallery.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"><img src="/mark.svg" alt="" width="36" height="22" />Bloody UI</a>
+      <a href="https://github.com/hackrlabsinc/bloody-ui">GitHub</a>
+    </header>
+    <main>
+      <h1>Native desktop components for <a href="https://blood-lang.org">Blood</a></h1>
+      <p class="lead">Try them here: this is the desktop gallery, compiled to WebAssembly.</p>
+
+      <div id="gallery" role="application" aria-label="Component gallery">
+        <picture>
+          <source srcset="/images/gallery-light.webp" media="(prefers-color-scheme: light)" />
+          <img src="/images/gallery-dark.webp" alt="The gallery, open on its page of buttons" />
+        </picture>
+      </div>
+      <p id="notice" role="status" hidden></p>
+
+      <section>
+        <div>
+          <h2>Style with classes</h2>
+          <p>
+            A <code>const</code> parses its classes when you build. A misspelled one fails the build, and drawing a frame
+            never parses text.
+          </p>
+          <p>Colors such as <code>card</code> come from a theme. Change its fields to restyle every component.</p>
+        </div>
+        <pre
+          tabindex="0"
+          aria-label="Example code"
+        ><code><b>const</b> PANEL: <i>bloodyui.Class</i> = bloodyui.css(<span>"w-80 p-4 gap-2 rounded-lg border bg-card"</span>)
+<b>const</b> TITLE: <i>bloodyui.Class</i> = bloodyui.css(<span>"text-sm font-medium"</span>)
+
+<b>let</b> panel = PANEL.frame(<b>mut</b> v, theme)
+v.col(<span>"panel"</span>, panel) { <b>mut</b> v =>
+    bloodyui.text(<b>mut</b> v, theme, <span>"title"</span>, <span>"Hello"</span>, TITLE)
+}</code></pre>
+      </section>
+
+      <section>
+        <div>
+          <h2>Time per frame</h2>
+          <p>
+            CPU time in the desktop app, without the GPU, on a Ryzen 9 9950X3D. At 240 Hz, a frame has 4.2&nbsp;ms.
+          </p>
+        </div>
+        <table>
+          <tbody>
+            <tr>
+              <th scope="row">Page of buttons</th>
+              <td>0.12 ms</td>
+            </tr>
+            <tr>
+              <th scope="row">Table with 10,000 rows</th>
+              <td>0.24 ms</td>
+            </tr>
+            <tr>
+              <th scope="row">Grid with 2,212 icons</th>
+              <td>0.29 ms</td>
+            </tr>
+            <tr>
+              <th scope="row">Text area with 100 KB of text</th>
+              <td>0.41 ms</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <div>
+          <h2>Early days</h2>
+        </div>
+        <div>
+          <p>
+            Blood is pre-alpha and breaks compatibility between releases. Bloody UI uses Blood 0.0.26. It is tested on
+            Linux, but not yet on macOS or Windows.
+          </p>
+          <p><a href="https://github.com/hackrlabsinc/bloody-ui#readme">Read the documentation</a></p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
