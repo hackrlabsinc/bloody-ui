@@ -21,25 +21,49 @@ pub fn measured_rect<Msg>(mut v: ui.View<Msg>) -> ui.Rect {
     ui.Rect { x: parts[0], y: parts[1], w: parts[2], h: parts[3] }
 }
 
-/// Remembers the place of everything that uses `measured_rect`. Call it after every rebuild.
-fn measure_rects<Msg>(mut scene: ui.Scene<Msg>) {
+/// `run` finds what needs its scale by this key, and remembers it under the other.
+priv const SCALED: str = "bloodyui-scaled"
+priv const SCALE: str = "bloodyui-scale"
+
+/// How many pixels of the screen are in a point, which is 1 in the first frame. Call it once per stack.
+fn measured_scale<Msg>(mut v: ui.View<Msg>) -> f32 {
+    v.rect(SCALED, ui.Box { h: .Fill })
+    v.decorative()
+    let known = v.spring(SCALE, remembered(v.springs, v.scope_id().child(SCALE)), motion.SNAP)
+    if known > 0.0 { known } else { 1.0 }
+}
+
+/// The pixels in a point of a window, or of a picture that no window shows.
+fn window_scale(window: ui.Window, width: f32) -> f32 needs { ui.WindowHost } {
+    if window.window_display() is .Some(_) || width <= 0.0 { return pixels_per_point(window) }
+    let pixels = window.pixel_size().w.to_f32()
+    if pixels > 0.0 { pixels / width } else { 1.0 }
+}
+
+/// Remembers the place of everything that uses `measured_rect`, and `scale` for `measured_scale`. Call
+/// it after every rebuild.
+fn measure_rects<Msg>(mut scene: ui.Scene<Msg>, scale: f32 = 1.0) {
     let has_changed = false
     for i in 1..scene.slab.v.decl.id.len() {
         let parent = scene.slab.v.decl.parent[i].to_u64()
         // A node at the top has none.
         if parent >= i { continue }
         let outer = scene.slab.v.decl.id[parent]
+        if scene.slab.v.decl.id[i] == outer.child(SCALED) {
+            if remember(mut scene, outer.child(SCALE), scale) { has_changed = true }
+            continue
+        }
         if scene.slab.v.decl.id[i] != outer.child(MEASURED) { continue }
         let rect = scene.slab.laid.target[i]
         let parts: [f32; 4] = [rect.x, rect.y, rect.w, rect.h]
-        for part in 0..4 {
-            let id = outer.child(MEASURED_PARTS[part])
-            if std.f32.abs(remembered(scene.slab.v.springs, id) - parts[part]) < 0.01 { continue }
-            for spring in mut scene.slab.v.springs.items {
-                if spring.id == id { spring.track = ui.motion.Track.rest(parts[part]) }
-            }
-            has_changed = true
-        }
+        for part in 0..4 { if remember(mut scene, outer.child(MEASURED_PARTS[part]), parts[part]) { has_changed = true } }
     }
     if has_changed { scene.invalidate() }
+}
+
+/// Sets what `remembered` returns, and tells whether that is something new.
+priv fn remember<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, value: f32) -> bool {
+    if std.f32.abs(remembered(scene.slab.v.springs, id) - value) < 0.01 { return false }
+    for spring in mut scene.slab.v.springs.items { if spring.id == id { spring.track = ui.motion.Track.rest(value) } }
+    true
 }

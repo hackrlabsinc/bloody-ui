@@ -1,0 +1,114 @@
+namespace bloodyui
+
+/// What `fill_areas` shows at the middle of each pixel, from the top left, as `[r, g, b, a]` and how
+/// many triangles are there. `offset` moves the pixels by a part of one.
+priv fn draw_pixels(heights: [[f32; 129]; 3], size: ui.Size, scale: f32, offset: f32) -> Vec<([f32; 4], u64)> {
+    let inks: [ui.Color; 8] = [ui.Color.clear(); 8]
+    for areas in 1..8 {
+        inks[areas] = ui.Color { r: if areas & 1 != 0 { 1.0 } else { 0.0 }, g: if areas & 2 != 0 { 1.0 } else { 0.0 }, b: if areas & 4 != 0 { 1.0 } else { 0.0 }, a: 1.0 }
+    }
+    let scene = ui.Scene.new<u64>(400.0, 300.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(0u64, mut shell, ui.OutlineText {}, { _, mut v => fill_areas(mut v, "areas", size, scale, heights, inks) })
+    let (across, down) = ((size.w * scale).to_u64(), (size.h * scale).to_u64())
+    let out: Vec<([f32; 4], u64)> = [([0.0; 4], 0) for _ in 0..across * down]
+    for item in scene.slab.v.decl.tris {
+        let (a, b, c) = (std.simd.f32x2.to_array(item.tri.a), std.simd.f32x2.to_array(item.tri.b), std.simd.f32x2.to_array(item.tri.c))
+        let (ink_a, ink_b, ink_c) = (std.simd.f16x4.to_array(item.tri.ink_a), std.simd.f16x4.to_array(item.tri.ink_b), std.simd.f16x4.to_array(item.tri.ink_c))
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        let first = positive(a[0] * scale - 1.0).to_u64()
+        for row in 0..down {
+            for column in first..first + 4 {
+                if column >= across { break }
+                let (x, y) = ((column.to_f32() + 0.5 + offset) / scale, (row.to_f32() + 0.5 + offset) / scale)
+                let of_a = ((b[0] - x) * (c[1] - y) - (b[1] - y) * (c[0] - x)) / area
+                let of_b = ((c[0] - x) * (a[1] - y) - (c[1] - y) * (a[0] - x)) / area
+                let of_c = 1.0 - of_a - of_b
+                // Off the line between the two halves of a strip, which only one of them has.
+                if of_a <= 0.0 || of_b < 0.0 || of_c < 0.0 { continue }
+                let at = row * across + column
+                let (parts, count) = out[at]
+                for i in 0..4 { parts[i] += ink_a[i].to_f32() * of_a + ink_b[i].to_f32() * of_b + ink_c[i].to_f32() * of_c }
+                out[at] = (parts, count + 1)
+            }
+        }
+    }
+    out
+}
+
+/// Steep and narrow peaks for red, a slope for green, and blue like green on the right half.
+priv fn test_heights(tall: f32) -> [[f32; 129]; 3] {
+    let heights: [[f32; 129]; 3] = [[0.0; 129]; 3]
+    for i in 0..129 {
+        if i == 20 || i == 60 || i == 61 { heights[0][i] = tall }
+        heights[1][i] = tall * i.to_f32() / 128.0
+        if i >= 64 { heights[2][i] = heights[1][i] }
+    }
+    heights
+}
+
+test "areas have no gaps, and nothing in them is drawn twice" {
+    let size = ui.Size { w: 200.0, h: 100.0 }
+    for (scale, offset) in [(1.0f32, 0.0f32), (1.25, 0.1), (1.5, 0.2), (2.0, 0.0), (2.0, -0.2)] {
+        let (across, down) = ((size.w * scale).to_u64(), (size.h * scale).to_u64())
+        let pixels = draw_pixels(test_heights(80.0), size, scale, offset)
+        for column in 0..across {
+            // From the bottom up, there is less and less of them.
+            let last: f32 = 1.0
+            for up in 0..down {
+                let (parts, count) = pixels[(down - 1 - up) * across + column]
+                assert count <= 1
+                assert parts[3] <= last + 0.002
+                for i in 0..3 { assert parts[i] <= parts[3] + 0.002 }
+                last = parts[3]
+            }
+            assert last == 0.0
+        }
+    }
+}
+
+test "every row of a steep edge has a pixel that is partly filled" {
+    let size = ui.Size { w: 200.0, h: 100.0 }
+    let heights: [[f32; 129]; 3] = [[0.0; 129]; 3]
+    // Goes up by a bit more than its width, all the way.
+    for i in 40..129 { heights[0][i] = least((i - 40).to_f32() * 1.9, 80.0) }
+    // Areas with the same edge don't make it harder.
+    heights[1] = heights[0]
+    heights[2] = heights[0]
+    for scale in [1.0f32, 1.25, 1.5, 2.0] {
+        let (across, down) = ((size.w * scale).to_u64(), (size.h * scale).to_u64())
+        let pixels = draw_pixels(heights, size, scale, 0.0)
+        for row in (size.h * scale).to_u64() - (75.0 * scale).to_u64()..down - 5 {
+            let partly: u64 = 0
+            for column in 0..across {
+                let (parts, _) = pixels[row * across + column]
+                if parts[3] > 0.02 && parts[3] < 0.98 { partly += 1 }
+            }
+            assert partly >= 1 && partly <= 2
+        }
+    }
+}
+
+test "peaks keep their height, and an area covers as much as it should" {
+    let size = ui.Size { w: 256.0, h: 100.0 }
+    let heights: [[f32; 129]; 3] = [[0.0; 129]; 3]
+    heights[0][20] = 80.0
+    for i in 60..80 { heights[0][i] = 50.0 }
+    for scale in [1.0f32, 1.25, 1.5, 2.0] {
+        let (across, down) = ((size.w * scale).to_u64(), (size.h * scale).to_u64())
+        let pixels = draw_pixels(heights, size, scale, 0.0)
+        let filled: f32 = 0.0
+        let highest: u64 = 0
+        for up in 0..down {
+            for column in 0..across {
+                let (parts, _) = pixels[(down - 1 - up) * across + column]
+                filled += parts[3]
+                if parts[3] > 0.05 { highest = up }
+            }
+        }
+        // The peak is four points wide and the other area twenty steps of two points.
+        let area = 80.0 * 2.0 + 50.0 * 40.0
+        assert std.f32.abs(filled / (scale * scale) - area) < area * 0.01
+        assert std.f32.abs(highest.to_f32() / scale - 79.0) <= 3.0
+    }
+}

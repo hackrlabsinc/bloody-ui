@@ -2,8 +2,9 @@
 ///
 /// `blood run gallery.shot.main -- shot.png --page "Slider rows" --light --down 300,200 --move 340,200`
 ///
-/// `--move`, `--down`, `--up` and `--double` take a point, `--key` a key such as `Right`, and `--type` text. They
-/// happen in order.
+/// `--scale` sets how many pixels are in a point, which is 2 otherwise. `--move`, `--down`, `--up` and `--double` take a point, `--key` a key such as `Right`, and `--type` text.
+/// `--focus` gives keyboard focus to a control, from the keys that lead to it on its page, such as
+/// `Stars/preview/stars`, or in the window with a slash at the start. They happen in order.
 namespace gallery.shot
 
 /// Long enough for every spring to come to rest.
@@ -35,6 +36,17 @@ fn read_point(text: str) -> (f32, f32) {
     (std.num.parse_f32(parts[0]) ?? 0.0, std.num.parse_f32(parts[1]) ?? 0.0)
 }
 
+fn read_id(path: str, page: gallery.Page) -> ui.Id {
+    let id = if path.starts_with("/") { ui.key("root") } else { gallery.page_column(page) }
+    for part in path.split("/") {
+        if part.is_empty() { continue }
+        // Rows of a list have numbers for keys.
+        let is_number = part.byte(0) >= '0' && part.byte(0) <= '9'
+        id = if is_number { id.index(std.num.parse_u64(part) ?? 0) } else { id.child(part) }
+    }
+    id
+}
+
 fn read_key(name: str) -> ui.KeyIn {
     match name {
         "Tab" => .Tab
@@ -57,8 +69,11 @@ pub fn main() -> u8 {
         let .Some(state) = gallery.State.from_args(args) else { return 2 }
         state.nav.opacity = 1.0
         state.page_opacity = 1.0
-        let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, .Headless {})
+        let scale: f32 = 2.0
+        for i in 1..args.len() { if args[i - 1] == "--scale" { scale = std.num.parse_f32(args[i]) ?? 2.0 } }
+        let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, .Headless { scale: if scale == 2.0 { .Retina2x } else { .Scale1x } })
         if !window.is_open() { return 2 }
+        if scale != 2.0 && scale != 1.0 { let _ = window.set_ui_scale((scale * 1000.0).to_u64()) }
         state.studio.landscape = gallery.upload_landscape(mut window)
         let s = Studio { window: move window, scene: ui.Scene.new<gallery.Msg>(1120.0, 880.0), state: move state, turns: bloodyui.Loop.new() }
         defer s.window.close()
@@ -74,6 +89,7 @@ pub fn main() -> u8 {
                 }
                 "--up" => s.send(.Up { x, y })
                 "--key" => s.send(.Key { key: read_key(args[i]) })
+                "--focus" => s.send(.Focus { id: read_id(args[i], s.state.page) })
                 "--type" => s.send(.Commit { text: args[i].clone() })
                 _ => continue
             }

@@ -1,0 +1,119 @@
+/// Areas under curves, with edges that are smooth on any display.
+namespace bloodyui
+
+/// How many heights an area has, from left to right.
+const AREA_POINTS: u64 = 129
+
+/// The top of one area within a column of pixels. All of the column is filled up to `low`, and
+/// nothing above `high`.
+@derive(Copy)
+priv struct AreaEdge {
+    area: u64 = 0
+    low: f32 = 0.0
+    high: f32 = 0.0
+}
+
+/// How much of the column is filled at `y`.
+priv fn AreaEdge.cover(e: AreaEdge, y: f32) -> f32 { ui.clamp01((e.high - y) / (e.high - e.low)) }
+
+/// The edge between `from` and `to`, which count points. The filled part of the column is as large as
+/// the area there, and it is a pixel high or more, so that every edge is smooth.
+priv fn area_edge(area: u64, heights: [f32], from: f32, to: f32, pixel: f32) -> AreaEdge {
+    let last = heights.len() - 1
+    let start = from.to_u64()
+    let at = from
+    let before = mix(heights[start], heights[if start < last { start + 1 } else { last }], from - start.to_f32())
+    let (lowest, highest, sum): (f32, f32, f32) = (before, before, 0.0)
+    let point = start + 1
+    while at < to {
+        let next = if point.to_f32() < to { point.to_f32() } else { to }
+        let height = mix(heights[point - 1], heights[if point < last { point } else { last }], next - (point - 1).to_f32())
+        sum += (before + height) * 0.5 * (next - at)
+        if height < lowest { lowest = height }
+        if height > highest { highest = height }
+        before = height
+        at = next
+        point += 1
+    }
+    if highest <= 0.0 { return AreaEdge { area } }
+    let middle = sum / (to - from)
+    let reach = std.f32.sqrt((highest - lowest) * (highest - lowest) + pixel * pixel) * 0.5
+    AreaEdge { area, low: middle - reach, high: middle + reach }
+}
+
+/// The colors of a column at `y`, mixed by how much of it each covers. `edges` go from low to high.
+priv fn area_color(edges: [AreaEdge; 3], inks: [ui.Color; 8], y: f32) -> ui.Color {
+    let (r, g, b, a): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    let covered: f32 = 0.0
+    let areas: u64 = 7
+    for edge in edges {
+        let cover = if edge.high > 0.0 { edge.cover(y) } else { 0.0 }
+        if cover > covered {
+            let ink = inks[areas]
+            let part = (cover - covered) * ink.a
+            r += ink.r * part
+            g += ink.g * part
+            b += ink.b * part
+            a += part
+            covered = cover
+        }
+        areas = areas & ~(1 << edge.area)
+    }
+    if a > 0.0 { ui.Color { r: r / a, g: g / a, b: b / a, a } } else { ui.Color.clear() }
+}
+
+/// Fills up to three areas that start at the bottom, from heights in points. One without any height
+/// isn't drawn. `inks` has a color for every combination of
+/// them, with a bit for each area. `scale` is from `measured_scale`.
+///
+/// Triangles have jagged edges on some systems, and smooth ones blend twice where they meet. So each
+/// column of pixels gets strips that never overlap, which fade by how much of the column is filled.
+fn fill_areas<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, scale: f32, heights: [[f32; 129]; 3], inks: [ui.Color; 8]) {
+    v.canvas_static(key, size) { mut _ => () }
+    if v.is_probe { return }
+    let node = (v.decl.len() - 1).to_u32()
+    let pixel = 1.0 / scale
+    let points = (AREA_POINTS - 1).to_f32() / size.w
+    let columns = std.f32.ceil(size.w * scale).to_u64()
+    for column in 0..columns {
+        let x0 = column.to_f32() * pixel
+        let x1 = least((column + 1).to_f32() * pixel, size.w)
+        if x1 <= x0 { break }
+        let edges: [AreaEdge; 3] = [AreaEdge {}; 3]
+        // Where the colors change, with the bottom first.
+        let stops: [f32; 7] = [0.0; 7]
+        let count: u64 = 1
+        for area in 0..3 {
+            let edge = area_edge(area, heights[area], x0 * points, x1 * points, pixel)
+            let place = area
+            while place > 0 && edges[place - 1].low + edges[place - 1].high > edge.low + edge.high { edges[place] = edges[place - 1]; place -= 1 }
+            edges[place] = edge
+            for stop in [edge.low, edge.high] {
+                if stop <= 0.0 { continue }
+                let slot = count
+                while slot > 1 && stops[slot - 1] > stop { stops[slot] = stops[slot - 1]; slot -= 1 }
+                stops[slot] = stop
+                count += 1
+            }
+        }
+        let below = area_color(edges, inks, 0.0)
+        for i in 1..count {
+            if stops[i] <= stops[i - 1] { continue }
+            let above = area_color(edges, inks, stops[i])
+            let (bottom, top) = (size.h - stops[i - 1], size.h - stops[i])
+            for tri in [
+                ui.engine.tri_inst(x0, bottom, x1, bottom, x1, top, below, below, above, 1.0, ui.engine.NO_CLIP, SHARP_EDGES)
+                ui.engine.tri_inst(x0, bottom, x1, top, x0, top, below, above, above, 1.0, ui.engine.NO_CLIP, SHARP_EDGES)
+            ] { v.decl.tris.push(ui.engine.TriAt { node, tri, clip: ui.Rect.zero() }) }
+            below = above
+        }
+    }
+}
+
+/// A small triangle that points up and fills its box.
+fn triangle_mark<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, scale: f32, ink: ui.Color) {
+    let heights: [[f32; 129]; 3] = [[0.0; 129]; 3]
+    let middle = (AREA_POINTS - 1).to_f32() * 0.5
+    for i in 0..AREA_POINTS { heights[0][i] = size.h * (1.0 - std.f32.abs(i.to_f32() / middle - 1.0)) }
+    fill_areas(mut v, key, size, scale, heights, [ink; 8])
+}

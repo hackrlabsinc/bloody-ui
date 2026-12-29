@@ -104,7 +104,7 @@ priv const SHINE_NS: u64 = 2_400_000_000
 /// The part of `SHINE_NS` in which the light crosses the window. It rests for the remainder.
 priv const SHINE_MOVES: f32 = 0.8
 /// Neighboring triangles would blend twice where they meet if their edges were smoothed.
-priv const SHARP_EDGES: u32 = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+const SHARP_EDGES: u32 = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
 
 /// How bright the light is after `step` of its `SHINE_STEPS`.
 priv fn shine_at(step: u64) -> f32 {

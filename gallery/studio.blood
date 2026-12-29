@@ -56,6 +56,7 @@ pub struct Studio {
     pub picked: str = ""
     pub tones: bloodyui.HistogramState = bloodyui.HistogramState {}
     pub bins: bloodyui.HistogramBins = sample_bins()
+    pub peaks: bloodyui.HistogramBins = sample_peaks()
     pub tone: Option<f32> = .None
     pub shows_shadows: bool = false
     pub shows_highlights: bool = false
@@ -543,6 +544,22 @@ fn draw_histogram_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.text(mut v, t, "tone", if s.tone is .Some(at) { "${(at * 255.0).to_u64()}" } else { "Move over the tones" }, HINT)
         }
     }
+    example(mut v, t, "Narrow peaks") { mut v =>
+        v.col("panel", panel) { mut v =>
+            bloodyui.histogram(mut v, t, "peaks", s.peaks, bloodyui.HistogramOptions { label: "Narrow peaks" }, bloodyui.HistogramState {}) { _ => .Studio(.Tones(.Release)) }
+        }
+    }
+}
+
+/// Few tones, as in a picture with flat colors.
+fn sample_peaks() -> bloodyui.HistogramBins {
+    let counts: [Vec<u32>; 3] = [[], [], []]
+    for i in 0..256 {
+        counts[0].push(if i % 60 == 20 { 900 } else if i > 120 && i < 170 { 300 } else { 0 })
+        counts[1].push(if i % 60 == 24 { 700 } else if i > 120 && i < 170 { 300 } else { 0 })
+        counts[2].push(if i % 85 == 40 { 1000 } else if i > 120 && i < 170 { 300 } else { 0 })
+    }
+    bloodyui.HistogramBins.of(counts[0], counts[1], counts[2], [])
 }
 
 /// The fifth of the tones that `at` is in.

@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The edges of `histogram`, of the tones behind a `curve_editor` and of their triangles are smooth on displays with one pixel per point. They also take less time to draw.
 - Menus over a dialog have a solid background, so that the dialog no longer shines through them.
 
 ## [1.2.0] - 2026-12-29

@@ -138,6 +138,7 @@ pub struct Loop {
     priv window_blur: WindowBlur = WindowBlur {}
     priv copies: Copies = Copies {}
     priv cursor: Cursor = .Default
+    priv scale: f32 = 0.0
 }
 
 pub fn Loop.new() -> Loop { Loop {} }
@@ -149,6 +150,12 @@ pub fn Loop.draw_frame<S, Msg: std.Clone + std.Storable>(
     l.scroll_bars.fade(mut scene)
     l.fading_texts.advance(mut scene)
     if l.skeletons.are_moving(scene) { scene.pending = scene.pending.join(.Paint) }
+    let scale = window_scale(window, scene.slab.v.vp().w)
+    if scale != l.scale {
+        // The window may be on another display now.
+        l.scale = scale
+        scene.invalidate()
+    }
     let frame = scene.step_host_with_deferred(state, mut window, draw)
     if !(frame is .Idle) {
         if frame is .Rebuild { .. } {
@@ -158,7 +165,7 @@ pub fn Loop.draw_frame<S, Msg: std.Clone + std.Storable>(
             l.window_blur.collect(scene)
             measure_expandables(mut scene)
             measure_code(mut scene)
-            measure_rects(mut scene)
+            measure_rects(mut scene, l.scale)
             if l.copies.next(scene) is .Some(copied) { let _ = window.clipboard_write(copied) }
         }
         // Before the scrollbars, whose fades depend on it.

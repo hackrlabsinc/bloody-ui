@@ -318,19 +318,10 @@ priv fn nearest_point(points: [CurvePoint], x: f32, y: f32, size: f32) -> Option
 priv fn draw_curve_back<Msg>(mut v: ui.View<Msg>, t: Theme, o: CurveOptions) {
     let size = ui.Size { w: o.size, h: o.size }
     if o.histogram.len() > 1 {
-        let ink = t.muted
-        let step = o.size / 64.0
-        v.canvas_static("histogram", size) { mut c =>
-            for i in 0..64 {
-                let (a, b) = (sample_at(o.histogram, i.to_f32() / 64.0), sample_at(o.histogram, (i + 1).to_f32() / 64.0))
-                let (x0, x1) = (i.to_f32() * step, (i + 1).to_f32() * step)
-                let (top_a, top_b) = (ui.canvas.Pt.new(x0, o.size - a * o.size * 0.9), ui.canvas.Pt.new(x1, o.size - b * o.size * 0.9))
-                c.tri_solid(ui.canvas.Pt.new(x0, o.size), top_a, top_b, ink, 0)
-                c.tri_solid(ui.canvas.Pt.new(x0, o.size), top_b, ui.canvas.Pt.new(x1, o.size), ink, 0)
-                // Triangles have jagged edges, and lines don't.
-                c.line(top_a, top_b, ui.canvas.StrokeStyle { ink, width: 1.0 })
-            }
-        }
+        let scale = measured_scale(mut v)
+        let heights: [[f32; 129]; 3] = [[0.0; 129]; 3]
+        for i in 0..AREA_POINTS { heights[0][i] = sample_at(o.histogram, i.to_f32() / (AREA_POINTS - 1).to_f32()) * o.size * 0.9 }
+        fill_areas(mut v, "histogram", size, scale, heights, [t.muted; 8])
     }
     let line = ui.canvas.StrokeStyle { ink: t.border, width: 1.0 }
     v.canvas_static("grid", size) { mut c =>
@@ -397,17 +388,11 @@ priv fn draw_curve_splits<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, o: C
     let held: Option<u64> = if s.held is .Some(.Split(index)) { .Some(index) } else { .None }
     let size = ui.Size { w: o.size, h: SPLIT_ROOM }
     v.stack("splits", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
-        v.canvas("handles", size) { mut c, _ =>
-            for i in 0..o.splits.len() {
-                let x = o.splits[i] * o.size
-                let ink = if held == .Some(i) { t.foreground } else { t.muted_foreground }
-                let (top, left, right) = (ui.canvas.Pt.new(x, 3.5), ui.canvas.Pt.new(x - 4.0, 10.5), ui.canvas.Pt.new(x + 4.0, 10.5))
-                c.tri_solid(top, left, right, ink, 0)
-                let line = ui.canvas.StrokeStyle { ink, width: 1.0 }
-                c.line(top, left, line)
-                c.line(left, right, line)
-                c.line(right, top, line)
-            }
+        let scale = measured_scale(mut v)
+        for i in 0..o.splits.len() {
+            let ink = if held == .Some(i) { t.foreground } else { t.muted_foreground }
+            let place = v.style(ui.Style { pad: ui.Insets { left: o.splits[i] * o.size - 5.0, top: 3.0, right: 0.0, bottom: 0.0 } })
+            v.row_ix(i, ui.Box { style: place, h: .Fill }) { mut v => triangle_mark(mut v, "mark", ui.Size { w: 10.0, h: 8.0 }, scale, ink) }
         }
     }
     v.describe_label("${o.label}, regions")
