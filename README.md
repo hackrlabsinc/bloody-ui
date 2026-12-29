@@ -42,6 +42,8 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 
 `bloodyui.run` needs `bloodyui.NativeHost` next to `ui.WindowHost` in your `provide` block, and your `package.blood` needs `allow_ffi: true` on the `bloodyui` dependency. Dragging the window works on Wayland, macOS and Windows. On X11, use the window manager's title bar.
 
+Use `bloodyui.run_with` if your app has background tasks, or uploads images while it runs. It also calls a function of yours before each frame, which can change the state and the window.
+
 ## Icons
 
 `icon` draws any of the 2,212 icons of [Lucide](https://lucide.dev) 1.96.0, by its name there: `arrow-down` is `.ArrowDown`. The gallery's Icons page searches them by name or tag, and copies the code of the one you click.

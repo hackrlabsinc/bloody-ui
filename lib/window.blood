@@ -102,8 +102,19 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, draw: (S, mut ui.View<Msg>) -> (),
     on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
 ) needs { ui.WindowHost, NativeHost } {
+    run_with(mut window, mut scene, mut state, draw, on, { _, _ => false })
+}
+
+/// Like `run`, but calls `before_frame` before each frame, at least every 16 ms. Use it for what
+/// `on` can't do: collect results of background tasks, or upload images to the window. It returns
+/// whether it changed the state, so that the frame draws again.
+pub fn run_with<S, Msg: std.Clone + std.Storable>(
+    mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, draw: (S, mut ui.View<Msg>) -> (),
+    on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>, before_frame: (mut S, mut ui.Window) -> bool,
+) needs { ui.WindowHost, NativeHost } {
     let turns = Loop.new()
     loop {
+        if before_frame(mut state, mut window) { scene.invalidate() }
         turns.draw_frame(mut window, mut scene, state, draw)
         if !turns.handle_events(mut window, mut scene, mut state, draw, on) { return }
     }
