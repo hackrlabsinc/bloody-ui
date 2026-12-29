@@ -44,9 +44,9 @@ test "every page has a unique title and draws" {
 test "a sidebar item opens its page" {
     let s = State {}
     let scene = open_page(mut s, .Button)
-    let item = nav_view().child("Display").child("Data table")
+    let item = nav_view().child("Inputs").child("Select")
     scene.input_with(mut s, .Activate { id: item }, draw, on)
-    assert s.page == .DataTable
+    assert s.page == .Select
 }
 
 test "escape closes the dialog" {

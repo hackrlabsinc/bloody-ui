@@ -18,6 +18,7 @@ pub enum InputMsg {
     Period(bloodyui.DateRangeEvent)
     Start(bloodyui.TimeEvent)
     Alarm(bloodyui.TimeEvent)
+    Labels(bloodyui.TagsEvent)
     Volume(f32)
     Rate(f32)
     CloseMenus
@@ -41,6 +42,7 @@ pub struct Inputs {
     pub period: bloodyui.DateRangeState = bloodyui.DateRangeState.new(SOME_DAY, bloodyui.CalendarOptions {})
     pub start: bloodyui.TimeState = bloodyui.TimeState.of(.Some(570), false)
     pub alarm: bloodyui.TimeState = bloodyui.TimeState.of(.Some(1290), true)
+    pub labels: bloodyui.TagsState = bloodyui.TagsState { tags: ["design", "accessibility", "windows"] }
     pub volume: f32 = 40.0
     pub rate: f32 = 4.5
 }
@@ -85,6 +87,7 @@ fn Inputs.update(mut s: Inputs, move msg: InputMsg, mut cmds: ui.Cmds<Msg>) {
         .Period(event) => s.period.update(event)
         .Start(event) => s.start.update(move event, input_id(.TimeInput, "Default", "start"), mut cmds)
         .Alarm(event) => s.alarm.update(move event, input_id(.TimeInput, "AM and PM", "alarm"), mut cmds)
+        .Labels(event) => s.labels.update(move event)
         .Volume(volume) => s.volume = volume
         .Rate(rate) => s.rate = rate
         .CloseMenus => s.close_menus()
@@ -228,6 +231,13 @@ fn draw_slider_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         v.col("form", form) { mut v =>
             bloodyui.slider(mut v, t, "off", "Volume", "${volume}%", s.volume, bloodyui.SliderOptions { is_disabled: true }, { volume => .Inputs(.Volume(volume)) })
         }
+    }
+}
+
+fn draw_tags_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let labels = bloodyui.Field { label: "Labels", placeholder: "Add labels" }
+    example(mut v, t, "Default") { mut v =>
+        bloodyui.tags_input(mut v, t, "labels", labels, s.labels, 320.0, { move event => .Inputs(.Labels(move event)) })
     }
 }
 

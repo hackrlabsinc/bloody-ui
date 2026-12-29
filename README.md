@@ -52,6 +52,7 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 - `DateState` has the `date` of a `date_input`, which people can type, step with the arrow and Page keys, or pick from a calendar.
 - `DateRangeState` has the first and last date of a `date_range_input`, which offers common ranges next to its calendar.
 - `TimeState` has the `minutes` since midnight of a `time_input`. People can type `930`, `21:30` or `9:30pm`, or pick from a list. `has_am_pm` changes how times are shown.
+- `TagsState` has the `tags` of a `tags_input`. Enter or a comma adds one, Backspace removes the last, and tags wrap at the width you pass.
 
 Phone, date and time inputs open a menu. While their `is_open()` is true, draw a `click_away` that closes it, as for a `select`.
 

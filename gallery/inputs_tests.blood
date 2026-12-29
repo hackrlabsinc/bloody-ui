@@ -201,3 +201,21 @@ test "a slider follows the pointer in steps, and takes keys" {
     press_key(mut scene, mut s, .Home, ui.Mods {})
     assert s.inputs.rate == 0.0
 }
+
+test "tags are added by enter and commas, and removed by backspace and their button" {
+    let s = State {}
+    let scene = open_page(mut s, .TagsInput)
+    let box = on_page(.TagsInput, ["Default", "preview", "labels", "box"])
+    focus(mut scene, mut s, box.child("at").child("input"))
+    type_text(mut scene, mut s, "api")
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert s.inputs.labels.tags == ["design", "accessibility", "windows", "api"]
+    // The field moved to a third line, and still has focus.
+    type_text(mut scene, mut s, "a longer one, b, c")
+    assert s.inputs.labels.tags.len() == 6
+    press_key(mut scene, mut s, .Backspace, ui.Mods {})
+    press_key(mut scene, mut s, .Backspace, ui.Mods {})
+    assert s.inputs.labels.tags.len() == 5
+    click(mut scene, mut s, box.child("lines").index(0).child("tag-design").child("remove"))
+    assert s.inputs.labels.tags[0] == "accessibility"
+}

@@ -1,0 +1,136 @@
+/// An input for several short values, such as labels or email addresses.
+namespace bloodyui
+
+/// What a `tags_input` reports. Pass each one to `TagsState.update`.
+pub enum TagsEvent {
+    Edit(ui.FieldChange)
+    /// Turns the typed text into a tag.
+    Add
+    Remove(u64)
+    RemoveLast
+    Focused(bool)
+}
+
+/// The state of a `tags_input`, which the app keeps.
+pub struct TagsState {
+    pub tags: Vec<str> = []
+    text: ui.TextField = ui.TextField {}
+    is_focused: bool = false
+}
+
+pub fn TagsState.update(mut s: TagsState, move event: TagsEvent) {
+    match move event {
+        .Edit(change) => {
+            if s.text.apply_change(change) != .Changed { return }
+            // A comma ends a tag, and a pasted list has several.
+            let typed = s.text.value.clone()
+            if !typed.contains(",") { return }
+            let parts = typed.split(",")
+            for i in 0..parts.len() { if i + 1 < parts.len() { s.add(parts[i]) } }
+            s.text.set(parts[parts.len() - 1].trim())
+        }
+        .Add => {
+            let typed = s.text.value.clone()
+            s.add(typed)
+            s.text.set("")
+        }
+        .Remove(index) => { let _ = s.tags.remove(index) ?? "" }
+        .RemoveLast => { let _ = s.tags.pop() ?? "" }
+        .Focused(is_focused) => {
+            s.is_focused = is_focused
+            if !is_focused { s.update(.Add) }
+        }
+    }
+}
+
+priv fn TagsState.add(mut s: TagsState, typed: str) {
+    let tag = typed.trim()
+    if tag.is_empty() { return }
+    for other in s.tags { if other == tag { return } }
+    s.tags.push(tag.clone())
+}
+
+priv const TAGS_BOX: Class = css("rounded-md border border-input bg-background")
+priv const TAG_CHIP: Class = css("w-fit h-6 pl-2 pr-0.5 gap-0.5 items-center rounded-sm bg-secondary")
+priv const TAG_LABEL: Class = css("text-xs font-medium text-secondary-foreground")
+priv const TAG_BUTTON: Class = css("size-5 items-center justify-center rounded-sm hover:bg-input")
+priv const TAG_HEIGHT: f32 = 24.0
+priv const TAGS_PAD: f32 = 3.0
+priv const TAG_GAP: f32 = 4.0
+/// The room in a tag besides its text.
+priv const TAG_EXTRA: f32 = 32.0
+/// The field goes to a new line when it would be narrower.
+priv const TAG_FIELD_MIN: f32 = 72.0
+
+/// An `input` for a list of tags. Enter or a comma adds one, and Backspace in an empty field removes
+/// the last. Tags wrap at `width` points.
+pub fn tags_input<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: TagsState, width: f32, send: (move TagsEvent) -> Msg,
+) {
+    let font = TAG_LABEL.style(t).font
+    let room = width - 2.0 * (TAGS_PAD + 1.0)
+    // The first tag of each line, and where the last line ends.
+    let lines: Vec<u64> = [0]
+    let used: f32 = 0.0
+    for i in 0..s.tags.len() {
+        let needed = v.measure_text(s.tags[i], font) + TAG_EXTRA
+        if used > 0.0 && used + needed > room { lines.push(i); used = 0.0 }
+        used += needed + TAG_GAP
+    }
+    if used > 0.0 && room - used < TAG_FIELD_MIN { lines.push(s.tags.len()); used = 0.0 }
+    let count = lines.len()
+    let height = count.to_f32() * (TAG_HEIGHT + TAG_GAP) - TAG_GAP + 2.0 * (TAGS_PAD + 1.0)
+
+    let above = (count - 1).to_f32() * (TAG_HEIGHT + TAG_GAP)
+    let after_tags = v.style(ui.Style { pad: ui.Insets { left: used, top: above, right: 0.0, bottom: 0.0 } })
+    let frame = FIELD.frame(mut v, t)
+    let border = if !field.error.is_empty() { t.destructive_text } else if s.is_focused { t.ring } else { t.input }
+    let box_style = v.style(ui.Style { border: .Some(border), pad: ui.Insets.all(TAGS_PAD + 1.0), ..TAGS_BOX.style(t) })
+    v.col(key, ui.Box { w: .Fixed { pt: width }, ..frame }) { mut v =>
+        if !field.label.is_empty() { text(mut v, t, "label", field.label, FIELD_LABEL) }
+        v.decorative()
+        v.stack("box", ui.Box { style: box_style, h: .Fixed { pt: height } }) { mut v =>
+            v.col("lines", ui.Box { gap: TAG_GAP }) { mut v =>
+                for line in 0..count {
+                    let end = if line + 1 < count { lines[line + 1] } else { s.tags.len() }
+                    v.row_ix(line, ui.Box { h: .Fixed { pt: TAG_HEIGHT }, gap: TAG_GAP }) { mut v =>
+                        for i in lines[line]..end { draw_tag(mut v, t, s.tags[i], send(.Remove(i))) }
+                    }
+                }
+            }
+            // Outside of the lines, so that it keeps its focus when it moves to another one.
+            v.row("at", ui.Box { style: after_tags }) { mut v => draw_tag_field(mut v, t, field, s, send) }
+        }
+        if !field.error.is_empty() {
+            text(mut v, t, "error", field.error, FIELD_ERROR)
+        } else if !field.description.is_empty() {
+            text(mut v, t, "description", field.description, FIELD_DESCRIPTION)
+        }
+    }
+}
+
+priv fn draw_tag<Msg>(mut v: ui.View<Msg>, t: Theme, tag: str, move remove: Msg) {
+    let frame = TAG_CHIP.frame(mut v, t)
+    let button = TAG_BUTTON.frame(mut v, t)
+    v.row("tag-${tag}", frame) { mut v =>
+        text(mut v, t, "label", tag, TAG_LABEL)
+        v.row("remove", button) { mut v =>
+            v.on_click(move remove)
+            v.describe_label("Remove ${tag}")
+            icon(mut v, "icon", .X, 11.0, t.muted_foreground)
+        }
+    }
+}
+
+priv fn draw_tag_field<Msg>(mut v: ui.View<Msg>, t: Theme, field: Field, s: TagsState, send: (move TagsEvent) -> Msg) {
+    let style = v.style(ui.Style {
+        color: .Some(field_ink(t, s.text.value)), caret_ink: .Some(t.foreground), font: INPUT_TEXT.style(t).font
+        bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(6.0, 3.0)
+    })
+    let placeholder = if s.tags.is_empty() { field.placeholder } else { "" }
+    v.text_field("input", placeholder, s.text, ui.FieldSpec { h: .Fixed { pt: TAG_HEIGHT }, style }) { move change => send(.Edit(move change)) }
+    v.on_input_masked(ui.InputMask.of(.Focus).with(.Blur)) { move event => .Send(send(.Focused(event.kind is .Focus))) }
+    v.describe_label(field.label)
+    v.on_key(.Enter, ui.Mods {}, send(.Add))
+    if s.text.value.is_empty() { v.on_key(.Backspace, ui.Mods {}, send(.RemoveLast)) }
+}

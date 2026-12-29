@@ -14,6 +14,7 @@ pub enum Page {
     CodeInput
     DateInput
     TimeInput
+    TagsInput
     Slider
     RadioGroup
     Select
@@ -44,7 +45,7 @@ pub struct PageGroup {
 pub fn page_groups() -> Vec<PageGroup> {
     [
         PageGroup { title: "Foundations", pages: [.Colors, .Typography, .Icons] }
-        PageGroup { title: "Inputs", pages: [.Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .Switch] }
+        PageGroup { title: "Inputs", pages: [.Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .Switch, .TagsInput] }
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
@@ -65,6 +66,7 @@ pub fn Page.title(page: Page) -> str {
         .CodeInput => "One-time code"
         .DateInput => "Date picker"
         .TimeInput => "Time input"
+        .TagsInput => "Tags input"
         .Slider => "Slider"
         .RadioGroup => "Radio group"
         .Select => "Select"
@@ -111,6 +113,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .CodeInput => .Lock
         .DateInput => .Calendar
         .TimeInput => .Clock
+        .TagsInput => .Tag
         .Slider => .Sliders
         .RadioGroup => .CircleDot
         .Select => .ChevronsUpDown

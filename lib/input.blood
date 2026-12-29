@@ -1,10 +1,10 @@
 /// Text fields, and the ones for passwords, numbers and one-time codes. The app owns every value.
 namespace bloodyui
 
-priv const FIELD: Class = css("w-full gap-1.5")
-priv const FIELD_LABEL: Class = css("text-[13px] font-medium")
+const FIELD: Class = css("w-full gap-1.5")
+const FIELD_LABEL: Class = css("text-[13px] font-medium")
 const FIELD_ERROR: Class = css("text-xs text-destructive-text")
-priv const FIELD_DESCRIPTION: Class = css("w-full text-xs leading-4 text-muted-foreground")
+const FIELD_DESCRIPTION: Class = css("w-full text-xs leading-4 text-muted-foreground")
 priv const INPUT: Class = css("w-full h-8 px-2.5 rounded-md border border-input bg-background text-[13px]")
 priv const AFFIX: Class = css("text-[13px] text-muted-foreground")
 priv const FIELD_PAD: f32 = 10.0
@@ -147,7 +147,7 @@ fn disabled_field<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, field: Field
     }
 }
 
-priv const INPUT_TEXT: Class = css("text-[13px]")
+const INPUT_TEXT: Class = css("text-[13px]")
 
 /// A single-line text field under its label. `send` gets the text after each edit.
 pub fn input<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, field: Field, send: (move str) -> Msg) {

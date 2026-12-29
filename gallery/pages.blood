@@ -89,6 +89,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .PhoneInput => draw_phone_page(s.inputs, mut v, t)
         .DateInput => draw_date_page(s.inputs, mut v, t)
         .TimeInput => draw_time_page(s.inputs, mut v, t)
+        .TagsInput => draw_tags_page(s.inputs, mut v, t)
         .Slider => draw_slider_page(s.inputs, mut v, t)
         .CodeInput => draw_code_page(s.inputs, mut v, t)
         .RadioGroup => example(mut v, t, "Default") { mut v =>

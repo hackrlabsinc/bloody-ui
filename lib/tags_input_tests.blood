@@ -1,0 +1,13 @@
+namespace bloodyui
+
+test "tags are trimmed, and each one is there once" {
+    let s = TagsState {}
+    for typed in [" design ", "", "design", "api"] {
+        s.text.set(typed)
+        s.update(.Add)
+    }
+    assert s.tags == ["design", "api"]
+    s.update(.Remove(0))
+    s.update(.Remove(9))
+    assert s.tags == ["api"]
+}
