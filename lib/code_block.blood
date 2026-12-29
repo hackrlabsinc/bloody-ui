@@ -102,8 +102,8 @@ pub fn CodeBlockState.update<Msg>(mut s: CodeBlockState, event: CodeBlockEvent, 
 }
 
 priv const CODE_BLOCK: Class = css("w-full rounded-xl border bg-card overflow-hidden")
-priv const CODE_HEADER: Class = css("w-full h-14 pl-4 pr-2 gap-3 items-center")
-priv const CODE_TITLE_ROW: Class = css("w-full h-10 gap-2.5 items-center rounded-md")
+priv const CODE_HEADER: Class = css("w-full h-11 pl-4 pr-2 gap-3 items-center")
+priv const CODE_TITLE_ROW: Class = css("w-full h-9 gap-2.5 items-center rounded-md")
 priv const CODE_TITLE: Class = css("text-[13px] font-medium")
 priv const CODE_LINES: Class = css("w-full py-3")
 priv const CODE_TEXT: Class = css("text-[12.5px] font-mono")
@@ -132,7 +132,7 @@ pub fn code_block<Msg: std.Storable>(
                 text(mut v, t, "label", title, CODE_TITLE)
                 v.decorative()
             }
-            copy_button(mut v, t, "copy", code, ButtonOptions { size: .Large }, s.copy, { copy => send(.Copy(copy)) })
+            copy_button(mut v, t, "copy", code, ButtonOptions { size: .Small }, s.copy, { copy => send(.Copy(copy)) })
         }
         expandable(mut v, "body", s.is_open) { mut v =>
             separator(mut v, t, "line")
