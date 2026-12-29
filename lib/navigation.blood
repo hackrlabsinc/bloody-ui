@@ -23,10 +23,16 @@ pub fn tabs<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, labels: [str], active:
         // labels up to the active one put it in the right place, at the right width.
         v.row("highlight", row) { mut v =>
             for i in 0..labels.len() {
-                if i > active { break }
-                v.row_ix(i, if i == active { highlight } else { tab }) { mut v =>
-                    if i == active { v.shared(tag) }
-                    text(mut v, t, "label", labels[i], TAB_LABEL_HIDDEN)
+                if i < active {
+                    v.row_ix(i, tab) { mut v => text(mut v, t, "label", labels[i], TAB_LABEL_HIDDEN) }
+                    v.decorative()
+                }
+            }
+            if active < labels.len() {
+                // Its own key per tab: the highlight only slides into a node that wasn't there before.
+                v.row("active-${active}", highlight) { mut v =>
+                    v.shared(tag)
+                    text(mut v, t, "label", labels[active], TAB_LABEL_HIDDEN)
                     v.decorative()
                 }
             }

@@ -340,28 +340,34 @@ test "scrollbars don't allocate on a repaint" {
     assert bars.bars.len() == 2
 }
 
-test "the tab highlight slides to the picked tab" {
-    let s = State {}
-    let scene = open_page(mut s, .Tabs)
+/// Clicks tab `to` and checks that the highlight slides there from tab `from`.
+fn check_highlight_slides(mut scene: ui.Scene<Msg>, mut s: State, from: u64, to: u64) {
     let tabs = on_page(.Tabs, ["Default", "preview", "tabs"])
-    let highlight = tabs.child("highlight")
-    let .Some(from) = scene.rect_of(tabs.child("tabs").index(0)) else { assert false; return }
-    let .Some(to) = scene.rect_of(tabs.child("tabs").index(2)) else { assert false; return }
-    assert scene.rect_of(highlight.index(0)) == .Some(from)
-    scene.input_with(mut s, .Down { x: to.x + 4.0, y: to.y + 4.0 }, draw, on)
-    scene.input_with(mut s, .Up { x: to.x + 4.0, y: to.y + 4.0 }, draw, on)
+    let highlight = tabs.child("highlight").child("active-${to}")
+    let .Some(start) = scene.rect_of(tabs.child("tabs").index(from)) else { assert false; return }
+    let .Some(end) = scene.rect_of(tabs.child("tabs").index(to)) else { assert false; return }
+    scene.input_with(mut s, .Down { x: end.x + 4.0, y: end.y + 4.0 }, draw, on)
+    scene.input_with(mut s, .Up { x: end.x + 4.0, y: end.y + 4.0 }, draw, on)
     step(mut scene, s)
-    assert s.tab == 2
-    let last = from.x
+    assert s.tab == to
+    let .Some(first) = scene.rect_of(highlight) else { assert false; return }
+    assert std.f32.abs(first.x - start.x) < std.f32.abs(first.x - end.x)
     let frames_moving: u64 = 0
+    let last = first.x
     for _ in 0..40 {
         scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
         step(mut scene, s)
-        let .Some(now) = scene.rect_of(highlight.index(2)) else { assert false; return }
-        assert now.x >= last - 0.01
-        if now.x > last { frames_moving += 1 }
+        let .Some(now) = scene.rect_of(highlight) else { assert false; return }
+        if now.x != last { frames_moving += 1 }
         last = now.x
     }
     assert frames_moving > 5
-    assert scene.rect_of(highlight.index(2)) == .Some(to)
+    assert scene.rect_of(highlight) == .Some(end)
+}
+
+test "the tab highlight slides between every pair of tabs" {
+    let s = State {}
+    let scene = open_page(mut s, .Tabs)
+    let path: [u64; 7] = [0, 2, 0, 1, 2, 1, 0]
+    for i in 1..path.len() { check_highlight_slides(mut scene, mut s, path[i - 1], path[i]) }
 }
