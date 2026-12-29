@@ -15,3 +15,19 @@ test "a slider row reads what someone typed" {
     assert o.parse("") is .None
     assert o.parse("abc") is .None
 }
+
+test "a slider row can have any value in its middle" {
+    let o = SliderRowOptions { min: 2000.0, max: 50000.0, step: 50.0, middle: .Some(5500.0), groups_digits: true }
+    assert std.f32.abs(o.value_at(0.5) - 5500.0) < 1.0
+    assert std.f32.abs(o.share(5500.0) - 0.5) < 0.001
+    assert o.value_at(0.0) == 2000.0 && o.value_at(1.0) == 50000.0
+    assert std.f32.abs(o.value_at(o.share(12000.0)) - 12000.0) < 5.0
+}
+
+test "a slider row groups thousands" {
+    let o = SliderRowOptions { min: -90000.0, max: 90000.0, step: 0.5, decimals: 1, shows_plus: true, groups_digits: true }
+    assert o.format(5500.0) == "+5,500.0"
+    assert o.format(-12345.5) == "-12,345.5"
+    assert o.format(120.0) == "+120.0"
+    assert o.parse("5,500") == .Some(5500.0)
+}

@@ -90,7 +90,7 @@ All rows in a window can share one `SliderRowState`. Its `update` returns the ne
 }
 ```
 
-In `SliderRowOptions`, `origin` is where the fill starts, and `track` replaces the fill with a gradient through two or more colors.
+In `SliderRowOptions`, `origin` is where the fill starts, `middle` puts any value halfway along the track, and `track` replaces the fill with a gradient through two or more colors. With `has_auto`, Shift and a double-click on the label send `SliderRowEvent.Auto`, for apps that can find the best value.
 
 ## Text area
 

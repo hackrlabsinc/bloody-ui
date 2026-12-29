@@ -6,6 +6,8 @@ pub struct SliderRowOptions {
     pub min: f32 = 0.0
     pub max: f32 = 100.0
     pub step: f32 = 1.0
+    /// The value in the middle of the track, for a scale that isn't linear.
+    pub middle: Option<f32> = .None
     /// Where the fill starts, such as 0 for a value that goes both ways.
     pub origin: f32 = 0.0
     /// What a double-click on the label or the thumb goes back to.
@@ -13,6 +15,10 @@ pub struct SliderRowOptions {
     pub decimals: u64 = 0
     /// Whether a value above 0 has a plus.
     pub shows_plus: bool = false
+    /// Whether thousands are apart, such as `5,500`.
+    pub groups_digits: bool = false
+    /// Whether a double-click on the label with Shift sends `Auto`.
+    pub has_auto: bool = false
     /// Two or more colors that the track goes through, instead of a fill.
     pub track: Vec<ui.Color> = []
     pub label_width: f32 = 88.0
@@ -29,12 +35,46 @@ pub fn SliderRowOptions.format(o: SliderRowOptions, value: f32) -> str {
     let shown = std.text.fmt_f32_fixed(value, o.decimals)
     // What rounds to 0 has no sign.
     if (std.num.parse_f32(shown) ?? 0.0) == 0.0 { return std.text.fmt_f32_fixed(0.0, o.decimals) }
-    if value > 0.0 && o.shows_plus { "+${shown}" } else { shown }
+    let grouped = if o.groups_digits { group_thousands(shown) } else { shown }
+    if value > 0.0 && o.shows_plus { "+${grouped}" } else { grouped }
+}
+
+/// `shown`, such as `-1234.5`, with a comma between its thousands.
+priv fn group_thousands(shown: str) -> str {
+    let start: u64 = if shown.starts_with("-") { 1 } else { 0 }
+    let whole = shown.find(".") ?? shown.len()
+    let out = ""
+    for i in 0..shown.len() {
+        if i > start && i < whole && (whole - i) % 3 == 0 { out.push(",") }
+        out.push(shown[i..i + 1])
+    }
+    out
+}
+
+/// Where `value` is on the track, from 0 to 1.
+fn SliderRowOptions.share(o: SliderRowOptions, value: f32) -> f32 {
+    let share = ui.clamp01((value - o.min) / (o.max - o.min))
+    if o.bend() == 1.0 { share } else { std.f32.pow(share, 1.0 / o.bend()) }
+}
+
+/// The value at `share` of the track, which isn't rounded.
+fn SliderRowOptions.value_at(o: SliderRowOptions, share: f32) -> f32 {
+    let bent = if o.bend() == 1.0 { ui.clamp01(share) } else { std.f32.pow(ui.clamp01(share), o.bend()) }
+    o.min + bent * (o.max - o.min)
+}
+
+/// The power that puts `middle` halfway along the track.
+priv fn SliderRowOptions.bend(o: SliderRowOptions) -> f32 {
+    let .Some(middle) = o.middle else { return 1.0 }
+    let share = (middle - o.min) / (o.max - o.min)
+    if share <= 0.0 || share >= 1.0 { 1.0 } else { std.f32.ln(share) / std.f32.ln(0.5) }
 }
 
 /// The value that someone typed, or `None` if it isn't a number.
 fn SliderRowOptions.parse(o: SliderRowOptions, typed: str) -> Option<f32> {
-    let clean = typed.trim().replace(",", ".").replace("−", "-").replace("+", "")
+    // A comma is either between thousands or in front of the decimals.
+    let point = if o.groups_digits { "" } else { "." }
+    let clean = typed.trim().replace(",", point).replace("−", "-").replace("+", "")
     if clean.is_empty() { return .None }
     let value = std.num.parse_f32(clean) ?? return .None
     if std.f32.is_finite(value) { .Some(o.snap(value)) } else { .None }
@@ -43,12 +83,14 @@ fn SliderRowOptions.parse(o: SliderRowOptions, typed: str) -> Option<f32> {
 /// What a `slider_row` reports. Pass each one to `SliderRowState.update`.
 pub enum SliderRowEvent {
     /// The pointer went down at `x`, where the row has `value`. A press next to the thumb changes it.
-    Grab { row: ui.Id, value: f32, x: f32, is_change: bool }
-    /// The pointer moved to `x`. `exact` isn't limited or rounded.
-    Slide { exact: f32, value: f32, x: f32 }
+    Grab { row: ui.Id, share: f32, value: f32, x: f32, is_change: bool }
+    /// The pointer moved to `x`. `share` of the track isn't limited.
+    Slide { share: f32, value: f32, x: f32 }
     Release
     /// A key set the value, or a double-click reset it.
     Set(f32)
+    /// Asks the app to pick a value, which `update` ignores. See `has_auto`.
+    Auto
     /// Opens the field with `text` in it.
     Open { row: ui.Id, field: ui.Id, text: str }
     Edit(ui.FieldChange)
@@ -67,7 +109,7 @@ pub struct SliderChange {
 }
 
 @derive(Copy)
-priv struct RowDrag { row: ui.Id, exact: f32, value: f32, x: f32, has_changed: bool }
+priv struct RowDrag { row: ui.Id, share: f32, value: f32, x: f32, has_changed: bool }
 
 /// What someone is doing to a `slider_row`. All rows in a window can share one.
 pub struct SliderRowState {
@@ -80,14 +122,14 @@ pub struct SliderRowState {
 /// Applies `event`, and returns the new value if there is one.
 pub fn SliderRowState.update<Msg>(mut s: SliderRowState, move event: SliderRowEvent, mut cmds: ui.Cmds<Msg>) -> Option<SliderChange> {
     match move event {
-        .Grab { row, value, x, is_change } => {
-            s.drag = .Some(RowDrag { row, exact: value, value, x, has_changed: is_change })
+        .Grab { row, share, value, x, is_change } => {
+            s.drag = .Some(RowDrag { row, share, value, x, has_changed: is_change })
             if is_change { return .Some(SliderChange { value, is_final: false }) }
         }
-        .Slide { exact, value, x } => {
+        .Slide { share, value, x } => {
             let .Some(drag) = s.drag else { return .None }
             let is_new = value != drag.value
-            s.drag = .Some(RowDrag { row: drag.row, exact, value, x, has_changed: drag.has_changed || is_new })
+            s.drag = .Some(RowDrag { row: drag.row, share, value, x, has_changed: drag.has_changed || is_new })
             if is_new { return .Some(SliderChange { value, is_final: false }) }
         }
         .Release => {
@@ -95,6 +137,7 @@ pub fn SliderRowState.update<Msg>(mut s: SliderRowState, move event: SliderRowEv
             s.drag = .None
             if drag.has_changed { return .Some(SliderChange { value: drag.value, is_final: true }) }
         }
+        .Auto => s.drag = .None
         .Set(value) => {
             s.drag = .None
             return .Some(SliderChange { value, is_final: true })
@@ -206,9 +249,6 @@ priv fn slider_keys<Msg: std.Storable>(mut v: ui.View<Msg>, value: f32, options:
     v.on_key(.Backspace, ui.Mods {}, send(.Set(options.default_value)))
 }
 
-/// Where the thumb's middle is, from 0 to 1.
-priv fn share_of(value: f32, options: SliderRowOptions) -> f32 { ui.clamp01((value - options.min) / (options.max - options.min)) }
-
 /// Drags of the thumb, for the track just drawn.
 priv fn slide<Msg: std.Storable>(
     mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, send: (move SliderRowEvent) -> Msg,
@@ -217,13 +257,13 @@ priv fn slide<Msg: std.Storable>(
         let room = positive(event.rect.w - ROW_THUMB)
         match event.kind {
             .Down { button: .Left, clicks } => {
-                let thumb = ROW_THUMB * 0.5 + share_of(value, options) * room
+                let thumb = ROW_THUMB * 0.5 + options.share(value) * room
                 let is_on_thumb = std.f32.abs(event.x - thumb) <= ROW_THUMB * 0.5 + 2.0
                 if is_on_thumb && clicks == 2 { return .Send(send(.Set(options.default_value))) }
-                if is_on_thumb || room == 0.0 { return .Send(send(.Grab { row, value, x: event.x, is_change: false })) }
+                if is_on_thumb || room == 0.0 { return .Send(send(.Grab { row, share: options.share(value), value, x: event.x, is_change: false })) }
                 let share = ui.clamp01((event.x - ROW_THUMB * 0.5) / room)
-                let there = options.snap(options.min + share * (options.max - options.min))
-                .Send(send(.Grab { row, value: there, x: event.x, is_change: there != value }))
+                let there = options.snap(options.value_at(share))
+                .Send(send(.Grab { row, share, value: there, x: event.x, is_change: there != value }))
             }
             _ => drag_reply(event, options, held, room, send)
         }
@@ -238,8 +278,9 @@ priv fn scrub<Msg: std.Storable>(
     v.on_input_masked(ui.InputMask.pointer()) { move event =>
         match event.kind {
             .Down { button: .Left, clicks } => {
+                if clicks == 2 && !opens && event.mods.shift && options.has_auto { return .Send(send(.Auto)) }
                 if clicks == 2 && !opens { return .Send(send(.Set(options.default_value))) }
-                .Send(send(.Grab { row, value, x: event.x, is_change: false }))
+                .Send(send(.Grab { row, share: options.share(value), value, x: event.x, is_change: false }))
             }
             .Up { .. } => {
                 if opens && held is .Some(drag) && !drag.has_changed { return .Send(open_event(row, value, options, send)) }
@@ -262,9 +303,9 @@ priv fn drag_reply<Msg: std.Storable>(
         .Move => {
             let .Some(drag) = held else { return .Pass }
             if length == 0.0 { return .Take }
-            let speed = (options.max - options.min) / length * (if event.mods.shift { FINE } else { 1.0 })
-            let exact = drag.exact + (event.x - drag.x) * speed
-            .Send(send(.Slide { exact, value: options.snap(exact), x: event.x }))
+            let speed = (if event.mods.shift { FINE } else { 1.0 }) / length
+            let share = drag.share + (event.x - drag.x) * speed
+            .Send(send(.Slide { share, value: options.snap(options.value_at(share)), x: event.x }))
         }
         .Up { .. } | .Cancel => if held is .Some(_) { .Send(send(.Release)) } else { .Pass }
         _ => .Pass
@@ -317,8 +358,8 @@ priv fn draw_row_field<Msg: std.Storable>(
 }
 
 priv fn draw_row_track<Msg>(mut v: ui.View<Msg>, t: Theme, value: f32, options: SliderRowOptions, is_lit: bool) {
-    let share = share_of(value, options)
-    let origin = share_of(options.origin, options)
+    let share = options.share(value)
+    let origin = options.share(options.origin)
     let has_colors = options.track.len() > 1
     let thickness: f32 = if has_colors { 4.0 } else { 2.0 }
     // The line goes from the middle of the thumb at one end to the middle of it at the other.

@@ -39,7 +39,7 @@ fn adjustment_options(index: u64) -> bloodyui.SliderRowOptions {
     let (green, pink) = (ui.Color.from_rgb(0x4fa862, 1.0), ui.Color.from_rgb(0xc65bb8, 1.0))
     let gray = ui.Color.from_rgb(0x9a9aa3, 1.0)
     match index {
-        0 => bloodyui.SliderRowOptions { min: 2000.0, max: 9000.0, step: 50.0, default_value: 5500.0, track: [blue, gray, yellow] }
+        0 => bloodyui.SliderRowOptions { min: 2000.0, max: 50000.0, step: 50.0, middle: .Some(5500.0), default_value: 5500.0, groups_digits: true, track: [blue, gray, yellow] }
         1 => bloodyui.SliderRowOptions { min: -150.0, max: 150.0, shows_plus: true, track: [green, gray, pink] }
         2 => bloodyui.SliderRowOptions { min: -5.0, max: 5.0, step: 0.05, decimals: 2, shows_plus: true }
         3 => bloodyui.SliderRowOptions { min: -100.0, shows_plus: true }
