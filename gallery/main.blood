@@ -41,6 +41,7 @@ pub enum Msg {
     Code(bloodyui.CodeBlockEvent)
     Link(bloodyui.CopyEvent)
     Icons(IconMsg)
+    Studio(StudioMsg)
 }
 
 const SETUP_STEPS: u64 = 4
@@ -66,6 +67,7 @@ pub struct State {
     pub link: bloodyui.CopyState = bloodyui.CopyState {}
     pub icons: IconSearch = IconSearch {}
     pub inputs: Inputs = Inputs {}
+    pub studio: Studio = Studio {}
     pub has_dialog: bool = false
     pub toast_corner: u64 = 3
     pub toast_stays: bool = false
@@ -211,6 +213,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Code(event) => s.code.update(event, { event => Msg.Code(event) }, mut cmds)
         .Link(event) => s.link.update(event, { event => Msg.Link(event) }, mut cmds)
         .Icons(event) => s.icons.update(move event, mut cmds)
+        .Studio(event) => s.studio.update(move event, mut cmds)
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .PickToastCorner(index) => s.toast_corner = index
         .ToggleToastStays => s.toast_stays = !s.toast_stays

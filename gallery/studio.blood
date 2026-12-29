@@ -1,0 +1,58 @@
+/// The gallery's pages for apps that edit pictures and other files.
+namespace gallery
+
+pub enum StudioMsg {
+    Row { index: u64, event: bloodyui.SliderRowEvent }
+}
+
+/// What the pages in this file keep.
+pub struct Studio {
+    pub rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
+    pub adjustments: [f32; 5] = [5500.0, 12.0, 0.35, -18.0, 40.0]
+    /// How many changes could be undone.
+    pub steps: u64 = 0
+}
+
+fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Row { index, event } => if s.rows.update(move event, mut cmds) is .Some(change) {
+            s.adjustments[index] = change.value
+            if change.is_final { s.steps += 1 }
+        }
+    }
+}
+
+const PANEL: bloodyui.Class = bloodyui.css("w-72 gap-0.5")
+const ADJUSTMENTS: [str; 5] = ["Temperature", "Tint", "Exposure", "Contrast", "Sharpness"]
+
+fn adjustment_options(index: u64) -> bloodyui.SliderRowOptions {
+    let (blue, yellow) = (ui.Color.from_rgb(0x3f7fe0, 1.0), ui.Color.from_rgb(0xe8c33c, 1.0))
+    let (green, pink) = (ui.Color.from_rgb(0x4fa862, 1.0), ui.Color.from_rgb(0xc65bb8, 1.0))
+    let gray = ui.Color.from_rgb(0x9a9aa3, 1.0)
+    match index {
+        0 => bloodyui.SliderRowOptions { min: 2000.0, max: 9000.0, step: 50.0, default_value: 5500.0, track: [blue, gray, yellow] }
+        1 => bloodyui.SliderRowOptions { min: -150.0, max: 150.0, shows_plus: true, track: [green, gray, pink] }
+        2 => bloodyui.SliderRowOptions { min: -5.0, max: 5.0, step: 0.05, decimals: 2, shows_plus: true }
+        3 => bloodyui.SliderRowOptions { min: -100.0, shows_plus: true }
+        _ => bloodyui.SliderRowOptions { default_value: 40.0 }
+    }
+}
+
+fn draw_slider_row_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let panel = PANEL.frame(mut v, t)
+    example(mut v, t, "Adjustments") { mut v =>
+        v.col("panel", panel) { mut v =>
+            for i in 0..ADJUSTMENTS.len() {
+                bloodyui.slider_row(mut v, t, ADJUSTMENTS[i], ADJUSTMENTS[i], s.adjustments[i], adjustment_options(i), s.rows) { move event =>
+                    .Studio(.Row { index: i, event: move event })
+                }
+            }
+        }
+    }
+    example(mut v, t, "Disabled") { mut v =>
+        v.col("panel", panel) { mut v =>
+            let options = bloodyui.SliderRowOptions { is_disabled: true, ..adjustment_options(3) }
+            bloodyui.slider_row(mut v, t, "off", "Contrast", s.adjustments[3], options, s.rows) { move event => .Studio(.Row { index: 3, event: move event }) }
+        }
+    }
+}

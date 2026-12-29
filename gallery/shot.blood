@@ -1,0 +1,78 @@
+/// Saves a picture of the gallery without opening a window, to look at a component in any state:
+///
+/// `blood run gallery.shot.main -- shot.png --page "Slider rows" --light --down 300,200 --move 340,200`
+///
+/// `--move`, `--down` and `--up` take a point, `--key` a key such as `Right`, and `--type` text. They
+/// happen in order.
+namespace gallery.shot
+
+/// Long enough for every spring to come to rest.
+const FRAMES: u64 = 40
+const FRAME_NS: u64 = 16_000_000
+
+struct Studio {
+    window: ui.Window
+    scene: ui.Scene<gallery.Msg>
+    state: gallery.State
+    turns: bloodyui.Loop
+}
+
+fn Studio.settle(mut s: Studio) needs { ui.WindowHost, bloodyui.NativeHost } {
+    for _ in 0..FRAMES {
+        s.scene.input_with(mut s.state, .Tick { now_ns: s.scene.now_ns + FRAME_NS }, gallery.draw, gallery.on)
+        s.turns.draw_frame(mut s.window, mut s.scene, s.state, gallery.draw)
+    }
+}
+
+fn Studio.send(mut s: Studio, input: ui.Input) needs { ui.WindowHost, bloodyui.NativeHost } {
+    s.scene.input_with(mut s.state, input, gallery.draw, gallery.on)
+    s.turns.draw_frame(mut s.window, mut s.scene, s.state, gallery.draw)
+}
+
+fn read_point(text: str) -> (f32, f32) {
+    let parts = text.split(",")
+    if parts.len() != 2 { return (0.0, 0.0) }
+    (std.num.parse_f32(parts[0]) ?? 0.0, std.num.parse_f32(parts[1]) ?? 0.0)
+}
+
+fn read_key(name: str) -> ui.KeyIn {
+    match name {
+        "Tab" => .Tab
+        "Enter" => .Enter
+        "Left" => .Left
+        "Right" => .Right
+        "Up" => .Up
+        "Down" => .Down
+        "Home" => .Home
+        "End" => .End
+        _ => .Escape
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, bloodyui.NativeHost } {
+        let args = std.os.args()
+        if args.len() == 0 { return 2 }
+        let .Some(state) = gallery.State.from_args(args) else { return 2 }
+        state.nav.opacity = 1.0
+        state.page_opacity = 1.0
+        let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, .Headless {})
+        if !window.is_open() { return 2 }
+        let s = Studio { window: move window, scene: ui.Scene.new<gallery.Msg>(1120.0, 880.0), state: move state, turns: bloodyui.Loop.new() }
+        defer s.window.close()
+        s.settle()
+        for i in 1..args.len() {
+            let (x, y) = read_point(args[i])
+            match args[i - 1] {
+                "--move" => s.send(.Move { x, y })
+                "--down" => { s.send(.Move { x, y }); s.send(.Down { x, y }) }
+                "--up" => s.send(.Up { x, y })
+                "--key" => s.send(.Key { key: read_key(args[i]) })
+                "--type" => s.send(.Commit { text: args[i].clone() })
+                _ => continue
+            }
+            s.settle()
+        }
+        if s.window.screenshot(args[0]) { 0 } else { 1 }
+    }
+}

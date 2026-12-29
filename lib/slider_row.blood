@@ -1,0 +1,369 @@
+/// A slider on one line, for panels with many of them. Its number can be typed, and scrubbed.
+namespace bloodyui
+
+/// What a `slider_row` allows and shows.
+pub struct SliderRowOptions {
+    pub min: f32 = 0.0
+    pub max: f32 = 100.0
+    pub step: f32 = 1.0
+    /// Where the fill starts, such as 0 for a value that goes both ways.
+    pub origin: f32 = 0.0
+    /// What a double-click on the label or the thumb goes back to.
+    pub default_value: f32 = 0.0
+    pub decimals: u64 = 0
+    /// Whether a value above 0 has a plus.
+    pub shows_plus: bool = false
+    /// Two or more colors that the track goes through, instead of a fill.
+    pub track: Vec<ui.Color> = []
+    pub label_width: f32 = 88.0
+    pub is_disabled: bool = false
+}
+
+/// The allowed value closest to `value`.
+pub fn SliderRowOptions.snap(o: SliderRowOptions, value: f32) -> f32 {
+    SliderOptions { min: o.min, max: o.max, step: o.step }.snap(value)
+}
+
+/// `value` as the row shows it, such as `+0.35`.
+pub fn SliderRowOptions.format(o: SliderRowOptions, value: f32) -> str {
+    let shown = std.text.fmt_f32_fixed(value, o.decimals)
+    // What rounds to 0 has no sign.
+    if (std.num.parse_f32(shown) ?? 0.0) == 0.0 { return std.text.fmt_f32_fixed(0.0, o.decimals) }
+    if value > 0.0 && o.shows_plus { "+${shown}" } else { shown }
+}
+
+/// The value that someone typed, or `None` if it isn't a number.
+fn SliderRowOptions.parse(o: SliderRowOptions, typed: str) -> Option<f32> {
+    let clean = typed.trim().replace(",", ".").replace("−", "-").replace("+", "")
+    if clean.is_empty() { return .None }
+    let value = std.num.parse_f32(clean) ?? return .None
+    if std.f32.is_finite(value) { .Some(o.snap(value)) } else { .None }
+}
+
+/// What a `slider_row` reports. Pass each one to `SliderRowState.update`.
+pub enum SliderRowEvent {
+    /// The pointer went down at `x`, where the row has `value`. A press next to the thumb changes it.
+    Grab { row: ui.Id, value: f32, x: f32, is_change: bool }
+    /// The pointer moved to `x`. `exact` isn't limited or rounded.
+    Slide { exact: f32, value: f32, x: f32 }
+    Release
+    /// A key set the value, or a double-click reset it.
+    Set(f32)
+    /// Opens the field with `text` in it.
+    Open { row: ui.Id, field: ui.Id, text: str }
+    Edit(ui.FieldChange)
+    /// A key in the field stepped the value.
+    Nudge { value: f32, text: str }
+    /// Closes the field, with the value typed in it or with none.
+    Close(Option<f32>)
+}
+
+/// A new value of a `slider_row`.
+@derive(Copy, Eq, Show)
+pub struct SliderChange {
+    pub value: f32
+    /// False during a drag, so that all of it can be undone at once.
+    pub is_final: bool
+}
+
+@derive(Copy)
+priv struct RowDrag { row: ui.Id, exact: f32, value: f32, x: f32, has_changed: bool }
+
+/// What someone is doing to a `slider_row`. All rows in a window can share one.
+pub struct SliderRowState {
+    drag: Option<RowDrag> = .None
+    /// The row whose field is open.
+    open: ui.Id = ui.Id.none()
+    text: ui.TextField = ui.TextField {}
+}
+
+/// Applies `event`, and returns the new value if there is one.
+pub fn SliderRowState.update<Msg>(mut s: SliderRowState, move event: SliderRowEvent, mut cmds: ui.Cmds<Msg>) -> Option<SliderChange> {
+    match move event {
+        .Grab { row, value, x, is_change } => {
+            s.drag = .Some(RowDrag { row, exact: value, value, x, has_changed: is_change })
+            if is_change { return .Some(SliderChange { value, is_final: false }) }
+        }
+        .Slide { exact, value, x } => {
+            let .Some(drag) = s.drag else { return .None }
+            let is_new = value != drag.value
+            s.drag = .Some(RowDrag { row: drag.row, exact, value, x, has_changed: drag.has_changed || is_new })
+            if is_new { return .Some(SliderChange { value, is_final: false }) }
+        }
+        .Release => {
+            let .Some(drag) = s.drag else { return .None }
+            s.drag = .None
+            if drag.has_changed { return .Some(SliderChange { value: drag.value, is_final: true }) }
+        }
+        .Set(value) => {
+            s.drag = .None
+            return .Some(SliderChange { value, is_final: true })
+        }
+        .Open { row, field, text } => {
+            s.drag = .None
+            s.open = row
+            s.text = ui.TextField {}
+            s.text.set(text)
+            s.text.select_all()
+            cmds.focus(field)
+        }
+        .Edit(change) => { let _ = s.text.apply_change(change) }
+        .Nudge { value, text } => {
+            s.text.set(text)
+            s.text.select_all()
+            return .Some(SliderChange { value, is_final: true })
+        }
+        .Close(value) => {
+            s.open = ui.Id.none()
+            if value is .Some(typed) { return .Some(SliderChange { value: typed, is_final: true }) }
+        }
+    }
+    .None
+}
+
+/// What the pointer holds in the row called `row`.
+priv fn SliderRowState.drag_in(s: SliderRowState, row: ui.Id) -> Option<RowDrag> {
+    if s.drag is .Some(drag) && drag.row == row { .Some(drag) } else { .None }
+}
+
+const LINE_HEIGHT: f32 = 24.0
+priv const ROW_THUMB: f32 = 10.0
+priv const ROW_VALUE_WIDTH: f32 = 46.0
+priv const ROW_PAD: f32 = 5.0
+/// How far the pointer scrubs from one end to the other.
+priv const SCRUB_LENGTH: f32 = 240.0
+/// How much slower a drag is with Shift.
+priv const FINE: f32 = 0.1
+
+priv const SLIDER_ROW: Class = css("w-full h-6 gap-2 items-center")
+priv const ROW_LABEL_BOX: Class = css("h-full items-center overflow-hidden")
+priv const ROW_LABEL: Class = css("text-xs text-foreground/90")
+priv const ROW_LABEL_LIT: Class = css("text-xs text-foreground")
+priv const ROW_VALUE: Class = css("w-full h-5 px-[5px] items-center justify-end rounded-sm hover:bg-accent")
+priv const ROW_NUMBER: Class = css("text-[11px] text-foreground/90")
+
+/// The font of a number that changes in place, whose digits are all as wide.
+fn number_font(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_TABULAR_MONO) }
+
+/// A slider with its label on the left and its number on the right, 24 points tall. Dragging the
+/// label or the number scrubs, and Shift makes any drag finer. A click on the number edits it.
+pub fn slider_row<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f32, options: SliderRowOptions, s: SliderRowState,
+    send: (move SliderRowEvent) -> Msg,
+) {
+    let base = SLIDER_ROW.style(t)
+    let row_style = ui.Style { opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }, group_opacity: options.is_disabled, ..base }
+    let frame = SLIDER_ROW.frame_with(mut v, row_style)
+    let shown = options.format(value)
+    v.row(key, frame) { mut v =>
+        let row = v.scope_id()
+        let held = s.drag_in(row)
+        let is_lit = !options.is_disabled && (held is .Some(_) || v.hover_within(row))
+        let label_box = Class { width: .Points(options.label_width), ..ROW_LABEL_BOX.clone() }.frame(mut v, t)
+        v.row("label", label_box) { mut v =>
+            text(mut v, t, "text", label, if is_lit { ROW_LABEL_LIT } else { ROW_LABEL })
+            v.decorative()
+            if !options.is_disabled { scrub_marker(mut v, held is .Some(_)) }
+        }
+        if !options.is_disabled { scrub(mut v, row, value, options, held, false, send) }
+        v.stack("track", ui.Box { h: .Fixed { pt: LINE_HEIGHT } }) { mut v =>
+            if !options.is_disabled {
+                // Makes it focusable, and is what a screen reader does to it.
+                v.on_click(send(.Set(options.snap(value + options.step))))
+            }
+            draw_row_track(mut v, t, value, options, is_lit)
+        }
+        v.describe_label(label)
+        v.describe_range(value, options.min, options.max, true, true)
+        if options.is_disabled { v.describe(ui.DISABLED, shown) } else {
+            v.describe(0, shown)
+            slide(mut v, row, value, options, held, send)
+            slider_keys(mut v, value, options, send)
+        }
+        v.row("value", ui.Box { w: .Fixed { pt: ROW_VALUE_WIDTH }, h: .Fill, align: .Center }) { mut v =>
+            if s.open == row && !options.is_disabled {
+                draw_row_field(mut v, t, label, value, options, s.text, send)
+            } else { draw_row_number(mut v, t, label, value, options, held, row, send) }
+        }
+    }
+}
+
+/// Shows the pointer that means it can be dragged sideways.
+priv fn scrub_marker<Msg>(mut v: ui.View<Msg>, is_held: bool) {
+    v.spacer(if is_held { RESIZING_MARKER } else { RESIZE_MARKER }, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+}
+
+/// Keys for the track, as in `slider`. Shift takes ten steps, and Delete resets.
+priv fn slider_keys<Msg: std.Storable>(mut v: ui.View<Msg>, value: f32, options: SliderRowOptions, send: (move SliderRowEvent) -> Msg) {
+    let keys: [(ui.KeyIn, f32); 6] = [(.Left, -1.0), (.Down, -1.0), (.Right, 1.0), (.Up, 1.0), (.PageDown, -10.0), (.PageUp, 10.0)]
+    for (key, steps) in keys {
+        v.on_key(key, ui.Mods {}, send(.Set(options.snap(value + steps * options.step))))
+        if std.f32.abs(steps) == 1.0 { v.on_key(key, ui.Mods { shift: true }, send(.Set(options.snap(value + 10.0 * steps * options.step)))) }
+    }
+    v.on_key(.Home, ui.Mods {}, send(.Set(options.min)))
+    v.on_key(.End, ui.Mods {}, send(.Set(options.max)))
+    v.on_key(.Delete, ui.Mods {}, send(.Set(options.default_value)))
+    v.on_key(.Backspace, ui.Mods {}, send(.Set(options.default_value)))
+}
+
+/// Where the thumb's middle is, from 0 to 1.
+priv fn share_of(value: f32, options: SliderRowOptions) -> f32 { ui.clamp01((value - options.min) / (options.max - options.min)) }
+
+/// Drags of the thumb, for the track just drawn.
+priv fn slide<Msg: std.Storable>(
+    mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, send: (move SliderRowEvent) -> Msg,
+) {
+    v.on_input_masked(ui.InputMask.pointer()) { move event =>
+        let room = positive(event.rect.w - ROW_THUMB)
+        match event.kind {
+            .Down { button: .Left, clicks } => {
+                let thumb = ROW_THUMB * 0.5 + share_of(value, options) * room
+                let is_on_thumb = std.f32.abs(event.x - thumb) <= ROW_THUMB * 0.5 + 2.0
+                if is_on_thumb && clicks == 2 { return .Send(send(.Set(options.default_value))) }
+                if is_on_thumb || room == 0.0 { return .Send(send(.Grab { row, value, x: event.x, is_change: false })) }
+                let share = ui.clamp01((event.x - ROW_THUMB * 0.5) / room)
+                let there = options.snap(options.min + share * (options.max - options.min))
+                .Send(send(.Grab { row, value: there, x: event.x, is_change: there != value }))
+            }
+            _ => drag_reply(event, options, held, room, send)
+        }
+    }
+}
+
+/// Drags that scrub, for the label or number just drawn. A click opens the field if `opens` says so.
+priv fn scrub<Msg: std.Storable>(
+    mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, opens: bool,
+    send: (move SliderRowEvent) -> Msg,
+) {
+    v.on_input_masked(ui.InputMask.pointer()) { move event =>
+        match event.kind {
+            .Down { button: .Left, clicks } => {
+                if clicks == 2 && !opens { return .Send(send(.Set(options.default_value))) }
+                .Send(send(.Grab { row, value, x: event.x, is_change: false }))
+            }
+            .Up { .. } => {
+                if opens && held is .Some(drag) && !drag.has_changed { return .Send(open_event(row, value, options, send)) }
+                .Send(send(.Release))
+            }
+            _ => drag_reply(event, options, held, SCRUB_LENGTH, send)
+        }
+    }
+}
+
+priv fn open_event<Msg: std.Storable>(row: ui.Id, value: f32, options: SliderRowOptions, send: (move SliderRowEvent) -> Msg) -> Msg {
+    send(.Open { row, field: row.child("value").child("field"), text: options.format(value) })
+}
+
+/// What a drag over `length` points, from one end to the other, does after its start.
+priv fn drag_reply<Msg: std.Storable>(
+    event: ui.InputEvent, options: SliderRowOptions, held: Option<RowDrag>, length: f32, send: (move SliderRowEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    match event.kind {
+        .Move => {
+            let .Some(drag) = held else { return .Pass }
+            if length == 0.0 { return .Take }
+            let speed = (options.max - options.min) / length * (if event.mods.shift { FINE } else { 1.0 })
+            let exact = drag.exact + (event.x - drag.x) * speed
+            .Send(send(.Slide { exact, value: options.snap(exact), x: event.x }))
+        }
+        .Up { .. } | .Cancel => if held is .Some(_) { .Send(send(.Release)) } else { .Pass }
+        _ => .Pass
+    }
+}
+
+priv fn draw_row_number<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, label: str, value: f32, options: SliderRowOptions, held: Option<RowDrag>, row: ui.Id,
+    send: (move SliderRowEvent) -> Msg,
+) {
+    let base = ROW_VALUE.style(t)
+    let style = if options.is_disabled { ui.Style { hover_bg: .None, ..base } } else { base }
+    let frame = ROW_VALUE.frame_with(mut v, style)
+    let ink = v.style(ui.Style { font: number_font(11.0), color: .Some(if held is .Some(_) { t.foreground } else { t.foreground.scale_alpha(0.9) }) })
+    let shown = options.format(value)
+    v.row("number", frame) { mut v =>
+        if !options.is_disabled {
+            v.on_click(open_event(row, value, options, send))
+            v.describe_label("${label}, edit")
+            scrub_marker(mut v, held is .Some(_))
+        }
+        v.text("text", shown, ink)
+        v.decorative()
+    }
+    if !options.is_disabled { scrub(mut v, row, value, options, held, true, send) }
+}
+
+priv fn draw_row_field<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, label: str, value: f32, options: SliderRowOptions, field: ui.TextField, send: (move SliderRowEvent) -> Msg,
+) {
+    let typed = options.parse(field.value)
+    let style = v.style(ui.Style {
+        bg: .Some(t.background), radius: 4.0, border_w: 1.0, border: .Some(t.ring), pressed_border: .Some(t.ring)
+        color: .Some(if typed is .None { t.destructive_text } else { t.foreground }), caret_ink: .Some(t.foreground)
+        font: number_font(11.0), text_align: .Some(.Right), pad: ui.Insets.xy(ROW_PAD, 2.0)
+    })
+    v.text_field("field", "", field, ui.FieldSpec { h: .Fixed { pt: 20.0 }, style }) { move change => send(.Edit(move change)) }
+    v.describe_label(label)
+    // Leaving the field keeps what was typed, as long as that changes something.
+    let kept: Option<f32> = if typed is .Some(number) && number != value { typed } else { .None }
+    v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Close(kept))) }
+    v.on_key(.Enter, ui.Mods {}, send(.Close(kept)))
+    v.on_key(.Escape, ui.Mods {}, send(.Close(.None)))
+    let from = typed ?? value
+    let keys: [(ui.KeyIn, f32, bool); 4] = [(.Up, 1.0, false), (.Down, -1.0, false), (.Up, 10.0, true), (.Down, -10.0, true)]
+    for (key, steps, shift) in keys {
+        let next = options.snap(from + steps * options.step)
+        v.on_key(key, ui.Mods { shift }, send(.Nudge { value: next, text: options.format(next) }))
+    }
+}
+
+priv fn draw_row_track<Msg>(mut v: ui.View<Msg>, t: Theme, value: f32, options: SliderRowOptions, is_lit: bool) {
+    let share = share_of(value, options)
+    let origin = share_of(options.origin, options)
+    let has_colors = options.track.len() > 1
+    let thickness: f32 = if has_colors { 4.0 } else { 2.0 }
+    // The line goes from the middle of the thumb at one end to the middle of it at the other.
+    let inset = ui.Insets.xy(ROW_THUMB * 0.5, (LINE_HEIGHT - thickness) * 0.5)
+    let line = ui.Sizing.Fixed { pt: thickness }
+    if has_colors { draw_track_colors(mut v, options.track, inset, thickness) } else {
+        let rail = v.style(ui.Style { bg: .Some(t.input), radius: thickness * 0.5 })
+        let fill = v.style(ui.Style { bg: .Some(if is_lit { t.foreground } else { t.muted_foreground }), radius: thickness * 0.5 })
+        let (from, to) = if share < origin { (share, origin) } else { (origin, share) }
+        v.row("rail", ui.Box { pad: inset }) { mut v => v.rect("line", ui.Box { style: rail, h: line }) }
+        v.decorative()
+        let parts: [ui.GridTrack; 3] = [.Fr { n: from }, .Fr { n: to - from }, .Fr { n: 1.0 - to }]
+        v.grid("fill", ui.Box { pad: inset }, parts) { mut v =>
+            v.space()
+            v.rect("line", ui.Box { style: fill, h: line })
+            v.space()
+        }
+        v.decorative()
+    }
+    let thumb = v.style(ui.Style {
+        bg: .Some(if is_lit { t.foreground } else { t.background }), border: .Some(if is_lit { t.foreground } else { t.muted_foreground })
+        border_w: 1.5, radius: ROW_THUMB * 0.5
+    })
+    let around: [ui.GridTrack; 3] = [.Fr { n: share }, .Fixed { pt: ROW_THUMB }, .Fr { n: 1.0 - share }]
+    v.grid("at", ui.Box { pad: ui.Insets.xy(0.0, (LINE_HEIGHT - ROW_THUMB) * 0.5) }, around) { mut v =>
+        v.space()
+        v.rect("thumb", ui.Box { style: thumb, h: .Fixed { pt: ROW_THUMB } })
+        v.space()
+    }
+    v.decorative()
+}
+
+/// A line through `colors`, which are equally far apart.
+priv fn draw_track_colors<Msg>(mut v: ui.View<Msg>, colors: [ui.Color], inset: ui.Insets, thickness: f32) {
+    let last = colors.len() - 2
+    let round = thickness * 0.5
+    v.row("colors", ui.Box { pad: inset }) { mut v =>
+        for i in 0..last + 1 {
+            let radii = ui.CornerRadii {
+                tl: if i == 0 { round } else { 0.0 }, bl: if i == 0 { round } else { 0.0 }
+                tr: if i == last { round } else { 0.0 }, br: if i == last { round } else { 0.0 }
+            }
+            let part = v.style(ui.Style { radii: .Some(radii), gradient: .Some(ui.Gradient { from: colors[i], to: colors[i + 1] }) })
+            v.col_ix(i, ui.Box { style: part, h: .Fixed { pt: thickness } }) { _ => () }
+        }
+    }
+    v.decorative()
+}

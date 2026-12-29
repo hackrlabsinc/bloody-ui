@@ -77,6 +77,21 @@ Start both date states with `bloodyui.today()`, and use `CalendarOptions` for th
 
 A `slider` has no state of its own. It sends you the new value, already on one of the steps in its `SliderOptions`.
 
+## Slider rows
+
+`slider_row` is a slider on one line, with its label on the left and its number on the right, for panels with many of them. Drag the track, or scrub the label or the number sideways. Hold Shift for a finer drag. Click the number to type one, and double-click the label or the thumb to go back to `default_value`.
+
+All rows in a window can share one `SliderRowState`. Its `update` returns the new value, and `is_final` says when to add an undo step, so a whole drag is one:
+
+```blood
+.Exposure(event) => if s.rows.update(move event, mut cmds) is .Some(change) {
+    s.exposure = change.value
+    if change.is_final { s.save_undo() }
+}
+```
+
+In `SliderRowOptions`, `origin` is where the fill starts, and `track` replaces the fill with a gradient through two or more colors.
+
 ## Text area
 
 `text_area` takes text with several lines. Your app keeps a `TextAreaState`, passes every `TextAreaEvent` to its `update`, and reads the text from `value`. The field grows with its text from `rows.min` to `rows.max` lines, then scrolls. Enter starts a new line. Ctrl+Enter, or ⌘Enter on a Mac, is left for your app, for example to send a message.
@@ -232,6 +247,8 @@ blood lint
 blood bench gallery
 blood run gallery.main
 ```
+
+`blood run gallery.shot.main -- shot.png --page "Slider rows" --light` saves a picture of a page without opening a window. `gallery/shot.blood` lists what else it takes, such as `--move 300,200` to show a hover.
 
 `www/build.sh` builds the website into `www/dist`. It needs `wasm-ld`, which comes with LLVM.
 

@@ -1,0 +1,41 @@
+namespace gallery.samples.slider_row
+
+pub struct State {
+    exposure: f32 = 0.0
+    contrast: f32 = 0.0
+    /// Shared by all rows.
+    rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
+    /// The values after each change, to go back to.
+    undo: Vec<Edit> = []
+}
+
+@derive(Copy)
+struct Edit { exposure: f32, contrast: f32 }
+
+pub enum Msg { Exposure(bloodyui.SliderRowEvent), Contrast(bloodyui.SliderRowEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let exposure = bloodyui.SliderRowOptions { min: -5.0, max: 5.0, step: 0.05, decimals: 2, shows_plus: true }
+    let contrast = bloodyui.SliderRowOptions { min: -100.0, max: 100.0, shows_plus: true }
+    v.col("panel", ui.Box { w: .Fixed { pt: 280.0 } }) { mut v =>
+        bloodyui.slider_row(mut v, t, "exposure", "Exposure", s.exposure, exposure, s.rows) { move event => .Exposure(move event) }
+        bloodyui.slider_row(mut v, t, "contrast", "Contrast", s.contrast, contrast, s.rows) { move event => .Contrast(move event) }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let change = match move msg {
+        .Exposure(event) => {
+            let change = s.rows.update(move event, mut cmds)
+            if change is .Some(next) { s.exposure = next.value }
+            change
+        }
+        .Contrast(event) => {
+            let change = s.rows.update(move event, mut cmds)
+            if change is .Some(next) { s.contrast = next.value }
+            change
+        }
+    }
+    // Once for a whole drag, a typed number, a key or a reset.
+    if change is .Some(next) && next.is_final { s.undo.push(Edit { exposure: s.exposure, contrast: s.contrast }) }
+}

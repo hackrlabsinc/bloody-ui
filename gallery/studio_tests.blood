@@ -1,0 +1,100 @@
+namespace gallery
+
+const ROWS: [str; 3] = ["Adjustments", "preview", "panel"]
+
+fn row_part(index: u64, part: str) -> ui.Id { on_page(.SliderRow, ROWS).child(ADJUSTMENTS[index]).child(part) }
+
+/// The middle of the node called `id`.
+fn middle_of(scene: ui.Scene<Msg>, id: ui.Id) -> (f32, f32) {
+    let .Some(rect) = scene.rect_of(id) else { assert false; return (0.0, 0.0) }
+    (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5)
+}
+
+fn send(mut scene: ui.Scene<Msg>, mut s: State, input: ui.Input) {
+    scene.input_with(mut s, input, draw, on)
+    step(mut scene, s)
+}
+
+fn double_click(mut scene: ui.Scene<Msg>, mut s: State, x: f32, y: f32) {
+    for _ in 0..2 {
+        send(mut scene, mut s, .Down { x, y })
+        send(mut scene, mut s, .Up { x, y })
+    }
+}
+
+test "a slider row can be dragged, and a whole drag is one step" {
+    let s = State {}
+    let scene = open_page(mut s, .SliderRow)
+    let (x, y) = middle_of(scene, row_part(4, "track"))
+    send(mut scene, mut s, .Down { x, y })
+    assert s.studio.adjustments[4] == 50.0
+    for i in 0..20 { send(mut scene, mut s, .Move { x: x + i.to_f32(), y: y + 40.0 }) }
+    assert s.studio.adjustments[4] > 60.0
+    assert s.studio.steps == 0
+    send(mut scene, mut s, .Up { x: x + 19.0, y })
+    assert s.studio.steps == 1
+}
+
+test "pressing the thumb of a slider row changes nothing, and a double-click resets it" {
+    let s = State {}
+    s.studio.adjustments[4] = 50.0
+    let scene = open_page(mut s, .SliderRow)
+    let (x, y) = middle_of(scene, row_part(4, "track"))
+    send(mut scene, mut s, .Down { x: x + 4.0, y })
+    send(mut scene, mut s, .Up { x: x + 4.0, y })
+    assert s.studio.adjustments[4] == 50.0 && s.studio.steps == 0
+    send(mut scene, mut s, .Down { x: x + 4.0, y })
+    assert s.studio.adjustments[4] == 40.0 && s.studio.steps == 1
+}
+
+test "the label of a slider row scrubs, and a double-click on it resets the value" {
+    let s = State {}
+    let scene = open_page(mut s, .SliderRow)
+    let (x, y) = middle_of(scene, row_part(3, "label"))
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + 24.0, y })
+    // A tenth of the way through 200 steps.
+    assert s.studio.adjustments[3] == 2.0
+    send(mut scene, mut s, .Up { x: x + 24.0, y })
+    assert s.studio.steps == 1
+    double_click(mut scene, mut s, x, y)
+    assert s.studio.adjustments[3] == 0.0
+}
+
+test "the number of a slider row takes typing" {
+    let s = State {}
+    let scene = open_page(mut s, .SliderRow)
+    let number = row_part(2, "value").child("number")
+    click(mut scene, mut s, number)
+    assert scene.focused() == row_part(2, "value").child("field")
+    type_text(mut scene, mut s, "-1,234")
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert std.f32.abs(s.studio.adjustments[2] + 1.25) < 0.001
+    assert s.studio.steps == 1
+    click(mut scene, mut s, number)
+    type_text(mut scene, mut s, "4")
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert std.f32.abs(s.studio.adjustments[2] + 1.25) < 0.001
+    assert s.studio.steps == 1
+    click(mut scene, mut s, number)
+    press_key(mut scene, mut s, .Up, ui.Mods {})
+    assert std.f32.abs(s.studio.adjustments[2] + 1.2) < 0.001
+    assert s.studio.steps == 2
+}
+
+test "a slider row takes keys" {
+    let s = State {}
+    let scene = open_page(mut s, .SliderRow)
+    focus(mut scene, mut s, row_part(4, "track"))
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    assert s.studio.adjustments[4] == 41.0
+    press_key(mut scene, mut s, .Right, ui.Mods { shift: true })
+    assert s.studio.adjustments[4] == 51.0
+    press_key(mut scene, mut s, .Delete, ui.Mods {})
+    assert s.studio.adjustments[4] == 40.0
+}
+
+test "the pointer shows that a slider row can be scrubbed" {
+    assert cursor_over(.SliderRow, [ROWS[0].clone(), ROWS[1].clone(), ROWS[2].clone(), "Contrast", "label"]) == .Resize
+    assert cursor_over(.SliderRow, [ROWS[0].clone(), ROWS[1].clone(), ROWS[2].clone(), "Contrast", "value", "number"]) == .Resize
+}

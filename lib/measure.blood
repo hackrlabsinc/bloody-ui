@@ -1,0 +1,42 @@
+/// The room a component got. A view can't know it before its layout, so `run` measures it after each
+/// rebuild and draws again when it changed.
+namespace bloodyui
+
+/// `run` finds what to measure by this key, and remembers its place under the others.
+priv const MEASURED: str = "bloodyui-measured"
+priv const MEASURED_PARTS: [str; 4] = ["bloodyui-measured-x", "bloodyui-measured-y", "bloodyui-measured-w", "bloodyui-measured-h"]
+
+/// Where the open stack was in the window in the last frame, which is empty in its first one. Call it
+/// once per stack.
+fn measured_rect<Msg>(mut v: ui.View<Msg>) -> ui.Rect {
+    // Makes a resize of the window rebuild the view, which measures again.
+    let _ = v.width()
+    v.rect(MEASURED, ui.Box { h: .Fill })
+    v.decorative()
+    let parts: [f32; 4] = [0.0; 4]
+    for i in 0..4 {
+        let known = remembered(v.springs, v.scope_id().child(MEASURED_PARTS[i]))
+        parts[i] = v.spring(MEASURED_PARTS[i], known, motion.SNAP)
+    }
+    ui.Rect { x: parts[0], y: parts[1], w: parts[2], h: parts[3] }
+}
+
+/// Remembers the place of everything that uses `measured_rect`. Call it after every rebuild.
+fn measure_rects<Msg>(mut scene: ui.Scene<Msg>) {
+    let has_changed = false
+    for i in 1..scene.slab.v.decl.id.len() {
+        let outer = scene.slab.v.decl.id[scene.slab.v.decl.parent[i].to_u64()]
+        if scene.slab.v.decl.id[i] != outer.child(MEASURED) { continue }
+        let rect = scene.slab.laid.target[i]
+        let parts: [f32; 4] = [rect.x, rect.y, rect.w, rect.h]
+        for part in 0..4 {
+            let id = outer.child(MEASURED_PARTS[part])
+            if std.f32.abs(remembered(scene.slab.v.springs, id) - parts[part]) < 0.01 { continue }
+            for spring in mut scene.slab.v.springs.items {
+                if spring.id == id { spring.track = ui.motion.Track.rest(parts[part]) }
+            }
+            has_changed = true
+        }
+    }
+    if has_changed { scene.invalidate() }
+}

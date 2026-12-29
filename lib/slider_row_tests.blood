@@ -1,0 +1,17 @@
+namespace bloodyui
+
+test "a slider row formats its number" {
+    let o = SliderRowOptions { min: -5.0, max: 5.0, step: 0.05, decimals: 2, shows_plus: true }
+    assert o.format(0.35) == "+0.35"
+    assert o.format(-1.2) == "-1.20"
+    assert o.format(0.0) == "0.00"
+    assert o.format(-0.001) == "0.00"
+}
+
+test "a slider row reads what someone typed" {
+    let o = SliderRowOptions { min: -5.0, max: 5.0, step: 0.05, decimals: 2 }
+    assert o.parse(" +1,5 ") == .Some(1.5)
+    assert o.parse("−9") == .Some(-5.0)
+    assert o.parse("") is .None
+    assert o.parse("abc") is .None
+}

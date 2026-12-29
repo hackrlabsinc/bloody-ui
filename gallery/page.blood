@@ -19,6 +19,7 @@ pub enum Page {
     TagsInput
     TextArea
     Slider
+    SliderRow
     RadioGroup
     Select
     Switch
@@ -50,7 +51,7 @@ pub struct PageGroup {
 pub fn page_groups() -> Vec<PageGroup> {
     [
         PageGroup { title: "Foundations", pages: [.Colors, .Typography, .Icons, .WindowBlur] }
-        PageGroup { title: "Inputs", pages: [.Autocomplete, .Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .Switch, .TagsInput, .TextArea] }
+        PageGroup { title: "Inputs", pages: [.Autocomplete, .Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .SliderRow, .Switch, .TagsInput, .TextArea] }
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
@@ -76,6 +77,7 @@ pub fn Page.title(page: Page) -> str {
         .TagsInput => "Tags input"
         .TextArea => "Text area"
         .Slider => "Slider"
+        .SliderRow => "Slider rows"
         .RadioGroup => "Radio group"
         .Select => "Select"
         .Switch => "Switch"
@@ -128,6 +130,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .TagsInput => .Tag
         .TextArea => .TextAlignStart
         .Slider => .SlidersHorizontal
+        .SliderRow => .SlidersVertical
         .RadioGroup => .CircleDot
         .Select => .ChevronsUpDown
         .Switch => .ToggleRight

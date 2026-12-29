@@ -509,7 +509,7 @@ priv fn draw_column_copy<Msg: std.Storable>(
     }
 }
 
-priv fn positive(x: f32) -> f32 { if x > 0.0 { x } else { 0.0 } }
+fn positive(x: f32) -> f32 { if x > 0.0 { x } else { 0.0 } }
 
 /// Rows selected or found on the left, and the column picker on the right.
 priv fn draw_toolbar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, send: (move TableEvent) -> Msg) {

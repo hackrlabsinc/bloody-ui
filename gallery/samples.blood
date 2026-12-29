@@ -79,6 +79,7 @@ fn check_examples() {
     assert draws(gallery.samples.sidebar.State {}, { s, mut v => gallery.samples.sidebar.draw(s, mut v, t) }) > 0
     assert draws((), { _, mut v => gallery.samples.skeleton.draw<()>(mut v, t) }) > 0
     assert draws(gallery.samples.slider.State {}, { s, mut v => gallery.samples.slider.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.slider_row.State {}, { s, mut v => gallery.samples.slider_row.draw(s, mut v, t) }) > 0
     assert draws((), { _, mut v => gallery.samples.spinner.draw<()>(mut v, t) }) > 0
     assert draws(gallery.samples.switch.State {}, { s, mut v => gallery.samples.switch.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.tabs.State {}, { s, mut v => gallery.samples.tabs.draw(s, mut v, t) }) > 0
