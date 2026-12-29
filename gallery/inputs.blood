@@ -19,6 +19,8 @@ pub enum InputMsg {
     Start(bloodyui.TimeEvent)
     Alarm(bloodyui.TimeEvent)
     Labels(bloodyui.TagsEvent)
+    Note(bloodyui.TextAreaEvent)
+    Bio(bloodyui.TextAreaEvent)
     Volume(f32)
     Rate(f32)
     Owner(bloodyui.AutocompleteEvent)
@@ -46,6 +48,8 @@ pub struct Inputs {
     pub period: bloodyui.DateRangeState = bloodyui.DateRangeState.new(SOME_DAY, bloodyui.CalendarOptions {})
     pub start: bloodyui.TimeState = bloodyui.TimeState.of(.Some(570), false)
     pub alarm: bloodyui.TimeState = bloodyui.TimeState.of(.Some(1290), true)
+    pub note: bloodyui.TextAreaState = bloodyui.TextAreaState {}
+    pub bio: bloodyui.TextAreaState = bloodyui.TextAreaState.of("I design tools for people who write software.\n\nBefore that I built maps, and I still draw one by hand for every city I visit. The best ones show where to get coffee.")
     pub labels: bloodyui.TagsState = bloodyui.TagsState { tags: ["design", "accessibility", "windows"] }
     /// Both autocompletes search this list.
     pub people: bloodyui.OptionList = bloodyui.OptionList {}
@@ -121,6 +125,8 @@ fn Inputs.update(mut s: Inputs, move msg: InputMsg, mut cmds: ui.Cmds<Msg>) {
             cmds.send(.Inputs(.Members(.Search)))
             if s.people.len() < PEOPLE { cmds.after(std.time.millis(1), .Inputs(.LoadPeople)) }
         }
+        .Note(event) => s.note.update(move event, page_column(.TextArea).child("Default").child("preview").child("note"), mut cmds)
+        .Bio(event) => s.bio.update(move event, page_column(.TextArea).child("Error").child("preview").child("bio"), mut cmds)
         .CloseMenus => s.close_menus()
         .Code(event) => { let _ = s.code.update(move event, input_id(.CodeInput, "Code", "code"), mut cmds) }
         .Pin(event) => { let _ = s.pin.update(move event, input_id(.CodeInput, "Four digits", "pin"), mut cmds) }
@@ -276,6 +282,23 @@ fn draw_tags_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let labels = bloodyui.Field { label: "Labels", placeholder: "Add labels" }
     example(mut v, t, "Default") { mut v =>
         bloodyui.tags_input(mut v, t, "labels", labels, s.labels, 320.0, { move event => .Inputs(.Labels(move event)) })
+    }
+}
+
+fn draw_text_area_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let rows = bloodyui.TextAreaRows {}
+    example(mut v, t, "Default") { mut v =>
+        let field = bloodyui.Field { label: "Note", placeholder: "Add a note", description: "Only your team sees this." }
+        bloodyui.text_area(mut v, t, "note", field, s.note, 400.0, rows, { move event => .Inputs(.Note(move event)) })
+    }
+    example(mut v, t, "Error") { mut v =>
+        let field = bloodyui.Field { label: "Bio", error: "Keep it under 100 characters." }
+        let tall = bloodyui.TextAreaRows { min: 4, max: 6 }
+        bloodyui.text_area(mut v, t, "bio", field, s.bio, 400.0, tall, { move event => .Inputs(.Bio(move event)) })
+    }
+    example(mut v, t, "Disabled") { mut v =>
+        let field = bloodyui.Field { label: "Reason", placeholder: "Nothing to explain", is_disabled: true }
+        bloodyui.text_area(mut v, t, "reason", field, bloodyui.TextAreaState {}, 400.0, rows, { move event => .Inputs(.Note(move event)) })
     }
 }
 

@@ -255,3 +255,49 @@ test "only so many picked people show, and the rest are counted" {
     assert rect.h < 130.0
     assert scene.rect_of(box.child("lines").index(2).child("more")) is .Some(_)
 }
+
+fn area_on(title: str, key: str) -> ui.Id { on_page(.TextArea, [title.clone(), "preview", key.clone(), "box", "area"]) }
+
+test "a text area takes lines, and its keys move between them" {
+    let s = State {}
+    let scene = open_page(mut s, .TextArea)
+    let area = area_on("Default", "note")
+    focus(mut scene, mut s, area)
+    type_text(mut scene, mut s, "first line")
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    type_text(mut scene, mut s, "2nd")
+    assert s.inputs.note.value == "first line\n2nd"
+    press_key(mut scene, mut s, .Up, ui.Mods {})
+    type_text(mut scene, mut s, "X")
+    press_key(mut scene, mut s, .Home, ui.Mods {})
+    press_key(mut scene, mut s, .Delete, ui.Mods {})
+    press_key(mut scene, mut s, .End, ui.Mods { cmd: true })
+    press_key(mut scene, mut s, .Backspace, ui.Mods {})
+    press_key(mut scene, mut s, .Space, ui.Mods {})
+    assert s.inputs.note.value == "irXst line\n2n "
+    press_key(mut scene, mut s, .Char { ch: 'a' }, ui.Mods { cmd: true })
+    assert bloodyui.selected_in_area(scene) == .Some(s.inputs.note.value.clone())
+    press_key(mut scene, mut s, .Backspace, ui.Mods {})
+    assert s.inputs.note.value.is_empty()
+}
+
+test "long text wraps, and the view follows the caret until the wheel turns" {
+    let s = State {}
+    s.inputs.note.set("word ".repeat(400))
+    let scene = open_page(mut s, .TextArea)
+    let area = area_on("Default", "note")
+    let .Some(rect) = scene.rect_of(area) else { assert false; return }
+    assert rect.h == 212.0
+    focus(mut scene, mut s, area)
+    press_key(mut scene, mut s, .End, ui.Mods { cmd: true })
+    press_key(mut scene, mut s, .Up, ui.Mods {})
+    let bottom = s.inputs.note.top
+    assert s.inputs.note.is_focused
+    assert bottom > 100.0
+    scene.input_with(mut s, .Wheel { x: rect.x + 50.0, y: rect.y + 50.0, dy: -60.0 }, draw, on)
+    step(mut scene, s)
+    assert s.inputs.note.top == bottom - 60.0
+    click(mut scene, mut s, area)
+    assert s.inputs.note.top == bottom - 60.0
+    assert s.inputs.note.selection.caret > 0 && s.inputs.note.selection.caret < 1800
+}

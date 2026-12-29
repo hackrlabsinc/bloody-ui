@@ -57,6 +57,7 @@ pub enum Icon {
     Table
     Tabs
     Tag
+    TextArea
     TextField
     Toggle
     Trash
@@ -67,14 +68,14 @@ pub enum Icon {
     X
 }
 
-pub const ICONS: [Icon; 62] = [
+pub const ICONS: [Icon; 63] = [
     .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Calendar, .Card, .Check, .ChevronDown,
     .ChevronLeft, .ChevronRight, .ChevronUp, .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .CircleDot,
     .CircleUser, .Clock, .Columns, .Command, .Copy, .Eye, .EyeOff, .Filter,
     .Grip, .Hash, .Inbox, .Info, .Keyboard, .Layers, .Loader, .Lock,
     .Mail, .Message, .Minus, .Moon, .More, .Palette, .PanelLeft, .Phone,
     .Plus, .ProgressBar, .Rectangle, .Rows, .Search, .Settings, .Shapes, .Skeleton,
-    .Sliders, .SquareCheck, .Sun, .Table, .Tabs, .Tag, .TextField, .Toggle,
+    .Sliders, .SquareCheck, .Sun, .Table, .Tabs, .Tag, .TextArea, .TextField, .Toggle,
     .Trash, .TriangleAlert, .Type, .User, .Window, .X,
 ]
 
@@ -200,6 +201,7 @@ priv const TAG: [Segment; 6] = [
 ]
 priv const TEXT_FIELD: [Segment; 2] = [.Box(3.0, 6.0, 21.0, 18.0, 3.0), .Line(8.0, 9.8, 8.0, 14.2)]
 priv const TOGGLE: [Segment; 2] = [.Box(2.0, 6.0, 22.0, 18.0, 6.0), .Arc(16.0, 12.0, 2.2, 0.0, 360.0)]
+priv const TEXT_AREA_ICON: [Segment; 3] = [.Line(4.0, 6.5, 20.0, 6.5), .Line(4.0, 12.0, 20.0, 12.0), .Line(4.0, 17.5, 14.0, 17.5)]
 priv const TYPE: [Segment; 5] = [
     .Line(5.0, 5.5, 19.0, 5.5), .Line(5.0, 5.5, 5.0, 8.5), .Line(19.0, 5.5, 19.0, 8.5), .Line(12.0, 5.5, 12.0, 19.0), .Line(9.5, 19.0, 14.5, 19.0),
 ]
@@ -304,6 +306,7 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui
             .Table => paint_segments(mut c, TABLE_ICON, unit, stroke)
             .Tabs => paint_segments(mut c, TABS_ICON, unit, stroke)
             .Tag => paint_segments(mut c, TAG, unit, stroke)
+            .TextArea => paint_segments(mut c, TEXT_AREA_ICON, unit, stroke)
             .TextField => paint_segments(mut c, TEXT_FIELD, unit, stroke)
             .Toggle => paint_segments(mut c, TOGGLE, unit, stroke)
             .Type => paint_segments(mut c, TYPE, unit, stroke)

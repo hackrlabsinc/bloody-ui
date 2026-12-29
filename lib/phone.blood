@@ -70,19 +70,23 @@ pub fn PhoneState.update<Msg>(mut s: PhoneState, move event: PhoneEvent, input: 
             let at = country_index(s.country)
             let last = COUNTRIES.len() - PICKER_ROWS
             s.picker = CommandState { is_open: true, rows: PICKER_ROWS, highlighted: at, scroll: (if at > last { last } else { at }).to_f32() }
-            cmds.focus(box.child("float").child("menu").child("search").child("field"))
+            cmds.focus(picker_search(box))
         }
         .Pick(.Close) => s.close(box, mut cmds)
         .Pick(pick) => {
+            let is_released = pick is .Drag(pointer) && pointer.kind is .End
             if s.picker.update(move pick, country_commands(), box, mut cmds) is .Some(index) {
                 let digits = digits_of(s.text.value)
                 s.country = COUNTRIES[index].code.clone()
                 s.text.set(s.read(digits))
                 s.close(box, mut cmds)
             }
+            if is_released { cmds.focus(picker_search(box)) }
         }
     }
 }
+
+priv fn picker_search(box: ui.Id) -> ui.Id { box.child("float").child("menu").child("search").child("field") }
 
 /// Closes the list of countries, wherever the focus is.
 pub fn PhoneState.close_menu(mut s: PhoneState) { s.picker = CommandState {} }

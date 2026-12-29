@@ -25,6 +25,7 @@ const RESIZING_MARKER: str = "bloodyui-resizing"
 /// `decorative`, such as the area around a dialog, keeps the arrow.
 pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> Cursor {
     if has_marker(scene, RESIZING_MARKER, .None) || has_marker(scene, RESIZE_MARKER, .Some(scene.hovered())) { return .Resize }
+    if has_marker(scene, TEXT_AREA_NODE, .Some(scene.hovered())) { return .Text }
     let role: Option<ui.engine.Role> = if scene.a11y.node(scene.hovered()) is .Some(node) { .Some(node.role) } else { .None }
     match role {
         .Some(.TextField) => return .Text
@@ -146,6 +147,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
             let handled = event.get(0)
             if handled.kind == 0 { break }
             text_drag.follow(mut scene, before, handled)
+            follow_clipboard(window, mut scene, mut state, handled, draw, on)
             scroll_bars.follow(mut scene, handled)
             // The system takes the pointer for the move, so its release never arrives here.
             if window_drag.follow(scene, handled) && NativeHost.begin_move(window.core.host_handle()) != 0 {
@@ -156,6 +158,23 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
 }
 
 priv const EVENTS_PER_FRAME: u64 = 32
+
+/// Copies, cuts and pastes in a `text_area`. `ui` does so only in its own text fields.
+priv fn follow_clipboard<S, Msg: std.Clone + std.Storable>(
+    window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, event: ui.engine.HostEvent, draw: (S, mut ui.View<Msg>) -> (),
+    on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
+) needs { ui.WindowHost } {
+    let .Some(.Key { key, mods }) = event.input(0.0, 0.0) else { return }
+    let edit = ui.edit_key(key, mods)
+    if !(edit is .Copy || edit is .Cut || edit is .Paste) { return }
+    let .Some(selected) = selected_in_area(scene) else { return }
+    if edit is .Paste {
+        if window.clipboard_read() is .Some(text) && !text.is_empty() { scene.input_with(mut state, .Commit { text }, draw, on) }
+        return
+    }
+    if selected.is_empty() || !window.clipboard_write(selected) { return }
+    if edit is .Cut { scene.input_with(mut state, .Key { key: .Backspace }, draw, on) }
+}
 
 /// The focused text field and its selection.
 fn field_selection<Msg>(scene: ui.Scene<Msg>) -> Option<(ui.Id, Span)> {

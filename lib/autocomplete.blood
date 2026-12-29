@@ -224,7 +224,7 @@ pub fn autocomplete<Msg: std.Storable>(
     let after_tags = v.style(ui.Style { pad: ui.Insets { right: LIST_CONTROLS + TAGS_PAD + 1.0, ..lines.field_place() } })
     let around = v.style(ui.Style { pad: ui.Insets.all(TAGS_PAD + 1.0) })
     let height = lines.height()
-    tags_frame(mut v, t, key, field, width, height, s.is_focused) { mut v =>
+    tall_frame(mut v, t, key, field, width, height, s.is_focused) { mut v =>
         v.row("at", ui.Box { style: after_tags }) { mut v => draw_query(mut v, t, field, s, send) }
         if !s.is_shown {
             // A click anywhere opens the list, also between the values.
@@ -309,18 +309,7 @@ priv fn draw_option_list<Msg: std.Storable>(
 
 priv fn draw_list_scrollbar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: AutocompleteState, o: OptionList, send: (move AutocompleteEvent) -> Msg) {
     let .Some((top, length)) = s.thumb(o) else { return }
-    let thumb = v.style(thumb_style(t))
-    let place = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
-    v.row("side", ui.Box { h: .Fill, justify: .End }) { mut v =>
-        v.rect("grip", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill })
-        v.on_drag { event => .Some(send(.Drag(event))) }
-        v.decorative()
-    }
-    // As wide as the list, so that the thumb shows while the pointer is anywhere over it.
-    v.col("track", ui.Box { style: place, h: .Fill, align: .End }) { mut v =>
-        v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: length } })
-        v.decorative()
-    }
+    draw_side_thumb(mut v, t, top, length) { event => .Some(send(.Drag(event))) }
 }
 
 priv fn draw_option<Msg: std.Storable>(

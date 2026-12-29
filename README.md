@@ -60,6 +60,14 @@ Start both date states with `bloodyui.today()`, and use `CalendarOptions` for th
 
 A `slider` has no state of its own. It sends you the new value, already on one of the steps in its `SliderOptions`.
 
+## Text area
+
+`text_area` takes text with several lines. Your app keeps a `TextAreaState`, passes every `TextAreaEvent` to its `update`, and reads the text from `value`. The field grows with its text from `rows.min` to `rows.max` lines, then scrolls. Enter starts a new line. Ctrl+Enter, or ⌘Enter on a Mac, is left for your app, for example to send a message.
+
+It draws only the lines in view, but wraps the whole text each frame. With 100 KB of text, a frame of the gallery takes about 0.4 ms.
+
+Copying and pasting only works in windows that run with `bloodyui.run`. Text that reads from right to left shows, but the caret and the selection aren't in the right place in it yet.
+
 ## Autocomplete
 
 `autocomplete` searches a list of any length, for one value or several. Your app owns two things:

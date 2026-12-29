@@ -1,0 +1,43 @@
+namespace bloodyui
+
+fn change(mut s: TextAreaState, move kind: TextAreaChange) { s.update(TextAreaEvent { kind: move kind, top: 0.0 }, ui.key("area"), mut ui.Cmds.new<u64>()) }
+
+test "typing is undone by the word, and redone" {
+    let s = TextAreaState {}
+    for key in ["h", "i", " ", "y", "o", "u"] { change(mut s, .Type(key.clone())) }
+    change(mut s, .Type("\n"))
+    assert s.value == "hi you\n"
+    change(mut s, .Undo)
+    change(mut s, .Undo)
+    assert s.value == "hi "
+    change(mut s, .Redo)
+    assert s.value == "hi you" && s.selection.caret == 6
+    change(mut s, .Type("!"))
+    // Something new leaves nothing to redo.
+    change(mut s, .Redo)
+    assert s.value == "hi you!"
+}
+
+test "typing replaces the selection, and undo brings it back" {
+    let s = TextAreaState.of("one two three")
+    change(mut s, .Select(4, 7))
+    change(mut s, .Type("2"))
+    assert s.value == "one 2 three"
+    change(mut s, .Undo)
+    assert s.value == "one two three" && s.selection == Span { anchor: 4, caret: 7 }
+}
+
+test "deleting backwards is undone at once" {
+    let s = TextAreaState.of("abcd")
+    change(mut s, .Erase(3, 4))
+    change(mut s, .Erase(2, 3))
+    assert s.value == "ab"
+    change(mut s, .Undo)
+    assert s.value == "abcd"
+}
+
+test "line breaks from Windows and tabs become ones it can show" {
+    let s = TextAreaState {}
+    change(mut s, .Type("a\r\nb\rc\td"))
+    assert s.value == "a\nb\nc    d"
+}

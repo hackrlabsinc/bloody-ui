@@ -17,7 +17,10 @@ pub enum CommandEvent {
     Previous
     /// The pointer moved onto the match at this position.
     Point(u64)
+    /// The wheel turned by this many points.
     Scroll(f32)
+    /// The scrollbar was pressed or dragged.
+    Drag(ui.DragEvent)
     /// Runs the highlighted match.
     Run
     /// Runs the match at this position.
@@ -33,6 +36,8 @@ pub struct CommandState {
     pub highlighted: u64 = 0
     /// How far the list has scrolled, in rows.
     pub scroll: f32 = 0.0
+    /// `scroll` when a drag of the scrollbar started.
+    grabbed: f32 = 0.0
     /// How many rows show at once.
     pub rows: u64 = 9
 }
@@ -65,10 +70,11 @@ pub fn CommandState.update<Msg>(
             if count > 0 { s.highlight_near(commands, count - 1) }
         }
         .Point(position) => s.highlighted = position
-        .Scroll(points) => {
-            let most = s.hidden_rows(matching(commands, s.query).len()).to_f32()
-            let scroll = s.scroll + points / ROW_HEIGHT
-            s.scroll = if scroll < 0.0 { 0.0 } else if scroll > most { most } else { scroll }
+        .Scroll(points) => s.scroll_to(commands, s.scroll + points / ROW_HEIGHT)
+        .Drag(pointer) => {
+            s.drag(commands, pointer)
+            // Typing goes on where it was.
+            if pointer.kind is .End { cmds.focus(search_field(menu)) }
         }
         .Run => return s.run(commands, s.highlighted, mut cmds)
         .Pick(position) => return s.run(commands, position, mut cmds)
@@ -91,12 +97,26 @@ priv fn CommandState.highlight_near(mut s: CommandState, commands: [Command], by
     let count = matching(commands, s.query).len()
     if count == 0 { return }
     s.highlighted = (s.highlighted + by) % count
-    let first = s.scroll.to_u64()
-    if s.highlighted < first {
-        s.scroll = s.highlighted.to_f32()
-    } else if s.highlighted >= first + s.rows {
-        s.scroll = (s.highlighted + 1 - s.rows).to_f32()
-    }
+    let row = s.highlighted.to_f32()
+    let rows = s.rows.to_f32()
+    if row < s.scroll { s.scroll = row } else if row + 1.0 > s.scroll + rows { s.scroll = row + 1.0 - rows }
+}
+
+priv fn CommandState.scroll_to(mut s: CommandState, commands: [Command], scroll: f32) {
+    s.scroll = clamp_f32(scroll, 0.0, s.hidden_rows(matching(commands, s.query).len()).to_f32())
+}
+
+/// Follows the pointer on the scrollbar. A press next to the thumb brings it there first.
+priv fn CommandState.drag(mut s: CommandState, commands: [Command], pointer: ui.DragEvent) {
+    let hidden = s.hidden_rows(matching(commands, s.query).len()).to_f32()
+    let track = pointer.rect.h
+    let .Some((top, length)) = thumb_span(track, s.rows.to_f32(), hidden, s.scroll) else { return }
+    let room = track - 2.0 * THUMB_INSET - length
+    if pointer.kind is .Start {
+        let y = pointer.y - pointer.rect.y
+        if y < top || y > top + length { s.scroll_to(commands, (y - THUMB_INSET - length * 0.5) / room * hidden) }
+        s.grabbed = s.scroll
+    } else if pointer.kind is .Move { s.scroll_to(commands, s.grabbed + pointer.dy / room * hidden) }
 }
 
 priv fn CommandState.hidden_rows(s: CommandState, count: u64) -> u64 { if count > s.rows { count - s.rows } else { 0 } }
@@ -150,7 +170,7 @@ priv const COMMAND_EMPTY: Class = css("w-full h-16 items-center justify-center")
 
 /// The menu, centered near the top of the window. Draw it last, in a stack that fills the window,
 /// while `state.is_open`. Up and Down move, Enter runs, and Escape or a click outside closes.
-pub fn command_menu<Msg: std.Clone>(
+pub fn command_menu<Msg: std.Clone + std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, state: CommandState, commands: [Command],
     send: (move CommandEvent) -> Msg,
 ) {
@@ -192,7 +212,7 @@ fn draw_command_search<Msg>(mut v: ui.View<Msg>, t: Theme, state: CommandState, 
     }
 }
 
-fn draw_matches<Msg>(
+fn draw_matches<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, state: CommandState, commands: [Command], send: (move CommandEvent) -> Msg,
 ) {
     let matches = matching(commands, state.query)
@@ -204,12 +224,20 @@ fn draw_matches<Msg>(
     }
     let list = COMMAND_LIST.frame(mut v, t)
     let first = state.scroll.to_u64()
-    let end = if matches.len() - first > state.rows { first + state.rows } else { matches.len() }
-    let rows = (end - first).to_f32()
+    let beyond = (state.scroll - first.to_f32()) * ROW_HEIGHT
+    let count = if matches.len() > state.rows { state.rows } else { matches.len() }
+    // The padding scrolls too, so the rows around the ones in view can show there.
+    let from = if first > 0 { first - 1 } else { 0 }
+    let end = if first + count + 2 < matches.len() { first + count + 2 } else { matches.len() }
+    let rows = count.to_f32()
     let height = rows * ROW_HEIGHT + 2.0 * LIST_PADDING
-    let thumb = v.style(thumb_style(t))
-    v.stack("matches", ui.Box { h: .Fixed { pt: height } }) { mut v =>
-        v.col("list", list) { mut v => draw_rows(mut v, t, state, commands, matches, first, end, send) }
+    let strip = height + beyond + (first - from).to_f32() * ROW_HEIGHT
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("matches", ui.Box { style: clip, h: .Fixed { pt: height } }) { mut v =>
+        // Content taller than its parent sticks out at the top, where it is cut off.
+        v.col("above", ui.Box { h: .Fill, justify: .End }) { mut v =>
+            v.col("list", ui.Box { h: .Fixed { pt: strip }, ..list }) { mut v => draw_rows(mut v, t, state, commands, matches, from, end, send) }
+        }
         v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
             match event.kind {
                 .Wheel { dy, .. } => .Send(send(.Scroll(dy)))
@@ -220,11 +248,7 @@ fn draw_matches<Msg>(
         // Low enough to leave the labels of the first and last row alone.
         scroll_fades(mut v, t.popover, 12.0, state.scroll * ROW_HEIGHT, (hidden - state.scroll) * ROW_HEIGHT)
         if thumb_span(height, rows, hidden, state.scroll) is .Some((top, length)) {
-            let inset = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
-            v.col("track", ui.Box { style: inset, h: .Fill, align: .End }) { mut v =>
-                v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: length } })
-                v.decorative()
-            }
+            draw_side_thumb(mut v, t, top, length) { event => .Some(send(.Drag(event))) }
         }
     }
 }

@@ -1,0 +1,109 @@
+/// Wraps text for `text_area`, which needs to know where every character ends up.
+namespace bloodyui
+
+/// Text wrapped into lines.
+struct TextLines {
+    /// Where each line starts, in bytes. A line break belongs to the line before it.
+    starts: Vec<u64> = [0]
+    /// How far each byte is from the start of its line, in points.
+    xs: Vec<f32> = []
+    /// Whether each line ends with a line break, and not because it is full.
+    breaks: Vec<bool> = []
+}
+
+/// The widths of the characters in ASCII, which are looked up once per frame.
+priv const ASCII: u64 = 128
+/// Chinese, Japanese and Korean characters are all about as wide as this one.
+priv const WIDE: str = "中"
+
+/// Wraps `text` at `room` points: between words, or inside one that doesn't fit on a line.
+fn TextLines.of<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, room: f32) -> TextLines {
+    let widths = std.buf.filled<f32>(ASCII, 0.0)
+    for i in 32..ASCII - 1 { widths.set(i, v.measure_text(std.text.from_scalar(i.to_u32()), font)) }
+    let wide = v.measure_text(WIDE, font)
+    let lines = TextLines {}
+    lines.xs.reserve(text.len() + 1)
+    let start: u64 = 0
+    // Where the line can be split, and how far that is from its start.
+    let split: u64 = 0
+    let split_x: f32 = 0.0
+    let x: f32 = 0.0
+    let at: u64 = 0
+    while at < text.len() {
+        let byte = text.byte(at)
+        if byte == 10 {
+            lines.xs.push(x)
+            at += 1
+            lines.end_line(at, true)
+            start = at; split = at; split_x = 0.0; x = 0.0
+            continue
+        }
+        let is_wide = byte >= 0xe3 && byte <= 0xed
+        let end = if byte < 128 { at + 1 } else { ui.edit_step(text, 0, text.len(), at, true, .Grapheme) }
+        let width = if byte < 128 { widths.get(byte.to_u64()) } else if is_wide { wide } else { v.measure_text(text[at..end], font) }
+        // Spaces may stick out, since nobody sees them there.
+        if x + width > room && byte != 32 && at > start {
+            let is_split = split > start
+            if !is_split { split = at; split_x = x }
+            for i in split..at { lines.xs[i] = lines.xs[i] - split_x }
+            lines.end_line(split, false)
+            start = split
+            x -= split_x
+            split_x = 0.0
+        }
+        for _ in at..end { lines.xs.push(x) }
+        x += width
+        at = end
+        if byte == 32 || byte == 45 || is_wide { split = at; split_x = x }
+    }
+    lines.xs.push(x)
+    lines.breaks.push(false)
+    lines
+}
+
+priv fn TextLines.end_line(mut l: TextLines, next: u64, is_break: bool) {
+    l.starts.push(next)
+    l.breaks.push(is_break)
+}
+
+fn TextLines.len(l: TextLines) -> u64 { l.starts.len() }
+
+/// The line that a caret at byte `at` is on. Between two lines, that is the second one.
+fn TextLines.line_of(l: TextLines, at: u64) -> u64 {
+    let low: u64 = 0
+    let high = l.starts.len()
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        if l.starts[middle] <= at { low = middle } else { high = middle }
+    }
+    low
+}
+
+/// The last place for a caret on `line`.
+fn TextLines.end_of(l: TextLines, text: str, line: u64) -> u64 {
+    if line + 1 >= l.len() { return text.len() }
+    let next = l.starts[line + 1]
+    if l.breaks[line] { next - 1 } else { ui.edit_step(text, 0, text.len(), next, false, .Grapheme) }
+}
+
+/// The place for a caret on `line` that is closest to `x`.
+fn TextLines.hit(l: TextLines, text: str, line: u64, x: f32) -> u64 {
+    let at = l.starts[line]
+    let end = l.end_of(text, line)
+    while at < end {
+        let next = ui.edit_step(text, 0, text.len(), at, true, .Grapheme)
+        if next > end || (l.xs[at] + l.xs[next]) * 0.5 > x { break }
+        at = next
+    }
+    at
+}
+
+/// Makes `line` exactly `width` points wide. Its characters are wrapped by their own widths, which
+/// leaves out how some of them move together.
+fn TextLines.fit(mut l: TextLines, text: str, line: u64, width: f32) {
+    let start = l.starts[line]
+    let end = l.end_of(text, line)
+    if end == start || l.xs[end] <= 0.0 { return }
+    let scale = width / l.xs[end]
+    for i in start..end + 1 { l.xs[i] = l.xs[i] * scale }
+}

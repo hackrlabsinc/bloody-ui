@@ -162,7 +162,7 @@ test "arrow keys wrap and scroll the highlight into view" {
     let last = commands().len() - 1
     press(mut scene, mut s, .Up)
     assert s.command.highlighted == last
-    let row = ui.key("root").child("command").child("top").child("panel").child("matches").child("list").index(last)
+    let row = ui.key("root").child("command").child("top").child("panel").child("matches").child("above").child("list").index(last)
     assert scene.rect_of(row) is .Some(_)
     press(mut scene, mut s, .Down)
     assert s.command.highlighted == 0
@@ -172,7 +172,7 @@ test "arrow keys wrap and scroll the highlight into view" {
 test "a clicked command runs, and escape closes the menu" {
     let s = State {}
     let scene = open_menu(mut s)
-    click(mut scene, mut s, ui.key("root").child("command").child("top").child("panel").child("matches").child("list").index(2))
+    click(mut scene, mut s, ui.key("root").child("command").child("top").child("panel").child("matches").child("above").child("list").index(2))
     assert s.page == .Icons
     assert !s.command.is_open
 
@@ -943,4 +943,25 @@ test "a menu and the page behind a dialog are frosted" {
     let style = scene.slab.shown.style[row.to_u64()]
     assert style.overlay && style.frost == 1.0
     assert bloodyui.css("bg-popover/90 backdrop-blur").style(bloodyui.Theme.dark()).frost == 1.0
+}
+
+test "the scrollbar of the command menu can be dragged, and typing goes on after it" {
+    let s = State {}
+    let scene = open_menu(mut s)
+    let list = ui.key("root").child("command").child("top").child("panel").child("matches")
+    let .Some(rect) = scene.rect_of(list.child("side").child("grip")) else { assert false; return }
+    let x = rect.x + rect.w * 0.5
+    scene.input_with(mut s, .Move { x, y: rect.y + 20.0 }, draw, on)
+    scene.input_with(mut s, .Down { x, y: rect.y + 20.0 }, draw, on)
+    scene.input_with(mut s, .Move { x, y: rect.y + 60.0 }, draw, on)
+    step(mut scene, s)
+    let part = s.command.scroll
+    assert part > 0.0 && part < (commands().len() - 9).to_f32()
+    scene.input_with(mut s, .Move { x, y: rect.y + 900.0 }, draw, on)
+    scene.input_with(mut s, .Up { x, y: rect.y + 900.0 }, draw, on)
+    step(mut scene, s)
+    assert s.command.scroll == (commands().len() - 9).to_f32()
+    assert s.command.is_open
+    type_text(mut scene, mut s, "table")
+    assert s.command.query == "table"
 }

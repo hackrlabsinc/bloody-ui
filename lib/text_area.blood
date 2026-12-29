@@ -1,0 +1,501 @@
+/// A text field with several lines.
+namespace bloodyui
+
+/// What a `text_area` reports. Pass each one to `TextAreaState.update`.
+pub struct TextAreaEvent {
+    kind: TextAreaChange
+    /// How far the text was scrolled when it happened.
+    top: f32
+}
+
+enum TextAreaChange {
+    /// Puts this in place of the selection.
+    Type(str)
+    /// Deletes the text between two bytes.
+    Erase(u64, u64)
+    /// Selects from the first byte to the second one, which gets the caret.
+    Select(u64, u64)
+    /// The pointer selected from the first byte to the second one.
+    Press(u64, u64)
+    /// The pointer moved to a byte with its button down.
+    Drag(u64)
+    Release
+    /// Moves the caret to a byte on another line, and remembers how far to the right it wants to be.
+    ToLine { at: u64, x: f32, extend: bool }
+    /// What an input method is writing, and the caret in it.
+    Compose(str, u64)
+    Undo
+    Redo
+    Focused(bool)
+    Scroll
+    /// The scrollbar was pressed.
+    Grab
+    /// The scrollbar was let go.
+    Drop
+}
+
+/// The state of a `text_area`, which the app keeps.
+pub struct TextAreaState {
+    /// The text. Change it with `set`.
+    pub value: str = ""
+    selection: Span = Span {}
+    composed: str = ""
+    composed_caret: u64 = 0
+    /// Where the caret wants to be while it moves through lines.
+    x: Option<f32> = .None
+    top: f32 = 0.0
+    /// `top` when a drag of the scrollbar started.
+    grabbed_top: f32 = 0.0
+    /// Whether the view stays with the caret. The wheel and the scrollbar let go of it.
+    follows_caret: bool = true
+    is_focused: bool = false
+    is_pressed: bool = false
+    undo: Vec<TextEdit> = []
+    redo: Vec<TextEdit> = []
+    /// Whether typing goes on with the last edit, which undo takes back as one.
+    is_typing: bool = false
+}
+
+priv struct TextEdit {
+    at: u64 = 0
+    removed: str = ""
+    added: str = ""
+    /// The selection before it.
+    before: Span = Span {}
+}
+
+priv const UNDO_STEPS: u64 = 500
+
+pub fn TextAreaState.of(text: str) -> TextAreaState {
+    let s = TextAreaState {}
+    s.set(text)
+    s
+}
+
+/// Replaces the text from the app, and forgets what there was to undo.
+pub fn TextAreaState.set(mut s: TextAreaState, text: str) {
+    s.value = clean_lines(text)
+    s.selection = Span { anchor: s.value.len(), caret: s.value.len() }
+    s.composed = ""
+    s.x = .None
+    s.top = 0.0
+    s.follows_caret = false
+    s.undo.clear()
+    s.redo.clear()
+    s.is_typing = false
+}
+
+/// Applies `event`. `input` is the id of the `text_area`, for keyboard focus.
+pub fn TextAreaState.update<Msg>(mut s: TextAreaState, move event: TextAreaEvent, input: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    s.top = event.top
+    let old_x = s.x
+    s.x = .None
+    let kind = move event.kind
+    s.follows_caret = !(kind is .Scroll || kind is .Grab || kind is .Drop || kind is .Focused(_)) || kind is .Focused(_) && s.follows_caret
+    match move kind {
+        .Type(typed) => {
+            s.composed = ""
+            s.replace(s.selection.start(), s.selection.end(), clean_lines(typed))
+        }
+        .Erase(from, to) => if to > from { s.replace(from, to, "") }
+        .Select(anchor, caret) => s.select(anchor, caret)
+        .Press(anchor, caret) => {
+            s.select(anchor, caret)
+            s.is_pressed = true
+        }
+        .Drag(caret) => s.select(s.selection.anchor, caret)
+        .Release => s.is_pressed = false
+        .ToLine { at, x, extend } => {
+            s.select(if extend { s.selection.anchor } else { at }, at)
+            s.x = .Some(x)
+        }
+        .Compose(text, caret) => {
+            s.composed = move text
+            s.composed_caret = caret
+        }
+        .Undo => if !s.undo.is_empty() {
+            let edit = s.undo.remove(s.undo.len() - 1) ?? TextEdit {}
+            s.splice(edit.at, edit.at + edit.added.len(), edit.removed)
+            s.selection = edit.before
+            s.is_typing = false
+            s.redo.push(move edit)
+        }
+        .Redo => if !s.redo.is_empty() {
+            let edit = s.redo.remove(s.redo.len() - 1) ?? TextEdit {}
+            s.splice(edit.at, edit.at + edit.removed.len(), edit.added)
+            let end = edit.at + edit.added.len()
+            s.selection = Span { anchor: end, caret: end }
+            s.is_typing = false
+            s.undo.push(move edit)
+        }
+        .Focused(is_focused) => {
+            s.is_focused = is_focused
+            s.composed = ""
+            s.x = old_x
+        }
+        .Scroll => s.x = old_x
+        .Drop => {
+            s.x = old_x
+            // Typing goes on where it was.
+            cmds.focus(input.child("box").child("area"))
+        }
+        .Grab => {
+            s.grabbed_top = s.top
+            s.x = old_x
+        }
+    }
+}
+
+priv fn TextAreaState.select(mut s: TextAreaState, anchor: u64, caret: u64) {
+    s.selection = Span { anchor, caret }
+    s.composed = ""
+    s.is_typing = false
+}
+
+priv fn TextAreaState.splice(mut s: TextAreaState, from: u64, to: u64, text: str) {
+    s.value = "${s.value[0..from]}${text}${s.value[to..s.value.len()]}"
+}
+
+priv fn TextAreaState.replace(mut s: TextAreaState, from: u64, to: u64, added: str) {
+    let removed = s.value[from..to].clone()
+    if removed.is_empty() && added.is_empty() { return }
+    let before = s.selection
+    s.splice(from, to, added)
+    let caret = from + added.len()
+    s.selection = Span { anchor: caret, caret }
+    s.redo.clear()
+    let is_joined = s.is_typing && s.join_edit(from, to, removed, added)
+    s.is_typing = removed.is_empty() || added.is_empty()
+    if is_joined { return }
+    if s.undo.len() == UNDO_STEPS { let _ = s.undo.remove(0) ?? TextEdit {} }
+    s.undo.push(TextEdit { at: from, removed, added: added.clone(), before })
+}
+
+/// Makes typing go into the edit before it, one word at a time, and also deleting backwards.
+priv fn TextAreaState.join_edit(mut s: TextAreaState, from: u64, to: u64, removed: str, added: str) -> bool {
+    if s.undo.is_empty() { return false }
+    let i = s.undo.len() - 1
+    if removed.is_empty() && s.undo[i].removed.is_empty() {
+        let starts_word = s.undo[i].added.ends_with(" ") && added != " "
+        if from != s.undo[i].at + s.undo[i].added.len() || starts_word || added.contains("\n") { return false }
+        s.undo[i].added.push(added)
+        return true
+    }
+    if added.is_empty() && s.undo[i].added.is_empty() && to == s.undo[i].at {
+        s.undo[i].at = from
+        s.undo[i].removed = "${removed}${s.undo[i].removed}"
+        return true
+    }
+    false
+}
+
+/// `text` with only line breaks that a `text_area` can show, and spaces for tabs.
+priv fn clean_lines(text: str) -> str {
+    let clean = text.clone()
+    if clean.contains("\r") { clean = clean.replace("\r\n", "\n").replace("\r", "\n") }
+    if clean.contains("\t") { clean = clean.replace("\t", "    ") }
+    clean
+}
+
+/// How many lines a `text_area` shows. It grows with its text from `min` to `max`, then scrolls.
+@derive(Copy)
+pub struct TextAreaRows {
+    pub min: u64 = 3
+    pub max: u64 = 10
+}
+
+/// `run` copies the text of this node, which is what is selected.
+const TEXT_AREA_MARKER: str = "bloodyui-text-area"
+/// The pointer is an I-beam over a node with this one in it.
+const TEXT_AREA_NODE: str = "bloodyui-text"
+priv const AREA_TEXT: Class = css("text-[13px] leading-5")
+priv const AREA_HINT: Class = AREA_TEXT.with("w-full text-muted-foreground")
+priv const AREA_LINE: f32 = 20.0
+priv const AREA_PAD_X: f32 = 10.0
+priv const AREA_PAD_Y: f32 = 6.0
+priv const AREA_FADE: f32 = 12.0
+/// Puts the placeholder at the height of the first line, which is centered in its own box.
+priv const HINT_DROP: f32 = 2.0
+priv const CARET_WIDTH: f32 = 1.5
+/// How much of a selected line break shows.
+priv const BREAK_WIDTH: f32 = 5.0
+
+/// What one frame of a `text_area` shows.
+priv struct TextAreaView {
+    text: str
+    lines: TextLines
+    /// The height of the lines in view.
+    height: f32
+    hidden: f32
+    top: f32
+}
+
+/// A field, `width` points wide, for text with several lines. Enter starts a new one.
+pub fn text_area<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: TextAreaState, width: f32, rows: TextAreaRows,
+    send: (move TextAreaEvent) -> Msg,
+) {
+    let font = AREA_TEXT.style(t).font
+    let (from, to) = (s.selection.start(), s.selection.end())
+    let is_composing = !s.composed.is_empty()
+    let shown = if is_composing { "${s.value[0..from]}${s.composed}${s.value[to..s.value.len()]}" } else { s.value.clone() }
+    let lines = TextLines.of(mut v, shown, font, width - 2.0 * AREA_PAD_X)
+    let count = lines.len()
+    let shown_rows = if count < rows.min { rows.min } else if count > rows.max { rows.max } else { count }
+    let height = shown_rows.to_f32() * AREA_LINE
+    let hidden = if count > shown_rows { (count - shown_rows).to_f32() * AREA_LINE } else { 0.0 }
+    let caret = if is_composing { from + s.composed_caret } else { s.selection.caret }
+    let caret_line = lines.line_of(caret)
+    let top = clamp_f32(s.top, 0.0, hidden)
+    if s.follows_caret {
+        let caret_y = caret_line.to_f32() * AREA_LINE
+        top = clamp_f32(top, caret_y + AREA_LINE - height, caret_y)
+    }
+    let view = TextAreaView { text: move shown, lines: move lines, height, hidden, top }
+    tall_frame(mut v, t, key, field, width, height + 2.0 * AREA_PAD_Y, s.is_focused) { mut v =>
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("area", ui.Box { style: clip, h: .Fill }) { mut v =>
+            draw_text_lines(mut v, t, field, s, mut view, caret, caret_line)
+            if !field.is_disabled { v.spacer(TEXT_AREA_NODE, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
+        }
+        v.describe_label(field.label)
+        v.describe(if field.is_disabled { ui.DISABLED } else { 0 }, s.value)
+        if !field.is_disabled {
+            // Makes it focusable.
+            v.on_click(send(TextAreaEvent { kind: .Focused(true), top }))
+            v.on_input_masked(area_input()) { move event =>
+                match area_change(s, view, event) {
+                    .Some((kind, top)) => .Send(send(TextAreaEvent { kind: move kind, top }))
+                    .None => .Pass
+                }
+            }
+        }
+        if hidden > 0.0 { draw_area_scrollbar(mut v, t, s, view, send) }
+    }
+}
+
+fn clamp_f32(value: f32, low: f32, high: f32) -> f32 { if value < low { low } else if value > high { high } else { value } }
+
+priv fn area_input() -> ui.InputMask {
+    ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel).with(.Wheel).with(.Key).with(.Text).with(.Composing).with(.Focus).with(.Blur)
+}
+
+/// Draws the lines in view, on a strip that starts above it.
+priv fn draw_text_lines<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, field: Field, s: TextAreaState, mut view: TextAreaView, caret: u64, caret_line: u64,
+) {
+    let style = v.style(AREA_TEXT.style(t))
+    let font = AREA_TEXT.style(t).font
+    let first = (view.top / AREA_LINE).to_u64()
+    // The padding scrolls too, so a line can show there.
+    let from = if first > 0 { first - 1 } else { 0 }
+    let last = first + (view.height / AREA_LINE).to_u64() + 2
+    let end = if last < view.lines.len() { last } else { view.lines.len() }
+    let above = view.top - from.to_f32() * AREA_LINE
+    let inset = v.style(ui.Style { pad: ui.Insets.xy(AREA_PAD_X, 0.0) })
+    let strip = view.height + 2.0 * AREA_PAD_Y + above
+    let selected = if s.composed.is_empty() { s.selection } else { Span { anchor: caret, caret } }
+    let composed = Span { anchor: s.selection.start(), caret: s.selection.start() + s.composed.len() }
+    if view.text.is_empty() {
+        let around = v.style(ui.Style { pad: ui.Insets.xy(AREA_PAD_X, AREA_PAD_Y + HINT_DROP) })
+        v.col("hint", ui.Box { style: around }) { mut v => text(mut v, t, "text", field.placeholder, AREA_HINT) }
+        v.decorative()
+    }
+    // Content taller than its parent sticks out at the top, where it is cut off.
+    v.col("above", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.col("strip", ui.Box { h: .Fixed { pt: strip } }) { mut v =>
+            v.spacer("pad", .Fill, .Fixed { pt: AREA_PAD_Y })
+            for line in from..end {
+                let start = view.lines.starts[line]
+                let stop = view.lines.end_of(view.text, line)
+                let width = v.measure_text(view.text[start..stop], font)
+                view.lines.fit(view.text, line, width)
+                v.stack_ix(line, ui.Box { style: inset, h: .Fixed { pt: AREA_LINE } }) { mut v =>
+                    let (low, high) = (selected.start(), selected.end())
+                    let is_selected = s.is_focused && low < high && low <= stop && high > start
+                    if is_selected {
+                        let x0 = if low > start { v.measure_text(view.text[start..low], font) } else { 0.0 }
+                        let x1 = if high <= stop { v.measure_text(view.text[start..high], font) } else { width + BREAK_WIDTH }
+                        draw_mark(mut v, "selection", x0, x1 - x0, 0.0, AREA_LINE, SELECTED_TEXT)
+                    }
+                    if stop > start { v.text_box("text", view.text[start..stop], .Fixed { pt: width + 8.0 }, .Fixed { pt: AREA_LINE }, style) }
+                    if composed.caret > composed.anchor && composed.anchor <= stop && composed.caret > start {
+                        let low = if composed.anchor > start { composed.anchor } else { start }
+                        let high = if composed.caret < stop { composed.caret } else { stop }
+                        let x0 = v.measure_text(view.text[start..low], font)
+                        draw_mark(mut v, "composed", x0, v.measure_text(view.text[start..high], font) - x0, AREA_LINE - 3.0, 1.0, t.foreground)
+                    }
+                    if s.is_focused && line == caret_line && !field.is_disabled {
+                        let x = v.measure_text(view.text[start..caret], font)
+                        let edge = view.lines.xs[stop]
+                        draw_mark(mut v, "caret", if x > edge + 4.0 { edge + 4.0 } else { x }, CARET_WIDTH, 2.0, AREA_LINE - 4.0, t.foreground)
+                    }
+                }
+                v.decorative()
+            }
+        }
+    }
+    if view.hidden > 0.0 {
+        let inside = v.style(ui.Style { pad: ui.Insets.all(1.0) })
+        v.stack("fades", ui.Box { style: inside, h: .Fill }) { mut v => scroll_fades(mut v, t.background, AREA_FADE, view.top, view.hidden - view.top) }
+    }
+    if s.is_focused {
+        let chosen = v.style(ui.Style { opacity: 0.0 })
+        v.rect(TEXT_AREA_MARKER, ui.Box { style: chosen, w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } })
+        v.decorative()
+        v.describe(0, view.text[selected.start()..selected.end()])
+    }
+}
+
+priv const SELECTED_TEXT: ui.Color = ui.Color.srgb(88, 132, 255, 0.32)
+
+/// A box on a line, `x` points from its start.
+priv fn draw_mark<Msg>(mut v: ui.View<Msg>, key: str, x: f32, width: f32, y: f32, height: f32, color: ui.Color) {
+    let place = v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
+    let fill = v.style(ui.Style { bg: .Some(color) })
+    v.row(key, ui.Box { style: place, h: .Fill }) { mut v =>
+        v.rect("fill", ui.Box { style: fill, w: .Fixed { pt: width }, h: .Fixed { pt: height } })
+    }
+}
+
+/// What `event` does, and how far the text is scrolled then. `None` leaves the event to others.
+priv fn area_change(s: TextAreaState, view: TextAreaView, event: ui.InputEvent) -> Option<(TextAreaChange, f32)> {
+    let kind: TextAreaChange = match event.kind {
+        .Down { button, clicks } => {
+            if !(button is .Left) { return .None }
+            let at = view.place_at(event.x, event.y)
+            let (from, to) = if clicks % 3 == 2 { view.word_at(at) } else if clicks % 3 == 0 { view.paragraph_at(at) } else { (at, at) }
+            .Press(if event.mods.shift { s.selection.anchor } else { from }, to)
+        }
+        .Move => {
+            if !s.is_pressed { return .None }
+            .Drag(view.place_at(event.x, event.y))
+        }
+        .Up { .. } | .Cancel => .Release
+        .Wheel { dy, .. } => {
+            let top = clamp_f32(view.top + dy, 0.0, view.hidden)
+            if top == view.top { return .None }
+            return .Some((.Scroll, top))
+        }
+        .Text { text } => .Type(text.clone())
+        .Composing { text, caret } => .Compose(text.clone(), caret)
+        .Key { key, .. } => return if key_change(s, view, key, event.mods) is .Some(change) { .Some((move change, view.top)) } else { .None }
+        .Focus => .Focused(true)
+        .Blur => .Focused(false)
+        _ => return .None
+    }
+    .Some((move kind, view.top))
+}
+
+priv fn TextAreaView.place_at(a: TextAreaView, x: f32, y: f32) -> u64 {
+    let down = (y - AREA_PAD_Y + a.top) / AREA_LINE
+    let line = if down < 0.0 { 0 } else { down.to_u64() }
+    if line >= a.lines.len() { return a.text.len() }
+    a.lines.hit(a.text, line, x - AREA_PAD_X)
+}
+
+priv fn TextAreaView.word_at(a: TextAreaView, at: u64) -> (u64, u64) { ui.edit_run(a.text, 0, a.text.len(), at) }
+
+/// The text around `at` up to the line breaks.
+priv fn TextAreaView.paragraph_at(a: TextAreaView, at: u64) -> (u64, u64) {
+    let first = a.lines.line_of(at)
+    let last = first
+    while first > 0 && !a.lines.breaks[first - 1] { first -= 1 }
+    while !a.lines.breaks[last] && last + 1 < a.lines.len() { last += 1 }
+    (a.lines.starts[first], a.lines.end_of(a.text, last))
+}
+
+priv fn key_change(s: TextAreaState, view: TextAreaView, key: ui.KeyIn, mods: ui.Mods) -> Option<TextAreaChange> {
+    // An input method handles these itself.
+    if !s.composed.is_empty() { return .None }
+    let caret = s.selection.caret
+    let (from, to) = (s.selection.start(), s.selection.end())
+    let is_plain = !mods.cmd && !mods.ctrl && !mods.opt
+    let page = (view.height / AREA_LINE).to_u64()
+    match key {
+        .Enter => return if is_plain { .Some(.Type("\n")) } else { .None }
+        .Space => return if is_plain { .Some(.Type(" ")) } else { .None }
+        .Up => return if is_plain { .Some(to_line(s, view, false, 1, mods.shift)) } else { .None }
+        .Down => return if is_plain { .Some(to_line(s, view, true, 1, mods.shift)) } else { .None }
+        .PageUp => return .Some(to_line(s, view, false, page, mods.shift))
+        .PageDown => return .Some(to_line(s, view, true, page, mods.shift))
+        .Home | .End => if mods.cmd {
+            let at = if key is .End { view.text.len() } else { 0 }
+            return .Some(.Select(if mods.shift { s.selection.anchor } else { at }, at))
+        }
+        _ => ()
+    }
+    match ui.edit_key(key, mods) {
+        .Move { unit, right, extend } => {
+            // Without Shift, an arrow goes to that end of the selection.
+            let at = if !extend && from < to && unit is .Grapheme { if right { to } else { from } } else { view.step(caret, right, unit) }
+            .Some(.Select(if extend { s.selection.anchor } else { at }, at))
+        }
+        .Delete { unit, right } => {
+            if from < to { return .Some(.Erase(from, to)) }
+            let at = view.step(caret, right, unit)
+            .Some(if at < caret { .Erase(at, caret) } else { .Erase(caret, at) })
+        }
+        .SelectAll => .Some(.Select(0, view.text.len()))
+        .Undo => .Some(.Undo)
+        .Redo => .Some(.Redo)
+        // `run` does these.
+        .Copy | .Cut | .Paste => .None
+        .Pass => match key {
+            .Char { ch } => if is_plain && ch >= 32 && ch != 127 && !(ch >= 0xF700 && ch <= 0xF8FF) { .Some(.Type(std.text.from_scalar(ch))) } else { .None }
+            _ => .None
+        }
+    }
+}
+
+/// Where the caret goes from `at` in one step, which is to an end of its line for `.Line`.
+priv fn TextAreaView.step(a: TextAreaView, at: u64, right: bool, unit: ui.CaretUnit) -> u64 {
+    if !(unit is .Line) { return ui.edit_step(a.text, 0, a.text.len(), at, right, unit) }
+    let line = a.lines.line_of(at)
+    if right { a.lines.end_of(a.text, line) } else { a.lines.starts[line] }
+}
+
+/// Moves the caret by lines, to the same distance from the left. Past an end it goes to that end.
+priv fn to_line(s: TextAreaState, view: TextAreaView, is_down: bool, by: u64, extend: bool) -> TextAreaChange {
+    let caret = s.selection.caret
+    let line = view.lines.line_of(caret)
+    let x = s.x ?? view.lines.xs[caret]
+    let at = if is_down {
+        if line + 1 >= view.lines.len() { view.text.len() } else {
+            let last = view.lines.len() - 1
+            view.lines.hit(view.text, if line + by > last { last } else { line + by }, x)
+        }
+    } else if line == 0 { 0 } else { view.lines.hit(view.text, if by > line { 0 } else { line - by }, x) }
+    .ToLine { at, x, extend }
+}
+
+priv fn draw_area_scrollbar<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TextAreaState, view: TextAreaView, send: (move TextAreaEvent) -> Msg,
+) {
+    let track = view.height + 2.0 * AREA_PAD_Y
+    let .Some((at, length)) = thumb_span(track, view.height, view.hidden, view.top) else { return }
+    let room = track - 2.0 * THUMB_INSET - length
+    let hidden = view.hidden
+    draw_side_thumb(mut v, t, at, length) { event =>
+        if event.kind is .Start {
+            let y = event.y - event.rect.y
+            let is_beside = y < at || y > at + length
+            let top = if is_beside { clamp_f32((y - THUMB_INSET - length * 0.5) / room * hidden, 0.0, hidden) } else { view.top }
+            .Some(send(TextAreaEvent { kind: .Grab, top }))
+        } else if event.kind is .Move {
+            .Some(send(TextAreaEvent { kind: .Scroll, top: clamp_f32(s.grabbed_top + event.dy / room * hidden, 0.0, hidden) }))
+        } else if event.kind is .End { .Some(send(TextAreaEvent { kind: .Drop, top: view.top })) } else { .None }
+    }
+}
+
+/// The text selected in the focused `text_area` of `scene`, or `None` when the focus is elsewhere.
+fn selected_in_area<Msg>(scene: ui.Scene<Msg>) -> Option<str> {
+    let decl = scene.slab.v.decl
+    let marker = scene.focused().child(TEXT_AREA_MARKER)
+    for mark in decl.marks {
+        if decl.id[mark.node.to_u64()] != marker || mark.decorative { continue }
+        let at = mark.value_at.to_u64()
+        return .Some(std.text.from_utf8_lossy(decl.bytes.view_of()[at..at + mark.value_len.to_u64()]))
+    }
+    .None
+}

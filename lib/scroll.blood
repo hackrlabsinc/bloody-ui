@@ -78,6 +78,23 @@ fn thumb_span(track: f32, shown: f32, hidden: f32, offset: f32) -> Option<(f32, 
     .Some((THUMB_INSET + (length - height) * ui.clamp01(offset / hidden), height))
 }
 
+/// A scrollbar for a list that keeps its own scroll position, over the list in a stack. The thumb is
+/// `top` points down. `on_drag` gets the drags on its side.
+fn draw_side_thumb<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, top: f32, height: f32, on_drag: (ui.DragEvent) -> Option<Msg>) {
+    let thumb = v.style(thumb_style(t))
+    let place = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
+    v.row("side", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.rect("grip", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill })
+        v.on_drag(on_drag)
+        v.decorative()
+    }
+    // As wide as the list, so that the thumb shows while the pointer is anywhere over it.
+    v.col("track", ui.Box { style: place, h: .Fill, align: .End }) { mut v =>
+        v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: height } })
+        v.decorative()
+    }
+}
+
 /// The scrollbar on a view in the last frame.
 @derive(Copy)
 struct ScrollBar {
@@ -146,6 +163,12 @@ fn ScrollBars.fade<Msg>(mut b: ScrollBars, mut scene: ui.Scene<Msg>) {
 priv fn target_opacity<Msg>(scene: ui.Scene<Msg>, bar: ScrollBar, dragged: ui.Id) -> f32 {
     if !dragged.is_none() { return if bar.scroll == dragged { NEAR } else { 0.0 } }
     if bar.view >= scene.slab.shown.presented.len() { return 0.0 }
+    if bar.scroll.is_none() && scene.eph.drag is .Some(drag) {
+        // The thumb of `draw_side_thumb` stays while it is dragged, wherever the pointer goes.
+        let decl = scene.slab.v.decl
+        let list = decl.id[decl.parent[bar.view].to_u64()]
+        if drag.owner.key == list.child("side").child("grip").bits { return NEAR }
+    }
     let view = scene.slab.shown.presented[bar.view]
     let (x, y) = (scene.eph.pointer_x, scene.eph.pointer_y)
     let right = view.x + view.w
