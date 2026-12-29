@@ -81,7 +81,7 @@ A `slider` has no state of its own. It sends you the new value, already on one o
 
 `slider_row` is a slider on one line, with its label on the left and its number on the right, for panels with many of them. Drag the track, or scrub the label or the number sideways. Hold Shift for a finer drag. Click the number to type one, and double-click the label or the thumb to go back to `default_value`.
 
-All rows in a window can share one `SliderRowState`. Its `update` returns the new value, and `is_final` says when to add an undo step, so a whole drag is one:
+All rows in a window can share one `SliderRowState`. Its `update` returns the new value, and `is_final` says when to add an undo step, so a whole drag is one. During a drag, `mods` returns the keys that are held:
 
 ```blood
 .Exposure(event) => if s.rows.update(move event, mut cmds) is .Some(change) {
@@ -143,6 +143,21 @@ Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_it
 `split` puts a pane on the left, right, top or bottom of its content. Drag the edge between them to resize the pane, and click the edge to collapse it or bring it back. The arrow keys move a focused edge. For panes on several sides, draw another `split` in the content of the first.
 
 Keep a `PaneState` for each pane and pass each `PaneEvent` to its `update`. `min_size`, `max_size` and `snap_size` control the drag. Send `.Toggle` to collapse a pane from a button or shortcut.
+
+## Photo grid
+
+`photo_grid` fills its parent with square cells and draws only those in view, so it stays quick with tens of thousands of them. Set `is_strip` in `PhotoGridOptions` for a single row that scrolls sideways. Your function draws each cell, and the grid draws the selection:
+
+```blood
+bloodyui.photo_grid(mut v, t, "photos", s.photos.len(), OPTIONS, s.grid, { mut v, move cell =>
+    v.describe_label(s.photos[cell.index].name)
+    draw_thumbnail(mut v, s.photos[cell.index], cell.size)
+}) { event => .Grid(event) }
+```
+
+Keep a `PhotoGridState` and pass each `PhotoGridEvent` to its `update` with the same count and options. It returns whether the selection changed. Match on `Open`, `Menu` and the `Drag` events for what your app does with photos.
+
+`visible` returns the photos worth loading. `select` replaces the selection, for apps that keep it themselves, and `scroll_to` shows a photo.
 
 ## Collapsible
 

@@ -6,6 +6,8 @@ pub enum StudioMsg {
     Folders(bloodyui.PaneEvent)
     Details(bloodyui.PaneEvent)
     Strip(bloodyui.PaneEvent)
+    Photos(bloodyui.PhotoGridEvent)
+    Recent(bloodyui.PhotoGridEvent)
 }
 
 /// What the pages in this file keep.
@@ -17,6 +19,10 @@ pub struct Studio {
     pub folders: bloodyui.PaneState = bloodyui.PaneState { size: 160.0, min_size: 120.0, max_size: 240.0, snap_size: 160.0 }
     pub details: bloodyui.PaneState = bloodyui.PaneState { size: 180.0, min_size: 140.0, max_size: 260.0, snap_size: 180.0 }
     pub strip: bloodyui.PaneState = bloodyui.PaneState { size: 96.0, min_size: 72.0, max_size: 200.0, snap_size: 96.0 }
+    pub photos: bloodyui.PhotoGridState = bloodyui.PhotoGridState {}
+    pub recent: bloodyui.PhotoGridState = bloodyui.PhotoGridState {}
+    /// The photo that was opened last.
+    pub opened: Option<u64> = .None
 }
 
 fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
@@ -28,6 +34,13 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
         .Folders(event) => s.folders.update(event)
         .Details(event) => s.details.update(event)
         .Strip(event) => s.strip.update(event)
+        .Photos(event) => {
+            if event is .Open(index) { s.opened = .Some(index) }
+            let _ = s.photos.update(event, PHOTOS, photo_options(false))
+        }
+        .Recent(event) => {
+            let _ = s.recent.update(event, PHOTOS, photo_options(true))
+        }
     }
 }
 
@@ -86,4 +99,51 @@ fn draw_split_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             }
         }
     }
+}
+
+/// How many photos the pages show.
+const PHOTOS: u64 = 40_000
+
+fn photo_options(is_strip: bool) -> bloodyui.PhotoGridOptions {
+    if is_strip { bloodyui.PhotoGridOptions { label: "Recent photos", gap: 4.0, pad: 8.0, is_strip } } else { bloodyui.PhotoGridOptions { cell: 104.0 } }
+}
+
+const GRID_FRAME: bloodyui.Class = bloodyui.css("w-full h-[380px] rounded-xl border overflow-hidden")
+const STRIP_FRAME: bloodyui.Class = bloodyui.css("w-full h-24 rounded-xl border overflow-hidden")
+const PHOTO: bloodyui.Class = bloodyui.css("w-full h-full items-center justify-center p-2")
+
+/// Stands in for a photo with a landscape in its own colors.
+fn draw_photo(mut v: ui.View<Msg>, t: bloodyui.Theme, cell: bloodyui.PhotoCell) {
+    let frame = PHOTO.frame(mut v, t)
+    let hue = (cell.index * 47 % 360).to_f32() / 360.0
+    let (sky, ground) = (soft_color(hue, 0.78), soft_color(hue + 0.08, 0.42))
+    let look = v.style(ui.Style { gradient: .Some(ui.Gradient { from: sky, to: ground, vertical: true }), radius: 3.0 })
+    let height = (cell.size - 16.0) * (if cell.index % 3 == 0 { 1.0 } else { 0.68 })
+    v.describe_label("Photo ${cell.index + 1}")
+    v.col("frame", frame) { mut v =>
+        v.rect("picture", ui.Box { style: look, w: if cell.index % 3 == 0 { .Fixed { pt: height * 0.72 } } else { .Fill }, h: .Fixed { pt: height } })
+    }
+}
+
+/// A quiet color. `hue` goes around once from 0 to 1.
+fn soft_color(hue: f32, light: f32) -> ui.Color {
+    let turn = hue * 2.0 * std.f32.PI
+    let parts: [u8; 3] = [0; 3]
+    for i in 0..3 { parts[i] = ((light + 0.14 * std.f32.cos(turn - i.to_f32() * 2.09)) * 255.0).to_u8() }
+    ui.Color.srgb(parts[0], parts[1], parts[2], 1.0)
+}
+
+fn draw_photo_grid_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let (grid, strip) = (GRID_FRAME.frame(mut v, t), STRIP_FRAME.frame(mut v, t))
+    v.col("grid", grid) { mut v =>
+        bloodyui.photo_grid(mut v, t, "photos", PHOTOS, photo_options(false), s.photos, { mut v, move cell => draw_photo(mut v, t, cell) }) { event =>
+            .Studio(.Photos(event))
+        }
+    }
+    v.col("strip", strip) { mut v =>
+        bloodyui.photo_grid(mut v, t, "recent", PHOTOS, photo_options(true), s.recent, { mut v, move cell => draw_photo(mut v, t, cell) }) { event =>
+            .Studio(.Recent(event))
+        }
+    }
+    bloodyui.text(mut v, t, "count", "${s.photos.selected_count()} of ${PHOTOS} selected", BODY_MUTED)
 }

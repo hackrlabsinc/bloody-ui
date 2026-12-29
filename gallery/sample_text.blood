@@ -671,6 +671,32 @@ pub fn on(mut s: State, msg: Msg) {
         .Preview(event) => s.preview.update(event)
     }
 }"##
+        .PhotoGrid => r##"pub struct State {
+    photos: Vec<ui.ImageId> = []
+    grid: bloodyui.PhotoGridState = bloodyui.PhotoGridState {}
+    opened: Option<u64> = .None
+}
+
+@derive(Copy)
+pub enum Msg { Grid(bloodyui.PhotoGridEvent) }
+
+const OPTIONS: bloodyui.PhotoGridOptions = bloodyui.PhotoGridOptions { cell: 180.0 }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.photo_grid(mut v, t, "photos", s.photos.len(), OPTIONS, s.grid, { mut v, move cell =>
+        v.describe_label("Photo ${cell.index + 1}")
+        v.image("photo", ui.Size { w: cell.size, h: cell.size }, s.photos[cell.index])
+    }) { event => .Grid(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Grid(event) => {
+            if event is .Open(index) { s.opened = .Some(index) }
+            let _ = s.grid.update(event, s.photos.len(), OPTIONS)
+        }
+    }
+}"##
         .Tabs => r##"const TABS: [str; 3] = ["Overview", "Activity", "Settings"]
 const BODY: bloodyui.Class = bloodyui.css("text-sm text-muted-foreground")
 

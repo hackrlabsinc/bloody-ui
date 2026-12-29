@@ -1,0 +1,68 @@
+namespace bloodyui
+
+const TEST_ROOM: ui.Size = ui.Size { w: 500.0, h: 400.0 }
+
+fn test_grid() -> PhotoGridState {
+    let s = PhotoGridState {}
+    s.view.set(GridView { room: TEST_ROOM, ..GridView {} })
+    s
+}
+
+fn press_photo(mut s: PhotoGridState, index: u64, mods: ui.Mods) {
+    let o = PhotoGridOptions { cell: 100.0 }
+    let _ = s.update(.Press { index: .Some(index), x: 0.0, y: 0.0, mods }, 1000, o)
+    let _ = s.update(.Lift, 1000, o)
+}
+
+test "a photo grid fills its width with square cells" {
+    let l = GridLayout.of(PhotoGridOptions { cell: 100.0 }, 1000, TEST_ROOM)
+    assert l.columns == 4
+    let (x, y) = l.corner(5)
+    assert l.index_at(x + 1.0, y + 1.0) == .Some(5)
+    assert l.index_at(x - 1.0, y + 1.0) == .None
+    let (right, _) = l.corner(3)
+    assert right + l.size <= TEST_ROOM.w - 11.0
+}
+
+test "a photo grid finds the last of a hundred thousand photos" {
+    let l = GridLayout.of(PhotoGridOptions { cell: 100.0 }, 100_000, TEST_ROOM)
+    let top = l.top_showing(99_999, 0.0)
+    let (x, y) = l.corner(99_999)
+    assert top == l.hidden()
+    assert y - top >= 0.0 && y + l.size - top <= TEST_ROOM.h
+    assert l.index_at(x + l.size * 0.5, y + l.size * 0.5) == .Some(99_999)
+}
+
+test "clicks select one photo, a range, or one more" {
+    let s = test_grid()
+    press_photo(mut s, 5, ui.Mods {})
+    press_photo(mut s, 8, ui.Mods { shift: true })
+    assert s.selected() == [5, 6, 7, 8] && s.active == .Some(8)
+    press_photo(mut s, 3, ui.Mods { shift: true })
+    assert s.selected() == [3, 4, 5]
+    press_photo(mut s, 70, ui.Mods { ctrl: true })
+    press_photo(mut s, 4, ui.Mods { ctrl: true })
+    assert s.selected() == [3, 5, 70] && s.active == .Some(5)
+    press_photo(mut s, 70, ui.Mods {})
+    assert s.selected() == [70]
+}
+
+test "a selection from the app needs no event" {
+    let s = test_grid()
+    s.select([2, 900], .Some(900))
+    assert s.selected_count() == 2 && s.is_selected(900) && s.active == .Some(900)
+    press_photo(mut s, 902, ui.Mods { shift: true })
+    assert s.selected() == [900, 901, 902]
+}
+
+test "keys move through a photo grid" {
+    let s = test_grid()
+    let o = PhotoGridOptions { cell: 100.0 }
+    s.select([1], .Some(1))
+    let steps: [(ui.KeyIn, u64); 6] = [(.Down, 5), (.Right, 6), (.Up, 2), (.PageDown, 14), (.End, 997), (.Home, 0)]
+    for (key, index) in steps {
+        let _ = s.update(.Key { key, mods: ui.Mods {} }, 998, o)
+        assert s.active == .Some(index)
+    }
+    assert s.selected() == [0]
+}

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `run_with`, a `run` that calls your function before each frame, to collect results of background tasks or upload images.
 - `slider_row`, a slider on one line with a number that can be typed and scrubbed, for panels with many of them.
 - `split`, a pane on any side of its content that resizes and collapses.
+- `photo_grid`, a grid or strip of tens of thousands of photos with a selection, a box that selects, drags and keys.
 - `Cursor.ResizeRow`, for edges that move up and down.
 - `blood run gallery.shot.main` saves a picture of a gallery page without opening a window.
 

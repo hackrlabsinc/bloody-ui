@@ -83,9 +83,9 @@ fn SliderRowOptions.parse(o: SliderRowOptions, typed: str) -> Option<f32> {
 /// What a `slider_row` reports. Pass each one to `SliderRowState.update`.
 pub enum SliderRowEvent {
     /// The pointer went down at `x`, where the row has `value`. A press next to the thumb changes it.
-    Grab { row: ui.Id, share: f32, value: f32, x: f32, is_change: bool }
+    Grab { row: ui.Id, share: f32, value: f32, x: f32, is_change: bool, mods: ui.Mods }
     /// The pointer moved to `x`. `share` of the track isn't limited.
-    Slide { share: f32, value: f32, x: f32 }
+    Slide { share: f32, value: f32, x: f32, mods: ui.Mods }
     Release
     /// A key set the value, or a double-click reset it.
     Set(f32)
@@ -109,7 +109,7 @@ pub struct SliderChange {
 }
 
 @derive(Copy)
-priv struct RowDrag { row: ui.Id, share: f32, value: f32, x: f32, has_changed: bool }
+priv struct RowDrag { row: ui.Id, share: f32, value: f32, x: f32, has_changed: bool, mods: ui.Mods }
 
 /// What someone is doing to a `slider_row`. All rows in a window can share one.
 pub struct SliderRowState {
@@ -122,14 +122,14 @@ pub struct SliderRowState {
 /// Applies `event`, and returns the new value if there is one.
 pub fn SliderRowState.update<Msg>(mut s: SliderRowState, move event: SliderRowEvent, mut cmds: ui.Cmds<Msg>) -> Option<SliderChange> {
     match move event {
-        .Grab { row, share, value, x, is_change } => {
-            s.drag = .Some(RowDrag { row, share, value, x, has_changed: is_change })
+        .Grab { row, share, value, x, is_change, mods } => {
+            s.drag = .Some(RowDrag { row, share, value, x, has_changed: is_change, mods })
             if is_change { return .Some(SliderChange { value, is_final: false }) }
         }
-        .Slide { share, value, x } => {
+        .Slide { share, value, x, mods } => {
             let .Some(drag) = s.drag else { return .None }
             let is_new = value != drag.value
-            s.drag = .Some(RowDrag { row: drag.row, share, value, x, has_changed: drag.has_changed || is_new })
+            s.drag = .Some(RowDrag { row: drag.row, share, value, x, has_changed: drag.has_changed || is_new, mods })
             if is_new { return .Some(SliderChange { value, is_final: false }) }
         }
         .Release => {
@@ -162,6 +162,11 @@ pub fn SliderRowState.update<Msg>(mut s: SliderRowState, move event: SliderRowEv
         }
     }
     .None
+}
+
+/// The keys held during a drag, as of its last event, which are none without a drag.
+pub fn SliderRowState.mods(s: SliderRowState) -> ui.Mods {
+    if s.drag is .Some(drag) { drag.mods } else { ui.Mods {} }
 }
 
 /// What the pointer holds in the row called `row`.
@@ -253,17 +258,17 @@ priv fn slider_keys<Msg: std.Storable>(mut v: ui.View<Msg>, value: f32, options:
 priv fn slide<Msg: std.Storable>(
     mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, send: (move SliderRowEvent) -> Msg,
 ) {
-    v.on_input_masked(ui.InputMask.pointer()) { move event =>
+    v.on_input_masked(ui.InputMask.pointer().with(.Mods)) { move event =>
         let room = positive(event.rect.w - ROW_THUMB)
         match event.kind {
             .Down { button: .Left, clicks } => {
                 let thumb = ROW_THUMB * 0.5 + options.share(value) * room
                 let is_on_thumb = std.f32.abs(event.x - thumb) <= ROW_THUMB * 0.5 + 2.0
                 if is_on_thumb && clicks == 2 { return .Send(send(.Set(options.default_value))) }
-                if is_on_thumb || room == 0.0 { return .Send(send(.Grab { row, share: options.share(value), value, x: event.x, is_change: false })) }
+                if is_on_thumb || room == 0.0 { return .Send(send(.Grab { row, share: options.share(value), value, x: event.x, is_change: false, mods: event.mods })) }
                 let share = ui.clamp01((event.x - ROW_THUMB * 0.5) / room)
                 let there = options.snap(options.value_at(share))
-                .Send(send(.Grab { row, share, value: there, x: event.x, is_change: there != value }))
+                .Send(send(.Grab { row, share, value: there, x: event.x, is_change: there != value, mods: event.mods }))
             }
             _ => drag_reply(event, options, held, room, send)
         }
@@ -275,12 +280,12 @@ priv fn scrub<Msg: std.Storable>(
     mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, opens: bool,
     send: (move SliderRowEvent) -> Msg,
 ) {
-    v.on_input_masked(ui.InputMask.pointer()) { move event =>
+    v.on_input_masked(ui.InputMask.pointer().with(.Mods)) { move event =>
         match event.kind {
             .Down { button: .Left, clicks } => {
                 if clicks == 2 && !opens && event.mods.shift && options.has_auto { return .Send(send(.Auto)) }
                 if clicks == 2 && !opens { return .Send(send(.Set(options.default_value))) }
-                .Send(send(.Grab { row, share: options.share(value), value, x: event.x, is_change: false }))
+                .Send(send(.Grab { row, share: options.share(value), value, x: event.x, is_change: false, mods: event.mods }))
             }
             .Up { .. } => {
                 if opens && held is .Some(drag) && !drag.has_changed { return .Send(open_event(row, value, options, send)) }
@@ -305,8 +310,10 @@ priv fn drag_reply<Msg: std.Storable>(
             if length == 0.0 { return .Take }
             let speed = (if event.mods.shift { FINE } else { 1.0 }) / length
             let share = drag.share + (event.x - drag.x) * speed
-            .Send(send(.Slide { share, value: options.snap(options.value_at(share)), x: event.x }))
+            .Send(send(.Slide { share, value: options.snap(options.value_at(share)), x: event.x, mods: event.mods }))
         }
+        // A key went down or up while the pointer rests.
+        .Mods => if held is .Some(drag) { .Send(send(.Slide { share: drag.share, value: drag.value, x: drag.x, mods: event.mods })) } else { .Pass }
         .Up { .. } | .Cancel => if held is .Some(_) { .Send(send(.Release)) } else { .Pass }
         _ => .Pass
     }

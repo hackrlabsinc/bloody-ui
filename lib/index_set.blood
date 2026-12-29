@@ -1,0 +1,45 @@
+/// A set of row numbers that stays quick with a hundred thousand of them.
+namespace bloodyui
+
+struct IndexSet {
+    /// One bit for each row.
+    words: Vec<u64> = []
+    count: u64 = 0
+}
+
+fn IndexSet.has(s: IndexSet, index: u64) -> bool {
+    let word = index / 64
+    word < s.words.len() && (s.words[word] >> (index % 64)) & 1 == 1
+}
+
+fn IndexSet.set(mut s: IndexSet, index: u64, is_in: bool) {
+    if s.has(index) == is_in { return }
+    let word = index / 64
+    if s.words.len() <= word {
+        s.words.reserve(word + 1 - s.words.len())
+        for _ in s.words.len()..word + 1 { s.words.push(0) }
+    }
+    s.words[word] = s.words[word] ^ (1 << (index % 64))
+    s.count = if is_in { s.count + 1 } else { s.count - 1 }
+}
+
+fn IndexSet.clear(mut s: IndexSet) {
+    s.words.clear()
+    s.count = 0
+}
+
+/// Adds every row from `first` to `last`, whichever comes first.
+fn IndexSet.add_range(mut s: IndexSet, first: u64, last: u64) {
+    let (from, to) = if first < last { (first, last) } else { (last, first) }
+    for index in from..to + 1 { s.set(index, true) }
+}
+
+/// The rows, from low to high.
+fn IndexSet.items(s: IndexSet) -> Vec<u64> {
+    let out = Vec.with_capacity<u64>(s.count)
+    for word in 0..s.words.len() {
+        if s.words[word] == 0 { continue }
+        for bit in 0..64 { if (s.words[word] >> bit) & 1 == 1 { out.push(word * 64 + bit) } }
+    }
+    out
+}

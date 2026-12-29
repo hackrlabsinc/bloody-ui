@@ -1,0 +1,559 @@
+/// A grid, or a strip, of square cells for tens of thousands of photos. It draws only the ones in
+/// view, and has the selection that people know from their file manager.
+namespace bloodyui
+
+pub struct PhotoGridOptions {
+    /// Names the grid for screen readers.
+    pub label: str = "Photos"
+    /// The size that cells aim for. They grow until they fill each row.
+    pub cell: f32 = 160.0
+    pub gap: f32 = 8.0
+    /// The space around all cells.
+    pub pad: f32 = 12.0
+    /// Whether it is one row that scrolls sideways, with cells as tall as there is room.
+    pub is_strip: bool = false
+}
+
+/// A cell that `photo_grid` asks the app to draw.
+@derive(Copy)
+pub struct PhotoCell {
+    pub index: u64
+    /// Its width and height.
+    pub size: f32
+    pub is_selected: bool
+    /// Whether keys move from it, and whatever edits one photo edits this one.
+    pub is_active: bool
+    pub is_hovered: bool
+}
+
+/// What a `photo_grid` reports. Pass each one to `PhotoGridState.update`. Points are in the window.
+@derive(Copy)
+pub enum PhotoGridEvent {
+    /// A double-click on a photo, or Enter.
+    Open(u64)
+    /// A right click, on a photo unless `index` is `None`.
+    Menu { index: Option<u64>, x: f32, y: f32 }
+    /// The selected photos are dragged, until `DragDrop` or `DragCancel`.
+    DragStart { x: f32, y: f32 }
+    DragMove { x: f32, y: f32 }
+    DragDrop { x: f32, y: f32 }
+    DragCancel
+    /// The pointer went down, at a point in the grid.
+    Press { index: Option<u64>, x: f32, y: f32, mods: ui.Mods }
+    /// The box that selects went to a point in the grid.
+    Stretch { x: f32, y: f32 }
+    Lift
+    /// A click gave it keyboard focus.
+    Focus
+    Hover(Option<u64>)
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    ScrollTo(f32)
+    /// The scrollbar was grabbed after scrolling this far.
+    GrabAt(f32)
+}
+
+/// What the grid drew last, which `draw` writes and `update` reads.
+@derive(Copy)
+priv struct GridView {
+    room: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+    /// How far it has scrolled.
+    top: f32 = 0.0
+    /// The distance between cells, and how many are next to each other.
+    step: f32 = 0.0
+    columns: u64 = 0
+    first: u64 = 0
+    end: u64 = 0
+    /// The first photo that isn't cut off at the start.
+    shown: u64 = 0
+    /// A photo to scroll to in the next frame.
+    reveal: Option<u64> = .None
+}
+
+/// What the pointer went down on.
+@derive(Copy)
+priv struct GridPress {
+    index: Option<u64>
+    x: f32
+    y: f32
+    /// Whether a click selects only this photo. A press can also start to drag the selection.
+    picks_on_lift: bool = false
+}
+
+/// The box from where the pointer went down to where it is, in the scrolled content.
+@derive(Copy)
+priv struct GridBox { from_x: f32, from_y: f32, x: f32, y: f32 }
+
+/// The selection and scroll position of a `photo_grid`, which the app keeps.
+pub struct PhotoGridState {
+    /// The photo that was picked last.
+    pub active: Option<u64> = .None
+    selection: IndexSet = IndexSet {}
+    /// Where a range that Shift selects starts.
+    anchor: Option<u64> = .None
+    hovered: Option<u64> = .None
+    press: Option<GridPress> = .None
+    stretch: Option<GridBox> = .None
+    /// The selection before the box started, which it adds to.
+    before: Vec<u64> = []
+    is_dragging: bool = false
+    /// How far it had scrolled when the scrollbar was grabbed.
+    grabbed: f32 = 0.0
+    view: std.cell.Cell<GridView> = new_grid_view()
+}
+
+priv fn new_grid_view() -> std.cell.Cell<GridView> { std.cell.Cell.new(GridView {}) }
+
+pub fn PhotoGridState.is_selected(s: PhotoGridState, index: u64) -> bool { s.selection.has(index) }
+pub fn PhotoGridState.selected(s: PhotoGridState) -> Vec<u64> { s.selection.items() }
+pub fn PhotoGridState.selected_count(s: PhotoGridState) -> u64 { s.selection.count }
+
+/// Whether the selected photos are being dragged.
+pub fn PhotoGridState.is_dragging(s: PhotoGridState) -> bool { s.is_dragging }
+
+/// Selects exactly `indices`, for an app that keeps the selection itself. Call it whenever that
+/// changes, or before every frame. It doesn't scroll.
+pub fn PhotoGridState.select(mut s: PhotoGridState, indices: [u64], active: Option<u64>) {
+    s.selection.clear()
+    for index in indices { s.selection.set(index, true) }
+    if s.active != active { s.anchor = active }
+    s.active = active
+}
+
+/// Scrolls as little as it takes to show a photo.
+pub fn PhotoGridState.scroll_to(mut s: PhotoGridState, index: u64) {
+    s.view.set(GridView { reveal: .Some(index), ..s.view.get() })
+}
+
+/// The photos worth loading, from the first to one past the last: those in view as of the last
+/// frame, and a bit more on both sides.
+pub fn PhotoGridState.visible(s: PhotoGridState) -> (u64, u64) {
+    let view = s.view.get()
+    (view.first, view.end)
+}
+
+/// Where each cell goes.
+@derive(Copy)
+struct GridLayout {
+    is_strip: bool
+    count: u64
+    /// How many cells are next to each other across the direction it scrolls in.
+    columns: u64
+    size: f32
+    step: f32
+    /// Where the first cell starts, along the side that doesn't scroll.
+    start: f32
+    pad: f32
+    /// How long the view is in the direction it scrolls in.
+    length: f32
+}
+
+fn GridLayout.of(o: PhotoGridOptions, count: u64, room: ui.Size) -> GridLayout {
+    if o.is_strip {
+        let size = positive(room.h - 2.0 * o.pad)
+        return GridLayout { is_strip: true, count, columns: 1, size, step: size + o.gap, start: o.pad, pad: o.pad, length: room.w }
+    }
+    let width = positive(room.w - 2.0 * o.pad)
+    let fits = ((width + o.gap) / (o.cell + o.gap)).to_u64()
+    let columns: u64 = if fits > 0 { fits } else { 1 }
+    // On half points, so that every cell is as sharp.
+    let size = std.f32.floor(positive((width + o.gap) / columns.to_f32() - o.gap) * 2.0) * 0.5
+    let rest = width - columns.to_f32() * (size + o.gap) + o.gap
+    GridLayout { is_strip: false, count, columns, size, step: size + o.gap, start: o.pad + std.f32.floor(rest) * 0.5, pad: o.pad, length: room.h }
+}
+
+/// How many rows there are, which are columns in a strip.
+fn GridLayout.lines(l: GridLayout) -> u64 { (l.count + l.columns - 1) / l.columns }
+
+/// How far it can scroll.
+fn GridLayout.hidden(l: GridLayout) -> f32 {
+    if l.count == 0 { return 0.0 }
+    positive(l.lines().to_f32() * l.step - (l.step - l.size) + 2.0 * l.pad - l.length)
+}
+
+/// The top left corner of a cell in the scrolled content.
+fn GridLayout.corner(l: GridLayout, index: u64) -> (f32, f32) {
+    let along = l.pad + (index / l.columns).to_f32() * l.step
+    let across = l.start + (index % l.columns).to_f32() * l.step
+    if l.is_strip { (along, across) } else { (across, along) }
+}
+
+/// The photo at a point of the scrolled content, or `None` between them.
+fn GridLayout.index_at(l: GridLayout, x: f32, y: f32) -> Option<u64> {
+    if l.size <= 0.0 { return .None }
+    let (along, across) = if l.is_strip { (x - l.pad, y - l.start) } else { (y - l.pad, x - l.start) }
+    if along < 0.0 || across < 0.0 { return .None }
+    let (line, column) = ((along / l.step).to_u64(), (across / l.step).to_u64())
+    let is_between = along - line.to_f32() * l.step > l.size || across - column.to_f32() * l.step > l.size
+    let index = line * l.columns + column
+    if is_between || column >= l.columns || index >= l.count { .None } else { .Some(index) }
+}
+
+/// Every photo that a box in the scrolled content touches.
+fn GridLayout.inside(l: GridLayout, box: GridBox) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if l.count == 0 || l.step <= 0.0 { return out }
+    let (left, right) = if box.from_x < box.x { (box.from_x, box.x) } else { (box.x, box.from_x) }
+    let (top, bottom) = if box.from_y < box.y { (box.from_y, box.y) } else { (box.y, box.from_y) }
+    let (from, to) = if l.is_strip { (left, right) } else { (top, bottom) }
+    let first = (positive(from - l.pad) / l.step).to_u64()
+    let last = (positive(to - l.pad) / l.step).to_u64()
+    for line in first..last + 1 {
+        for column in 0..l.columns {
+            let index = line * l.columns + column
+            if index >= l.count { break }
+            let (x, y) = l.corner(index)
+            if x < right && x + l.size > left && y < bottom && y + l.size > top { out.push(index) }
+        }
+    }
+    out
+}
+
+/// How far to scroll so that `index` shows, from `top`.
+fn GridLayout.top_showing(l: GridLayout, index: u64, top: f32) -> f32 {
+    let start = (index / l.columns).to_f32() * l.step
+    let end = start + l.size + 2.0 * l.pad - l.length
+    // A cell larger than the view shows its start.
+    let next = if start < top || end > start { start } else if end > top { end } else { top }
+    clamp_f32(next, 0.0, l.hidden())
+}
+
+/// `by` photos before `index`, or the first one in the same column.
+priv fn GridLayout.back(l: GridLayout, index: u64, by: u64) -> u64 { if index >= by { index - by } else { index % l.columns } }
+
+/// Where a key goes from `index`, or `None` for a key that doesn't move.
+fn GridLayout.moved(l: GridLayout, index: u64, key: ui.KeyIn) -> Option<u64> {
+    if l.count == 0 { return .None }
+    let last = l.count - 1
+    let page = (positive(l.length - 2.0 * l.pad) / l.step).to_u64() * l.columns
+    let next: u64 = match key {
+        .Left => if index > 0 { index - 1 } else { 0 }
+        .Right => index + 1
+        .Up => if l.is_strip { return .None } else { l.back(index, l.columns) }
+        // From the row above a shorter last one, down goes to the end.
+        .Down => if l.is_strip { return .None } else if index / l.columns == last / l.columns { index } else { index + l.columns }
+        .PageUp => l.back(index, page)
+        .PageDown => index + page
+        .Home => 0
+        .End => last
+        _ => return .None
+    }
+    .Some(if next > last { last } else { next })
+}
+
+/// Applies `event` to a grid of `count` photos, and returns whether the selection changed.
+pub fn PhotoGridState.update(mut s: PhotoGridState, event: PhotoGridEvent, count: u64, options: PhotoGridOptions) -> bool {
+    let view = s.view.get()
+    let l = GridLayout.of(options, count, view.room)
+    match event {
+        .Open(index) => {
+            s.press = .None
+            return s.pick(index)
+        }
+        .Menu { index, .. } => {
+            s.press = .None
+            // A menu on the selection is about all of it.
+            if index is .Some(i) && !s.selection.has(i) { return s.pick(i) }
+        }
+        .Press { index, x, y, mods } => return s.press_at(index, x, y, mods)
+        .DragStart { .. } => { s.is_dragging = true; s.press = .None }
+        .DragMove { .. } | .Focus => ()
+        .DragDrop { .. } | .DragCancel => { s.is_dragging = false; s.press = .None; s.stretch = .None }
+        .Stretch { x, y } => return s.stretch_to(l, x, y)
+        .Lift => {
+            let press = s.press
+            s.press = .None
+            s.stretch = .None
+            if press is .Some(down) && down.picks_on_lift && down.index is .Some(index) { return s.pick(index) }
+        }
+        .Hover(index) => s.hovered = index
+        .ScrollTo(top) => s.view.set(GridView { top: clamp_f32(top, 0.0, l.hidden()), reveal: .None, ..view })
+        .GrabAt(top) => {
+            s.grabbed = top
+            s.view.set(GridView { top: clamp_f32(top, 0.0, l.hidden()), reveal: .None, ..view })
+        }
+        .Key { key, mods } => return s.press_key(l, key, mods)
+    }
+    false
+}
+
+/// Selects one photo and nothing else. Returns whether that is a change.
+priv fn PhotoGridState.pick(mut s: PhotoGridState, index: u64) -> bool {
+    let is_new = s.active != .Some(index) || s.selection.count != 1 || !s.selection.has(index)
+    s.selection.clear()
+    s.selection.set(index, true)
+    s.active = .Some(index)
+    s.anchor = .Some(index)
+    is_new
+}
+
+/// Selects everything from the anchor to `index`.
+priv fn PhotoGridState.extend_to(mut s: PhotoGridState, index: u64, keeps: bool) -> bool {
+    let from = s.anchor ?? s.active ?? index
+    if !keeps { s.selection.clear() }
+    s.selection.add_range(from, index)
+    s.anchor = .Some(from)
+    s.active = .Some(index)
+    true
+}
+
+priv fn PhotoGridState.press_at(mut s: PhotoGridState, index: Option<u64>, x: f32, y: f32, mods: ui.Mods) -> bool {
+    let adds = mods.cmd || mods.ctrl
+    s.press = .Some(GridPress { index, x, y })
+    let .Some(at) = index else {
+        // From between the photos, a drag draws a box.
+        let had_any = s.selection.count > 0
+        if !adds && !mods.shift { s.selection.clear(); s.active = .None; s.anchor = .None }
+        s.before = s.selection.items()
+        return had_any && s.selection.count == 0
+    }
+    if mods.shift { return s.extend_to(at, adds) }
+    if adds {
+        s.selection.set(at, !s.selection.has(at))
+        s.anchor = .Some(at)
+        s.active = if s.selection.has(at) { .Some(at) } else if s.selection.count == 0 { .None } else { s.nearest_selected(at) }
+        return true
+    }
+    if !s.selection.has(at) || s.selection.count == 1 { return s.pick(at) }
+    // One of several, which might all be dragged.
+    s.press = .Some(GridPress { index, x, y, picks_on_lift: true })
+    let is_new = s.active != .Some(at)
+    s.active = .Some(at)
+    s.anchor = .Some(at)
+    is_new
+}
+
+priv fn PhotoGridState.nearest_selected(s: PhotoGridState, index: u64) -> Option<u64> {
+    let last = s.selection.words.len() * 64
+    for distance in 1..last + index + 1 {
+        if s.selection.has(index + distance) { return .Some(index + distance) }
+        if distance <= index && s.selection.has(index - distance) { return .Some(index - distance) }
+    }
+    .None
+}
+
+priv fn PhotoGridState.stretch_to(mut s: PhotoGridState, l: GridLayout, x: f32, y: f32) -> bool {
+    let .Some(press) = s.press else { return false }
+    let view = s.view.get()
+    let started = s.stretch is .Some(_)
+    let origin = if s.stretch is .Some(box) { (box.from_x, box.from_y) } else if l.is_strip { (press.x + view.top, press.y) } else { (press.x, press.y + view.top) }
+    // Past an edge, the pointer pulls more photos into view.
+    let along = if l.is_strip { x } else { y }
+    let pull = if along < 0.0 { along } else if along > l.length { along - l.length } else { 0.0 }
+    let top = clamp_f32(view.top + pull * 0.5, 0.0, l.hidden())
+    s.view.set(GridView { top, reveal: .None, ..view })
+    let (from_x, from_y) = origin
+    let box = GridBox { from_x, from_y, x: if l.is_strip { x + top } else { x }, y: if l.is_strip { y } else { y + top } }
+    s.stretch = .Some(box)
+    let count = s.selection.count
+    let inside = l.inside(box)
+    s.selection.clear()
+    for index in s.before { s.selection.set(index, true) }
+    for index in inside { s.selection.set(index, true) }
+    if s.active is .Some(active) && !s.selection.has(active) { s.active = .None }
+    if s.active is .None && inside.len() > 0 { s.active = .Some(inside[0]); s.anchor = s.active }
+    !started || count != s.selection.count
+}
+
+priv fn PhotoGridState.press_key(mut s: PhotoGridState, l: GridLayout, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    if key == (ui.KeyIn.Char { ch: 'a' }) {
+        if l.count == 0 { return false }
+        s.selection.add_range(0, l.count - 1)
+        if s.active is .None { s.active = .Some(0) }
+        return true
+    }
+    // Without an active photo, the arrows start with the first one in view.
+    let is_jump = key == .Home || key == .End
+    let next: Option<u64> = if s.active is .None && !is_jump { .Some(s.view.get().shown) } else { l.moved(s.active ?? 0, key) }
+    let .Some(index) = next else { return false }
+    if index >= l.count { return false }
+    s.scroll_to(index)
+    if mods.shift { s.extend_to(index, false) } else { s.pick(index) }
+}
+
+/// Fills its parent with `count` square cells. `cell` draws one into a stack as large as the cell.
+/// Whatever it describes first, such as `v.describe_label(name)`, describes the photo to screen
+/// readers. The grid draws the selection.
+///
+/// A click selects a photo, Ctrl or ⌘ adds one, Shift selects a range, and a drag from between them
+/// draws a box. The arrow keys, Home, End and the Page keys move, also with Shift.
+pub fn photo_grid<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, count: u64, options: PhotoGridOptions, s: PhotoGridState,
+    cell: (mut ui.View<Msg>, move PhotoCell) -> (), send: (PhotoGridEvent) -> Msg,
+) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack(key, ui.Box { style: clip, h: .Fill }) { mut v =>
+        let rect = measured_rect(mut v)
+        let room = ui.Size { w: rect.w, h: rect.h }
+        let l = GridLayout.of(options, count, room)
+        let top = s.place(l, room)
+        draw_photos(mut v, t, l, s, top, cell)
+        if s.stretch is .Some(box) { draw_stretch(mut v, t, l, box, top) }
+        if s.is_dragging { v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
+        if !l.is_strip { draw_grid_thumb(mut v, t, l, s, top, send) }
+    }
+    v.describe_label(options.label)
+    // Makes it focusable.
+    v.on_click(send(.Focus))
+    let mask = ui.InputMask.pointer().with(.Wheel).with(.Key)
+    v.on_input_masked(mask) { move event => grid_reply(event, count, options, s, send) }
+}
+
+/// Works out how far the grid has scrolled, and remembers what it shows.
+priv fn PhotoGridState.place(s: PhotoGridState, l: GridLayout, room: ui.Size) -> f32 {
+    let view = s.view.get()
+    if room.w <= 0.0 || l.size <= 0.0 { return 0.0 }
+    let top = view.top
+    if view.columns > 0 && (view.columns != l.columns || view.step != l.step) {
+        // The same photos stay in view when cells change their size.
+        let line = positive(top) / view.step
+        let index = line.to_u64() * view.columns
+        top = (index / l.columns).to_f32() * l.step + (line - std.f32.floor(line)) * l.step
+    }
+    top = clamp_f32(top, 0.0, l.hidden())
+    let reveal = view.reveal
+    if reveal is .Some(index) && index < l.count {
+        top = l.top_showing(index, top)
+        reveal = .None
+    }
+    let line = (positive(top - l.pad) / l.step).to_u64()
+    let lines = (l.length / l.step).to_u64() + 2
+    let spare: u64 = if l.is_strip { 4 } else { 1 }
+    let first = (if line > spare { line - spare } else { 0 }) * l.columns
+    let last = (line + lines + spare) * l.columns
+    let shown = std.f32.ceil(positive(top - l.pad) / l.step).to_u64() * l.columns
+    s.view.set(GridView {
+        shown, room, top, step: l.step, columns: l.columns, first: if first < l.count { first } else { l.count }
+        end: if last < l.count { last } else { l.count }, reveal
+    })
+    top
+}
+
+priv const CELL_RADIUS: f32 = 6.0
+
+priv fn draw_photos<Msg>(mut v: ui.View<Msg>, t: Theme, l: GridLayout, s: PhotoGridState, top: f32, cell: (mut ui.View<Msg>, move PhotoCell) -> ()) {
+    if l.count == 0 || l.size <= 0.0 { return }
+    let first = (positive(top - l.pad) / l.step).to_u64()
+    let in_view = first + (l.length / l.step).to_u64() + 2
+    let lines = l.lines()
+    let end = if in_view < lines { in_view } else { lines }
+    let gap = l.step - l.size
+    let start = l.pad + first.to_f32() * l.step - top
+    // Content longer than its parent sticks out at the start, where it is cut off.
+    if l.is_strip {
+        let inset = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: l.start, right: 0.0, bottom: 0.0 } })
+        let length = positive(end.to_f32() - first.to_f32()) * l.step
+        v.row("before", ui.Box { w: .Fixed { pt: positive(start + length) }, h: .Fill, justify: .End }) { mut v =>
+            v.row("strip", ui.Box { style: inset, w: .Fixed { pt: length }, h: .Fill, gap }) { mut v =>
+                for i in first..end { draw_photo(mut v, t, l, s, i, cell) }
+            }
+        }
+        return
+    }
+    let inset = v.style(ui.Style { pad: ui.Insets { left: l.start, top: 0.0, right: 0.0, bottom: 0.0 } })
+    let length = (end - first).to_f32() * l.step
+    v.col("above", ui.Box { h: .Fixed { pt: positive(start + length) }, justify: .End }) { mut v =>
+        v.col("strip", ui.Box { style: inset, h: .Fixed { pt: length }, gap }) { mut v =>
+            for row in first..end {
+                v.row_ix(row, ui.Box { h: .Fixed { pt: l.size }, gap }) { mut v =>
+                    for i in row * l.columns..(row + 1) * l.columns { if i < l.count { draw_photo(mut v, t, l, s, i, cell) } }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_photo<Msg>(mut v: ui.View<Msg>, t: Theme, l: GridLayout, s: PhotoGridState, index: u64, cell: (mut ui.View<Msg>, move PhotoCell) -> ()) {
+    let is_selected = s.selection.has(index)
+    let is_active = s.active == .Some(index)
+    let is_hovered = s.hovered == .Some(index) && s.stretch is .None && !s.is_dragging
+    let bg = if is_selected { t.accent } else if is_hovered { t.muted } else { ui.Color.clear() }
+    let style = v.style(ui.Style { bg: .Some(bg), radius: CELL_RADIUS })
+    let side = ui.Sizing.Fixed { pt: l.size }
+    let photo = PhotoCell { index, size: l.size, is_selected, is_active, is_hovered }
+    v.stack_ix(index, ui.Box { style, w: side, h: side }) { mut v =>
+        v.describe(if is_selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        cell(mut v, photo)
+        if is_selected || is_active {
+            let ring = v.style(ui.Style { border: .Some(if is_active { t.foreground } else { t.ring }), border_w: if is_active { 2.0 } else { 1.0 }, radius: CELL_RADIUS })
+            v.rect("ring", ui.Box { style: ring, h: .Fill })
+            v.decorative()
+        }
+    }
+}
+
+/// The box that selects.
+priv fn draw_stretch<Msg>(mut v: ui.View<Msg>, t: Theme, l: GridLayout, box: GridBox, top: f32) {
+    let (dx, dy): (f32, f32) = if l.is_strip { (top, 0.0) } else { (0.0, top) }
+    let left = positive((if box.from_x < box.x { box.from_x } else { box.x }) - dx)
+    let above = positive((if box.from_y < box.y { box.from_y } else { box.y }) - dy)
+    let right = (if box.from_x < box.x { box.x } else { box.from_x }) - dx
+    let below = (if box.from_y < box.y { box.y } else { box.from_y }) - dy
+    let place = v.style(ui.Style { pad: ui.Insets { left, top: above, right: 0.0, bottom: 0.0 } })
+    let fill = v.style(ui.Style { bg: .Some(t.foreground.with_alpha(0.08)), border: .Some(t.ring), border_w: 1.0, radius: 2.0 })
+    v.col("stretch", ui.Box { style: place, h: .Fill }) { mut v =>
+        v.rect("box", ui.Box { style: fill, w: .Fixed { pt: positive(right - left) }, h: .Fixed { pt: positive(below - above) } })
+    }
+    v.decorative()
+}
+
+priv fn draw_grid_thumb<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, l: GridLayout, s: PhotoGridState, top: f32, send: (PhotoGridEvent) -> Msg,
+) {
+    let hidden = l.hidden()
+    let .Some((at, height)) = thumb_span(l.length, l.length, hidden, top) else { return }
+    let room = l.length - 2.0 * THUMB_INSET - height
+    draw_side_thumb(mut v, t, at, height) { event =>
+        if event.kind is .Start {
+            let y = event.y - event.rect.y
+            // A press beside the thumb first centers it there.
+            let is_beside = y < at || y > at + height
+            .Some(send(.GrabAt(if is_beside { (y - THUMB_INSET - height * 0.5) / room * hidden } else { top })))
+        } else if event.kind is .Move { .Some(send(.ScrollTo(s.grabbed + event.dy / room * hidden))) } else { .None }
+    }
+}
+
+/// What the pointer and keys do to the grid.
+priv fn grid_reply<Msg: std.Storable>(
+    event: ui.InputEvent, count: u64, options: PhotoGridOptions, s: PhotoGridState, send: (PhotoGridEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    let l = GridLayout.of(options, count, ui.Size { w: event.rect.w, h: event.rect.h })
+    let top = s.view.get().top
+    let under = if l.is_strip { l.index_at(event.x + top, event.y) } else { l.index_at(event.x, event.y + top) }
+    let (x, y) = (event.rect.x + event.x, event.rect.y + event.y)
+    match event.kind {
+        .Down { button: .Left, clicks } => {
+            let is_plain = !event.mods.shift && !event.mods.cmd && !event.mods.ctrl
+            if clicks == 2 && is_plain && under is .Some(index) { return .Send(send(.Open(index))) }
+            .Send(send(.Press { index: under, x: event.x, y: event.y, mods: event.mods }))
+        }
+        .Down { button: .Right, .. } => .Send(send(.Menu { index: under, x, y }))
+        .Move => {
+            if s.is_dragging { return .Send(send(.DragMove { x, y })) }
+            let .Some(press) = s.press else {
+                return if s.hovered == under { .Pass } else { .Send(send(.Hover(under))) }
+            }
+            let (dx, dy) = (event.x - press.x, event.y - press.y)
+            let has_moved = s.stretch is .Some(_) || dx * dx + dy * dy >= DRAG_DISTANCE * DRAG_DISTANCE
+            if !has_moved { return .Take }
+            if press.index is .None { return .Send(send(.Stretch { x: event.x, y: event.y })) }
+            // A press with Ctrl can take a photo out of the selection.
+            if s.selection.count > 0 { .Send(send(.DragStart { x, y })) } else { .Take }
+        }
+        .Up { button: .Left } => if s.is_dragging { .Send(send(.DragDrop { x, y })) } else { .Send(send(.Lift)) }
+        .Cancel => .Send(send(.DragCancel))
+        .Leave => if s.hovered is .Some(_) { .Send(send(.Hover(.None))) } else { .Pass }
+        .Wheel { dx, dy, .. } => {
+            let next = clamp_f32(top + (if l.is_strip { dx + dy } else { dy }), 0.0, l.hidden())
+            // At either end, the page around the grid scrolls instead.
+            if next == top { .Pass } else { .Send(send(.ScrollTo(next))) }
+        }
+        .Key { key, .. } => {
+            if event.mods.opt { return .Pass }
+            let has_command = event.mods.cmd || event.mods.ctrl
+            if has_command { return if key == (ui.KeyIn.Char { ch: 'a' }) { .Send(send(.Key { key, mods: event.mods })) } else { .Pass } }
+            if key == .Enter { return if s.active is .Some(index) { .Send(send(.Open(index))) } else { .Pass } }
+            if l.moved(0, key) is .Some(_) { .Send(send(.Key { key, mods: event.mods })) } else { .Pass }
+        }
+        _ => .Pass
+    }
+}

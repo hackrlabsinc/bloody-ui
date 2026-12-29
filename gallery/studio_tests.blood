@@ -123,3 +123,68 @@ test "the pointer shows which way an edge resizes" {
     assert cursor_over(.Split, folders) == .Resize
     assert cursor_over(.Split, ["frame", "folders", "page", "content", "details", "page", "content", "strip", "edge", "grip"]) == .ResizeRow
 }
+
+fn photos_grid() -> ui.Id { on_page(.PhotoGrid, ["grid", "photos"]) }
+
+/// The middle of the photo in this row and column of the grid, which didn't scroll.
+fn photo_at(scene: ui.Scene<Msg>, row: f32, column: f32) -> (f32, f32) {
+    let .Some(rect) = scene.rect_of(photos_grid()) else { assert false; return (0.0, 0.0) }
+    let columns = std.f32.floor((rect.w - 24.0 + 8.0) / 112.0)
+    let step = (rect.w - 24.0 + 8.0) / columns
+    (rect.x + 12.0 + (column + 0.5) * step - 4.0, rect.y + 12.0 + (row + 0.5) * step - 4.0)
+}
+
+fn open_photos(mut s: State) -> ui.Scene<Msg> {
+    let scene = open_page(mut s, .PhotoGrid)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    scene
+}
+
+test "photos can be clicked, opened and dragged together" {
+    let s = State {}
+    let scene = open_photos(mut s)
+    let (x, y) = photo_at(scene, 0.0, 1.0)
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Up { x, y })
+    assert s.studio.photos.selected() == [1]
+    let (to_x, _) = photo_at(scene, 0.0, 3.0)
+    s.studio.photos.select([1, 2, 3], .Some(3))
+    step(mut scene, s)
+    let (x, y) = photo_at(scene, 0.0, 2.0)
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + 30.0, y: y + 5.0 })
+    assert s.studio.photos.is_dragging() && s.studio.photos.selected_count() == 3
+    send(mut scene, mut s, .Move { x: x + 60.0, y: y + 5.0 })
+    send(mut scene, mut s, .Up { x: x + 60.0, y: y + 5.0 })
+    assert !s.studio.photos.is_dragging() && s.studio.photos.selected_count() == 3
+    double_click(mut scene, mut s, to_x, y)
+    assert s.studio.opened == .Some(3) && s.studio.photos.selected() == [3]
+}
+
+test "a drag from between photos selects what its box touches" {
+    let s = State {}
+    let scene = open_photos(mut s)
+    let .Some(rect) = scene.rect_of(photos_grid()) else { assert false; return }
+    let (x, y) = photo_at(scene, 0.0, 1.0)
+    send(mut scene, mut s, .Down { x: rect.x + 4.0, y: rect.y + 30.0 })
+    send(mut scene, mut s, .Move { x, y })
+    assert s.studio.photos.selected() == [0, 1]
+    send(mut scene, mut s, .Up { x, y })
+    send(mut scene, mut s, .Move { x: x + 200.0, y })
+    assert s.studio.photos.selected() == [0, 1]
+}
+
+test "a photo grid scrolls with the wheel and with keys, and draws only what shows" {
+    let s = State {}
+    let scene = open_photos(mut s)
+    let (x, y) = photo_at(scene, 1.0, 1.0)
+    send(mut scene, mut s, .Wheel { x, y, dx: 0.0, dy: 5000.0 })
+    let (first, end) = s.studio.photos.visible()
+    assert first > 100 && end - first < 80
+    focus(mut scene, mut s, photos_grid())
+    press_key(mut scene, mut s, .End, ui.Mods {})
+    let (_, last) = s.studio.photos.visible()
+    assert last == PHOTOS && s.studio.photos.active == .Some(PHOTOS - 1)
+    assert scene.slab.v.decl.id.len() < 1200
+}
