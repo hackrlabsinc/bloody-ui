@@ -59,6 +59,7 @@ pub fn data_table<Msg: std.Storable>(
             }
             if has_footer(state) { draw_footer(mut v, t, state, send) }
         }
+        if state.drag is .Row { .. } | .Column { .. } { v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
         match look.held {
             .Column { column, left, top, unit, .. } => draw_column_copy(mut v, t, state, look, column, left, top, unit, cell)
             .Row { position, width, left, top, .. } => if position < state.matches.len() {
@@ -263,6 +264,7 @@ priv fn draw_body<Msg: std.Storable>(
                 _ => .Pass
             }
         }
+        if s.can_move_rows() { v.rect(GRAB_MARKER, ui.Box { w: .Fixed { pt: GRIP_WIDTH }, h: .Fill }) }
         let list = v.open_list("list", ui.Box { h: .Fill }, at)
         for place in look.rows.places { draw_data_row(mut v, t, s, look, place, cell, detail, send) }
         v.end(move list)

@@ -21,10 +21,10 @@ fn on_page(page: Page, path: [str]) -> ui.Id {
     id
 }
 
-fn cursor_over(page: Page, path: [str]) -> ui.PointerCursor {
+fn cursor_over(page: Page, path: [str]) -> bloodyui.Cursor {
     let s = State {}
     let scene = open_page(mut s, page)
-    let .Some(rect) = scene.rect_of(on_page(page, path)) else { assert false; return .ResizeNS }
+    let .Some(rect) = scene.rect_of(on_page(page, path)) else { assert false; return .Grabbing }
     scene.input_with(mut s, .Move { x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5 }, draw, on)
     step(mut scene, s)
     bloodyui.cursor(scene)
@@ -627,4 +627,27 @@ test "an open menu takes clicks and leaves a table without rows as tall as it wa
     click(mut scene, mut s, table_title(0).child("filter"))
     click(mut scene, mut s, table.child("main").child("frame").child("empty").child("clear"))
     assert s.invoices.matching_rows().len == INVOICE_COUNT
+}
+
+test "the pointer is an open hand over a grip, and a closed one while dragging" {
+    let s = State {}
+    let scene = open_page(mut s, .DataTable)
+    let grip = table_cells(0).child("grip")
+    let .Some(rect) = scene.rect_of(grip) else { assert false; return }
+    let (x, y) = (rect.x + 8.0, rect.y + 20.0)
+    scene.input_with(mut s, .Move { x, y }, draw, on)
+    step(mut scene, s)
+    assert bloodyui.cursor(scene) == .Grab
+    scene.input_with(mut s, .Down { x, y }, draw, on)
+    scene.input_with(mut s, .Move { x: x + 300.0, y: y + 60.0 }, draw, on)
+    step(mut scene, s)
+    assert bloodyui.cursor(scene) == .Grabbing
+    scene.input_with(mut s, .Up { x: x + 300.0, y: y + 60.0 }, draw, on)
+    step(mut scene, s)
+    assert bloodyui.cursor(scene) == .Default
+    // Sorted rows can't be dragged.
+    click(mut scene, mut s, table_title(1))
+    scene.input_with(mut s, .Move { x, y }, draw, on)
+    step(mut scene, s)
+    assert bloodyui.cursor(scene) == .Default
 }

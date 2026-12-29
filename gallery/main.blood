@@ -197,7 +197,7 @@ fn State.from_args(args: [str]) -> Option<State> {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, bloodyui.WindowMoveHost } {
+    provide { std.sys.Host, ui.WindowHost, bloodyui.NativeHost } {
         let .Some(state) = State.from_args(std.os.args()) else { return 2 }
         let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, ui.SurfaceMode.Standard {})
         if !window.is_open() { return 2 }

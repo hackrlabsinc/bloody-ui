@@ -7,9 +7,12 @@ priv const DRAG_DISTANCE: f32 = 4.0
 /// `run` finds drag areas by this key, so nothing else may use it.
 priv const DRAG_MARKER: str = "bloodyui-window-drag"
 
-/// Asks the system to move the window with the pointer. Provide it next to `ui.WindowHost`.
-pub extern service WindowMoveHost {
-    priv fn begin(host: u64) -> u64 = "bloodyui_begin_window_move"
+/// What `run` asks of the system besides `ui.WindowHost`. Provide it next to that.
+pub extern service NativeHost {
+    /// Moves the window with the pointer.
+    priv fn begin_move(host: u64) -> u64 = "bloodyui_begin_window_move"
+    /// Shows an open hand for 1 and a closed one for 2, over the cursor that `ui` set. 0 stops.
+    priv fn set_hand(host: u64, kind: u64) -> u64 = "bloodyui_set_hand"
 }
 
 /// A row, laid out by `c`, that moves the window when dragged. Buttons, fields and other controls

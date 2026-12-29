@@ -1,17 +1,65 @@
 /// The event loop, which also matches the pointer's shape to what is under it.
 namespace bloodyui
 
+@derive(Copy, Eq, Show)
+pub enum Cursor {
+    Default
+    Pointer
+    Text
+    /// An open hand over something that can be dragged. Windows and X11 show the pointing hand.
+    Grab
+    /// A closed hand during a drag.
+    Grabbing
+}
+
+/// `run` finds what can be dragged, and whether something is, by these keys.
+const GRAB_MARKER: str = "bloodyui-grab"
+const GRABBING_MARKER: str = "bloodyui-grabbing"
+
 /// The pointer shape for the control under the pointer in `scene`: an I-beam over a text field, a
 /// hand over any other enabled control and an arrow elsewhere. A clickable node marked
 /// `decorative`, such as the area around a dialog, keeps the arrow.
-pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> ui.PointerCursor {
-    let .Some(node) = scene.a11y.node(scene.hovered()) else { return .Default }
-    match node.role {
-        .TextField => .Text
+pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> Cursor {
+    let role: Option<ui.engine.Role> = if scene.a11y.node(scene.hovered()) is .Some(node) { .Some(node.role) } else { .None }
+    match role {
+        .Some(.TextField) => return .Text
         // These handle the wheel or drags, not clicks.
-        .Group | .Grid | .List | .ScrollView => .Default
-        _ => .Pointer
+        .None | .Some(.Group) | .Some(.Grid) | .Some(.List) | .Some(.ScrollView) => ()
+        _ => return if is_dragging(scene) { .Grabbing } else { .Pointer }
     }
+    if is_dragging(scene) { return .Grabbing }
+    if role is .Some(_) && is_over_grip(scene) { .Grab } else { .Default }
+}
+
+priv fn is_dragging<Msg>(scene: ui.Scene<Msg>) -> bool {
+    let decl = scene.slab.v.decl
+    for i in 0..decl.id.len() {
+        let parent = decl.parent[i].to_u64()
+        if parent < i && decl.id[i] == decl.id[parent].child(GRABBING_MARKER) { return true }
+    }
+    false
+}
+
+priv fn is_over_grip<Msg>(scene: ui.Scene<Msg>) -> bool {
+    let (x, y) = (scene.eph.pointer_x, scene.eph.pointer_y)
+    let decl = scene.slab.v.decl
+    for i in 0..decl.id.len() {
+        let parent = decl.parent[i].to_u64()
+        if parent >= i || decl.id[i] != decl.id[parent].child(GRAB_MARKER) { continue }
+        let .Some(area) = scene.rect_of(decl.id[i]) else { continue }
+        if x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h { return true }
+    }
+    false
+}
+
+/// Shows `next` in `window` instead of `shown`.
+priv fn show_cursor(mut window: ui.Window, shown: Cursor, next: Cursor) needs { ui.WindowHost, NativeHost } {
+    let kind: u64 = match next { .Grab => 1, .Grabbing => 2, _ => 0 }
+    let had_hand = shown == .Grab || shown == .Grabbing
+    // `ui` skips a cursor it already set, so another one goes first to replace the hand.
+    if had_hand && kind == 0 { let _ = window.set_cursor(.ResizeNS) }
+    let _ = window.set_cursor(match next { .Default => .Default, .Text => .Text, _ => .Pointer })
+    if kind != 0 || had_hand { let _ = NativeHost.set_hand(window.core.host_handle(), kind) }
 }
 
 /// Runs `window` until it closes. Use this instead of `ui.Window.run_with`, which never changes
@@ -19,7 +67,7 @@ pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> ui.PointerCursor {
 pub fn run<S, Msg: std.Clone + std.Storable>(
     mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, draw: (S, mut ui.View<Msg>) -> (),
     on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
-) needs { ui.WindowHost, WindowMoveHost } {
+) needs { ui.WindowHost, NativeHost } {
     let no_event = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let event = std.buf.filled<ui.engine.HostEvent>(1, no_event)
     let text_drag = TextDrag {}
@@ -27,6 +75,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     let window_drag = WindowDrag {}
     let skeletons = Skeletons {}
     let was_active = false
+    let shown_cursor: Cursor = .Default
     loop {
         scroll_bars.fade(mut scene)
         if skeletons.are_moving(scene) { scene.pending = scene.pending.join(.Paint) }
@@ -46,7 +95,9 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
             let _ = window.present(mut scene, frame, active)
         }
         was_active = active
-        let _ = window.set_cursor(cursor(scene))
+        let next_cursor = cursor(scene)
+        show_cursor(mut window, shown_cursor, next_cursor)
+        shown_cursor = next_cursor
         // Wait for an event, then handle the ones behind it before drawing again.
         for i in 0..EVENTS_PER_FRAME {
             let before = field_selection(scene)
@@ -59,7 +110,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
             text_drag.follow(mut scene, before, handled)
             scroll_bars.follow(mut scene, handled)
             // The system takes the pointer for the move, so its release never arrives here.
-            if window_drag.follow(scene, handled) && WindowMoveHost.begin(window.core.host_handle()) != 0 {
+            if window_drag.follow(scene, handled) && NativeHost.begin_move(window.core.host_handle()) != 0 {
                 scene.input_with(mut state, .Cancel, draw, on)
             }
         }

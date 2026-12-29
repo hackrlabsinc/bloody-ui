@@ -34,8 +34,9 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 - a scrollbar you can drag, in every `scroll_area`. It shows while the pointer is over the area, brightens as the pointer gets closer and never moves the content
 - moving the window by dragging a `window_drag_area`, such as your app's header
 - the pulse on a `skeleton`
+- a grabbing hand over the grips of a data table, on Wayland and macOS
 
-`bloodyui.run` needs `bloodyui.WindowMoveHost` next to `ui.WindowHost` in your `provide` block, and your `package.blood` needs `allow_ffi: true` on the `bloodyui` dependency. Dragging the window works on Wayland, macOS and Windows. On X11, use the window manager's title bar.
+`bloodyui.run` needs `bloodyui.NativeHost` next to `ui.WindowHost` in your `provide` block, and your `package.blood` needs `allow_ffi: true` on the `bloodyui` dependency. Dragging the window works on Wayland, macOS and Windows. On X11, use the window manager's title bar.
 
 ## Menus and overlays
 

@@ -11,3 +11,9 @@ uint64_t bloodyui_begin_window_move(uint64_t host) {
     ReleaseCapture();
     return PostMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(pointer.x, pointer.y)) != 0;
 }
+
+// Windows has no system cursor for this, so the pointing hand from `ui` stays.
+uint64_t bloodyui_set_hand(uint64_t host, uint64_t kind) {
+    (void)host; (void)kind;
+    return 0;
+}
