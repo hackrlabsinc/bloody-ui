@@ -98,3 +98,28 @@ test "the pointer shows that a slider row can be scrubbed" {
     assert cursor_over(.SliderRow, [ROWS[0].clone(), ROWS[1].clone(), ROWS[2].clone(), "Contrast", "label"]) == .Resize
     assert cursor_over(.SliderRow, [ROWS[0].clone(), ROWS[1].clone(), ROWS[2].clone(), "Contrast", "value", "number"]) == .Resize
 }
+
+test "the edges of a split drag, click and take keys" {
+    let s = State {}
+    let scene = open_page(mut s, .Split)
+    let folders = on_page(.Split, ["frame", "folders"])
+    let grip = folders.child("edge").child("grip")
+    let (x, y) = middle_of(scene, grip)
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + 40.0, y })
+    send(mut scene, mut s, .Up { x: x + 40.0, y })
+    assert s.studio.folders.size == 200.0
+    let details = folders.child("page").child("content").child("details")
+    click(mut scene, mut s, details.child("edge").child("grip"))
+    assert s.studio.details.is_collapsed
+    let strip = details.child("page").child("content").child("strip").child("edge").child("grip")
+    focus(mut scene, mut s, strip)
+    press_key(mut scene, mut s, .Up, ui.Mods {})
+    assert s.studio.strip.size == 112.0
+}
+
+test "the pointer shows which way an edge resizes" {
+    let folders: [str; 4] = ["frame", "folders", "edge", "grip"]
+    assert cursor_over(.Split, folders) == .Resize
+    assert cursor_over(.Split, ["frame", "folders", "page", "content", "details", "page", "content", "strip", "edge", "grip"]) == .ResizeRow
+}

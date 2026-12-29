@@ -1,0 +1,39 @@
+namespace bloodyui
+
+fn drag_pane(mut s: PaneState, distance: f32) {
+    s.update(.Grab)
+    s.update(.Drag(distance * 0.5))
+    s.update(.Drag(distance))
+    s.update(.Drop)
+}
+
+test "a pane keeps the size it was dragged to, within its limits" {
+    let s = PaneState {}
+    drag_pane(mut s, 60.0)
+    assert s.size == 340.0
+    drag_pane(mut s, 400.0)
+    assert s.size == s.max_size
+    drag_pane(mut s, -195.0)
+    assert s.size == s.snap_size
+}
+
+test "a pane collapses when it is dragged small, and keeps its size for later" {
+    let s = PaneState { size: 300.0 }
+    drag_pane(mut s, -250.0)
+    assert s.is_collapsed && s.size == 300.0
+    drag_pane(mut s, 230.0)
+    assert !s.is_collapsed && s.size == 230.0
+}
+
+test "a click on the edge of a pane collapses it, and a cancelled drag changes nothing" {
+    let s = PaneState {}
+    s.update(.Grab)
+    s.update(.Drag(2.0))
+    s.update(.Drop)
+    assert s.is_collapsed
+    s.update(.Grab)
+    s.update(.Drag(300.0))
+    assert !s.is_collapsed
+    s.update(.Cancel)
+    assert s.is_collapsed
+}

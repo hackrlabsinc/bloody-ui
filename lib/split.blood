@@ -1,0 +1,228 @@
+/// A pane on any side of its content, with an edge that resizes and collapses it.
+namespace bloodyui
+
+/// Where a `split` puts its pane.
+@derive(Copy, Eq, Show)
+pub enum PaneSide { Left, Right, Top, Bottom }
+
+priv fn PaneSide.is_across(side: PaneSide) -> bool { side == .Left || side == .Right }
+priv fn PaneSide.is_first(side: PaneSide) -> bool { side == .Left || side == .Top }
+
+/// What a `split` reports. Pass each one to `PaneState.update`, and send `Toggle` to collapse or open
+/// the pane.
+@derive(Copy)
+pub enum PaneEvent {
+    Toggle
+    Grab
+    /// The pointer moved this far since `Grab`, towards the content.
+    Drag(f32)
+    Drop
+    /// The system took the pointer away, which undoes the drag.
+    Cancel
+    /// A key moved the edge this far towards the content.
+    Nudge(f32)
+}
+
+@derive(Copy)
+priv struct PaneDrag {
+    /// The size at the start, which is 0 when it was collapsed.
+    from: f32
+    was_collapsed: bool
+    distance: f32 = 0.0
+    /// Whether it went far enough to not be a click.
+    has_moved: bool = false
+}
+
+/// The size of a pane, which the app keeps. It is a width on the left and right, and else a height.
+@derive(Copy)
+pub struct PaneState {
+    /// The size while open.
+    pub size: f32 = 280.0
+    pub min_size: f32 = 200.0
+    pub max_size: f32 = 480.0
+    /// A size that a drag snaps to when it comes close.
+    pub snap_size: f32 = 280.0
+    pub is_collapsed: bool = false
+    drag: Option<PaneDrag> = .None
+}
+
+pub fn PaneState.update(mut s: PaneState, event: PaneEvent) {
+    match event {
+        .Toggle => s.is_collapsed = !s.is_collapsed
+        .Grab => s.drag = .Some(PaneDrag { from: if s.is_collapsed { 0.0 } else { s.size }, was_collapsed: s.is_collapsed })
+        .Drag(distance) => {
+            let .Some(drag) = s.drag else { return }
+            let has_moved = drag.has_moved || std.f32.abs(distance) >= DRAG_DISTANCE
+            s.drag = .Some(PaneDrag { distance, has_moved, ..drag })
+            if has_moved { s.is_collapsed = s.collapses_at(drag.from + distance) }
+        }
+        .Drop => {
+            let .Some(drag) = s.drag else { return }
+            s.drag = .None
+            // `ui` doesn't report clicks on something that can be dragged.
+            if !drag.has_moved { s.is_collapsed = !s.is_collapsed }
+            else if !s.is_collapsed { s.size = s.resting_size(drag.from + drag.distance) }
+        }
+        .Cancel => if s.drag is .Some(drag) {
+            s.is_collapsed = drag.was_collapsed
+            s.drag = .None
+        }
+        .Nudge(distance) => if !s.is_collapsed { s.size = clamp_f32(s.size + distance, s.min_size, s.max_size) } else if distance > 0.0 { s.is_collapsed = false }
+    }
+}
+
+/// Whether a drag to `size` collapses the pane. It has to go past the middle by `HYSTERESIS`.
+fn PaneState.collapses_at(s: PaneState, size: f32) -> bool {
+    size < s.min_size * 0.5 + (if s.is_collapsed { HYSTERESIS } else { -HYSTERESIS })
+}
+
+priv fn PaneState.is_near_snap(s: PaneState, size: f32) -> bool { std.f32.abs(size - s.snap_size) < SNAP_DISTANCE }
+
+/// The size that an open pane keeps after a drop at `size`.
+fn PaneState.resting_size(s: PaneState, size: f32) -> f32 {
+    if s.is_near_snap(size) { s.snap_size } else { clamp_f32(size, s.min_size, s.max_size) }
+}
+
+/// The size of an open pane during a drag to `size`, which resists more and more past the limits.
+fn PaneState.dragged_size(s: PaneState, size: f32) -> f32 {
+    if size < s.min_size { return s.min_size - stretch(s.min_size - size) }
+    if size > s.max_size { return s.max_size + stretch(size - s.max_size) }
+    size
+}
+
+/// How big the pane is while open, and how much of it shows from 0 to 1.
+priv fn PaneState.place<Msg>(s: PaneState, mut v: ui.View<Msg>, key: str) -> (f32, f32) {
+    let (open, is_near) = match s.drag {
+        .Some(drag) => if drag.has_moved && !s.is_collapsed { (s.dragged_size(drag.from + drag.distance), s.is_near_snap(drag.from + drag.distance)) } else { (s.size, false) }
+        .None => (s.size, false)
+    }
+    // The pointer moves it without delay, but it glides to and from the size it snaps to.
+    let followed = spring_unless_held(mut v, "${key}-size", open, s.drag is .Some(_))
+    let snapped = spring(mut v, "${key}-snap", is_near)
+    let shown = spring(mut v, "${key}-shown", !s.is_collapsed)
+    (mix(followed, s.snap_size, snapped), shown)
+}
+
+/// How far an arrow key moves the edge.
+priv const NUDGE: f32 = 16.0
+
+/// A pane on one `side` of `content`, together filling the space they are in. Dragging the edge
+/// between them resizes the pane, and clicking the edge collapses it or brings it back. For more
+/// panes, draw another `split` in the content.
+pub fn split<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, side: PaneSide, s: PaneState, send: (PaneEvent) -> Msg,
+    pane: (mut ui.View<Msg>) -> (), content: (mut ui.View<Msg>) -> (),
+) {
+    let (size, shown) = s.place(mut v, key)
+    let room = std.f32.round(size * shown * 2.0) * 0.5
+    let clip = v.style(ui.Style { clip_children: true })
+    let is_across = side.is_across()
+    v.stack(key, ui.Box { style: clip, h: .Fill }) { mut v =>
+        let page = open_line(mut v, "page", is_across, ui.Box { h: .Fill })
+        if side.is_first() { draw_pane(mut v, side, size, room, clip, pane) }
+        v.col("content", ui.Box { style: clip, h: .Fill }) { mut v => content(mut v) }
+        if !side.is_first() { draw_pane(mut v, side, size, room, clip, pane) }
+        v.end(move page)
+        draw_pane_edge(mut v, t, side, s, room, send)
+    }
+}
+
+/// Opens a row, or a column unless `is_across`.
+priv fn open_line<Msg>(mut v: ui.View<Msg>, key: str, is_across: bool, b: ui.Box) -> ui.Group {
+    if is_across { v.open_row(key, b) } else { v.open_col(key, b) }
+}
+
+priv fn draw_pane<Msg>(mut v: ui.View<Msg>, side: PaneSide, size: f32, room: f32, clip: ui.StyleId, pane: (mut ui.View<Msg>) -> ()) {
+    if room <= 0.0 { return }
+    // The pane keeps its size while it slides out of view, so that nothing in it moves around.
+    let away = if side.is_first() { ui.Justify.End } else { ui.Justify.Start }
+    let (all, part) = (ui.Sizing.Fixed { pt: size }, ui.Sizing.Fixed { pt: room })
+    let is_across = side.is_across()
+    let outer = ui.Box { style: clip, w: if is_across { part } else { .Fill }, h: if is_across { .Fill } else { part }, justify: away }
+    let inner = ui.Box { w: if is_across { all } else { .Fill }, h: if is_across { .Fill } else { all } }
+    let frame = open_line(mut v, "pane", is_across, outer)
+    v.col("body", inner) { mut v => pane(mut v) }
+    v.end(move frame)
+}
+
+priv fn draw_pane_edge<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, side: PaneSide, s: PaneState, room: f32, send: (PaneEvent) -> Msg,
+) {
+    let is_held = s.drag is .Some(_)
+    let direction: f32 = if side.is_first() { 1.0 } else { -1.0 }
+    let is_across = side.is_across()
+    // Half of the strip is over the content, or all of it when there is no pane.
+    let before = ui.Sizing.Fixed { pt: positive(room - EDGE_WIDTH * 0.5) }
+    let place = ui.Box { h: .Fill, justify: if side.is_first() { .Start } else { .End } }
+    let look = EdgeLook { is_across, is_first: side.is_first(), is_held, is_alone: room < EDGE_WIDTH * 0.5, rest: t.border }
+    let (less, more): (ui.KeyIn, ui.KeyIn) = if is_across { (.Left, .Right) } else { (.Up, .Down) }
+    let edge = open_line(mut v, "edge", is_across, place)
+    if side.is_first() { v.spacer("room", if is_across { before } else { .Fill }, if is_across { .Fill } else { before }) }
+    resize_edge(mut v, t, look, if s.is_collapsed { "Open pane" } else { "Collapse pane" }, send(.Toggle)) { event =>
+        match event.kind {
+            .Start => .Some(send(.Grab))
+            .Move => .Some(send(.Drag(direction * (if is_across { event.x - event.start_x } else { event.y - event.start_y }))))
+            .Cancel => .Some(send(.Cancel))
+            .End => .Some(send(.Drop))
+        }
+    }
+    v.on_key(less, ui.Mods {}, send(.Nudge(-NUDGE * direction)))
+    v.on_key(more, ui.Mods {}, send(.Nudge(NUDGE * direction)))
+    if !side.is_first() { v.spacer("room", if is_across { before } else { .Fill }, if is_across { .Fill } else { before }) }
+    v.end(move edge)
+}
+
+/// How an edge that resizes looks in this frame.
+@derive(Copy)
+struct EdgeLook {
+    /// Whether it moves left and right, instead of up and down.
+    is_across: bool = true
+    /// Whether what it resizes comes before it.
+    is_first: bool = true
+    is_held: bool = false
+    /// Whether there is nothing next to it, so that it needs a handle to be found.
+    is_alone: bool = false
+    /// The color of its line while nothing touches it.
+    rest: ui.Color
+    /// How much of the line round corners take at both ends.
+    round: f32 = 0.0
+}
+
+/// A line that lights up under the pointer, in a strip that can be clicked and dragged.
+fn resize_edge<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, look: EdgeLook, label: str, move toggle: Msg, drag: (ui.DragEvent) -> Option<Msg>,
+) {
+    let lit = progress_to(mut v, "lit", look.is_held || v.hover_within(v.scope_id().child("grip")))
+    let thickness = 1.0 + lit
+    let line = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(if look.is_alone { look.rest.with_alpha(0.0) } else { look.rest }, t.ring, lit)) })
+    // The line is the last point of what it resizes.
+    let middle = if look.is_alone { 0.0 } else { EDGE_WIDTH * 0.5 }
+    let start = if look.is_first { positive(middle - thickness) } else if look.is_alone { EDGE_WIDTH - thickness } else { middle }
+    let pad = if look.is_across { ui.Insets { left: start, top: look.round, right: 0.0, bottom: look.round } } else { ui.Insets { left: look.round, top: start, right: look.round, bottom: 0.0 } }
+    let grip = v.style(ui.Style { pad })
+    let marker = if look.is_across {
+        if look.is_held { RESIZING_MARKER } else { RESIZE_MARKER }
+    } else if look.is_held { RESIZING_ROW_MARKER } else { RESIZE_ROW_MARKER }
+    let strip = ui.Sizing.Fixed { pt: EDGE_WIDTH }
+    let across = ui.Sizing.Fixed { pt: thickness }
+    v.stack("grip", ui.Box { w: if look.is_across { strip } else { .Fill }, h: if look.is_across { .Fill } else { strip } }) { mut v =>
+        v.on_click(move toggle)
+        v.on_drag(drag)
+        v.describe_label(label)
+        v.col("at", ui.Box { style: grip, h: .Fill }) { mut v =>
+            v.rect("line", ui.Box { style: line, w: if look.is_across { across } else { .Fill }, h: if look.is_across { .Fill } else { across } })
+        }
+        if look.is_alone { draw_edge_handle(mut v, t, look, lit) }
+        v.spacer(marker, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+    }
+}
+
+/// A short bar in the middle of an edge without a line.
+priv fn draw_edge_handle<Msg>(mut v: ui.View<Msg>, t: Theme, look: EdgeLook, lit: f32) {
+    let bar = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(t.input, t.ring, lit)), radius: 1.5 })
+    let (w, h): (f32, f32) = if look.is_across { (3.0, 32.0) } else { (32.0, 3.0) }
+    v.col("handle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.rect("bar", ui.Box { style: bar, w: .Fixed { pt: w }, h: .Fixed { pt: h } })
+    }
+    v.decorative()
+}

@@ -138,6 +138,12 @@ Keep a `SidebarState` and pass each `SidebarEvent` to its `update`:
 
 Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_item`. They get the `SidebarLook` that fades their labels when only the icons fit.
 
+## Split
+
+`split` puts a pane on the left, right, top or bottom of its content. Drag the edge between them to resize the pane, and click the edge to collapse it or bring it back. The arrow keys move a focused edge. For panes on several sides, draw another `split` in the content of the first.
+
+Keep a `PaneState` for each pane and pass each `PaneEvent` to its `update`. `min_size`, `max_size` and `snap_size` control the drag. Send `.Toggle` to collapse a pane from a button or shortcut.
+
 ## Collapsible
 
 `collapsible` shows or hides content below a title. Your app keeps whether it is open, and flips that on the message it sends. To let only one of a list open at a time, keep the index of the open one instead.

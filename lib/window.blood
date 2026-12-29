@@ -12,6 +12,8 @@ pub enum Cursor {
     Grabbing
     /// Arrows to the left and right, over an edge that resizes.
     Resize
+    /// Arrows up and down, over an edge that resizes.
+    ResizeRow
 }
 
 /// `run` finds what can be dragged, and whether something is, by these keys.
@@ -19,12 +21,15 @@ const GRAB_MARKER: str = "bloodyui-grab"
 const GRABBING_MARKER: str = "bloodyui-grabbing"
 const RESIZE_MARKER: str = "bloodyui-resize"
 const RESIZING_MARKER: str = "bloodyui-resizing"
+const RESIZE_ROW_MARKER: str = "bloodyui-resize-row"
+const RESIZING_ROW_MARKER: str = "bloodyui-resizing-row"
 
 /// The pointer shape for the control under the pointer in `scene`: an I-beam over a text field, a
 /// hand over any other enabled control and an arrow elsewhere. A clickable node marked
 /// `decorative`, such as the area around a dialog, keeps the arrow.
 pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> Cursor {
     if has_marker(scene, RESIZING_MARKER, .None) || has_marker(scene, RESIZE_MARKER, .Some(scene.hovered())) { return .Resize }
+    if has_marker(scene, RESIZING_ROW_MARKER, .None) || has_marker(scene, RESIZE_ROW_MARKER, .Some(scene.hovered())) { return .ResizeRow }
     if has_marker(scene, TEXT_AREA_NODE, .Some(scene.hovered())) { return .Text }
     let role: Option<ui.engine.Role> = if scene.a11y.node(scene.hovered()) is .Some(node) { .Some(node.role) } else { .None }
     match role {
@@ -80,7 +85,7 @@ priv fn show_cursor(mut window: ui.Window, shown: Cursor, next: Cursor) needs { 
     let had_hand = shown == .Grab || shown == .Grabbing
     // `ui` skips a cursor it already set, so another one goes first to replace the hand.
     if had_hand && kind == 0 { let _ = window.set_cursor(.ResizeNS) }
-    let _ = window.set_cursor(match next { .Default => .Default, .Text => .Text, .Resize => .ResizeEW, _ => .Pointer })
+    let _ = window.set_cursor(match next { .Default => .Default, .Text => .Text, .Resize => .ResizeEW, .ResizeRow => .ResizeNS, _ => .Pointer })
     if kind != 0 || had_hand { let _ = NativeHost.set_hand(window.core.host_handle(), kind) }
 }
 

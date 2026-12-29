@@ -118,8 +118,8 @@ const SIDEBAR_ICONS_WIDTH: f32 = 48.0
 /// A drag to less than this hides the sidebar, and one from hidden shows its icons a bit later.
 priv const HIDE_WIDTH: f32 = 20.0
 /// How far past a threshold a drag has to go, so that a shaky hand doesn't flip between modes.
-priv const HYSTERESIS: f32 = 10.0
-priv const SNAP_DISTANCE: f32 = 10.0
+const HYSTERESIS: f32 = 10.0
+const SNAP_DISTANCE: f32 = 10.0
 /// The most that a drag stretches the sidebar past its limits.
 priv const STRETCH: f32 = 24.0
 /// A drop counts as this much further along, in seconds, so that a flick is enough to collapse.
@@ -217,7 +217,7 @@ fn SidebarState.dragged_width(s: SidebarState, width: f32) -> f32 {
     width
 }
 
-priv fn stretch(past: f32) -> f32 { STRETCH * past / (past + 4.0 * STRETCH) }
+fn stretch(past: f32) -> f32 { STRETCH * past / (past + 4.0 * STRETCH) }
 
 /// How a sidebar looks in this frame, for the rows in it.
 @derive(Copy)
@@ -248,7 +248,7 @@ priv const FLOAT_MARGIN: f32 = 8.0
 priv const SHADOW_ROOM: f32 = 24.0
 /// The strip at the edge that brings a hidden sidebar out.
 priv const PEEK_WIDTH: f32 = 10.0
-priv const EDGE_WIDTH: f32 = 9.0
+const EDGE_WIDTH: f32 = 9.0
 
 priv fn SidebarState.place<Msg>(s: SidebarState, mut v: ui.View<Msg>, key: str) -> SidebarPlace {
     let (open, is_near) = match s.drag {
@@ -275,12 +275,12 @@ priv fn SidebarState.place<Msg>(s: SidebarState, mut v: ui.View<Msg>, key: str) 
     }
 }
 
-priv fn spring<Msg>(mut v: ui.View<Msg>, name: str, is_on: bool) -> f32 {
+fn spring<Msg>(mut v: ui.View<Msg>, name: str, is_on: bool) -> f32 {
     ui.clamp01(v.spring(name, if is_on { 1.0 } else { 0.0 }, motion.SETTLE))
 }
 
 /// Like `ui.View.spring`, but exactly at `target` while `is_held`.
-priv fn spring_unless_held<Msg>(mut v: ui.View<Msg>, name: str, target: f32, is_held: bool) -> f32 {
+fn spring_unless_held<Msg>(mut v: ui.View<Msg>, name: str, target: f32, is_held: bool) -> f32 {
     let value = v.spring(name, target, motion.SETTLE)
     if !is_held { return value }
     let id = v.scope_id().child(name)
@@ -362,26 +362,17 @@ priv fn draw_sidebar_edge<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, s: SidebarState, place: SidebarPlace, send: (SidebarEvent) -> Msg,
 ) {
     v.row("edge", ui.Box { h: .Fill, justify: .End }) { mut v =>
-        let is_held = s.drag is .Some(_)
-        let lit = progress_to(mut v, "lit", is_held || v.hover_within(v.scope_id().child("grip")))
         // A card has a border of its own.
         let rest = t.border.scale_alpha(1.0 - place.floating)
-        let round = 10.0 * place.floating
-        let line = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(rest, t.ring, lit)) })
-        let grip = v.style(ui.Style { pad: ui.Insets { left: EDGE_WIDTH * 0.5 - 1.0 - lit, top: round, right: 0.0, bottom: round } })
-        v.row("grip", ui.Box { style: grip, w: .Fixed { pt: EDGE_WIDTH }, h: .Fill }) { mut v =>
-            v.on_click(send(.Toggle))
-            v.on_drag { event =>
-                match event.kind {
-                    .Start => .Some(send(.Grab))
-                    .Move => .Some(send(.Drag { distance: event.x - event.start_x, at_ns: v.now_ns }))
-                    .Cancel => .Some(send(.Cancel))
-                    .End => .Some(send(.Drop { at_ns: v.now_ns }))
-                }
+        let now_ns = v.now_ns
+        let look = EdgeLook { is_held: s.drag is .Some(_), rest, round: 10.0 * place.floating }
+        resize_edge(mut v, t, look, if s.mode == .Open { "Collapse sidebar" } else { "Open sidebar" }, send(.Toggle)) { event =>
+            match event.kind {
+                .Start => .Some(send(.Grab))
+                .Move => .Some(send(.Drag { distance: event.x - event.start_x, at_ns: now_ns }))
+                .Cancel => .Some(send(.Cancel))
+                .End => .Some(send(.Drop { at_ns: now_ns }))
             }
-            v.describe_label(if s.mode == .Open { "Collapse sidebar" } else { "Open sidebar" })
-            v.rect("line", ui.Box { style: line, w: .Fixed { pt: 1.0 + lit }, h: .Fill })
-            v.spacer(if is_held { RESIZING_MARKER } else { RESIZE_MARKER }, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
         }
     }
 }

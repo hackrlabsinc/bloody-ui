@@ -37,6 +37,7 @@ pub enum Page {
     Spinner
     Toast
     Sidebar
+    Split
     Tabs
     Command
     Dialog
@@ -54,7 +55,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Inputs", pages: [.Autocomplete, .Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .SliderRow, .Switch, .TagsInput, .TextArea] }
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
-        PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
+        PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Tabs] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -95,6 +96,7 @@ pub fn Page.title(page: Page) -> str {
         .Spinner => "Spinner"
         .Toast => "Toast"
         .Sidebar => "Sidebar"
+        .Split => "Split"
         .Tabs => "Tabs"
         .Command => "Command menu"
         .Dialog => "Dialog"
@@ -148,6 +150,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .Spinner => .Loader
         .Toast => .Bell
         .Sidebar => .PanelLeft
+        .Split => .PanelsTopLeft
         .Tabs => .PanelTop
         .Command => .Command
         .Dialog => .AppWindow

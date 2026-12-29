@@ -1,0 +1,28 @@
+namespace gallery.samples.split
+
+pub struct State {
+    folders: bloodyui.PaneState = bloodyui.PaneState { size: 240.0, snap_size: 240.0 }
+    preview: bloodyui.PaneState = bloodyui.PaneState { size: 160.0, min_size: 100.0, snap_size: 160.0 }
+}
+
+@derive(Copy)
+pub enum Msg { Folders(bloodyui.PaneEvent), Preview(bloodyui.PaneEvent) }
+
+const NAME: bloodyui.Class = bloodyui.css("text-sm")
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.split(mut v, t, "folders", .Left, s.folders, { event => .Folders(event) }, { mut v => draw_part(mut v, t, "Folders") }) { mut v =>
+        bloodyui.split(mut v, t, "preview", .Bottom, s.preview, { event => .Preview(event) }, { mut v => draw_part(mut v, t, "Preview") }) { mut v =>
+            draw_part(mut v, t, "Files")
+        }
+    }
+}
+
+fn draw_part(mut v: ui.View<Msg>, t: bloodyui.Theme, name: str) { bloodyui.text(mut v, t, "name", name, NAME) }
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Folders(event) => s.folders.update(event)
+        .Preview(event) => s.preview.update(event)
+    }
+}

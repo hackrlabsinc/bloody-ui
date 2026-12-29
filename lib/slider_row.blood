@@ -339,7 +339,7 @@ priv fn draw_row_track<Msg>(mut v: ui.View<Msg>, t: Theme, value: f32, options: 
         v.decorative()
     }
     let thumb = v.style(ui.Style {
-        bg: .Some(if is_lit { t.foreground } else { t.background }), border: .Some(if is_lit { t.foreground } else { t.muted_foreground })
+        bg: .Some(if options.is_disabled { t.muted_foreground } else if is_lit { t.foreground } else { t.background }), border: .Some(if is_lit { t.foreground } else { t.muted_foreground })
         border_w: 1.5, radius: ROW_THUMB * 0.5
     })
     let around: [ui.GridTrack; 3] = [.Fr { n: share }, .Fixed { pt: ROW_THUMB }, .Fr { n: 1.0 - share }]
