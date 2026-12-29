@@ -85,3 +85,33 @@ pub fn Page.from_title(title: str) -> Option<Page> {
     }
     .None
 }
+
+pub fn Page.icon(page: Page) -> bloodyui.Icon {
+    match page {
+        .Colors => .Palette
+        .Typography => .Type
+        .Icons => .Shapes
+        .Button => .Rectangle
+        .Checkbox => .SquareCheck
+        .Input => .TextField
+        .RadioGroup => .CircleDot
+        .Select => .ChevronsUpDown
+        .Switch => .Toggle
+        .Avatar => .CircleUser
+        .Badge => .Tag
+        .Card => .Card
+        .Kbd => .Keyboard
+        .Separator => .Rows
+        .DataTable => .Table
+        .Alert => .TriangleAlert
+        .Progress => .ProgressBar
+        .Skeleton => .Skeleton
+        .Spinner => .Loader
+        .Toast => .Bell
+        .Sidebar => .PanelLeft
+        .Tabs => .Tabs
+        .Command => .Command
+        .Dialog => .Window
+        .Tooltip => .Message
+    }
+}

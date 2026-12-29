@@ -20,10 +20,15 @@ priv const GRAB_WIDTH: f32 = 12.0
 /// A column that scrolls when its content is taller than it, laid out by `c`. The scrollbar
 /// floats over the last few points on the right, whether or not it shows.
 pub fn scroll_area<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class, body: (mut ui.View<Msg>) -> ()) {
+    draw_scroll_area(mut v, t, key, c, .Fill, body)
+}
+
+/// A `scroll_area` that clips its content at `clip` instead of at its own width.
+fn draw_scroll_area<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class, clip: ui.Sizing, body: (mut ui.View<Msg>) -> ()) {
     let frame = c.frame(mut v, t)
     let thumb = v.style(thumb_style(t))
     v.stack(key, ui.Box { w: frame.w, h: frame.h, min_w: frame.min_w, max_w: frame.max_w, min_h: frame.min_h, max_h: frame.max_h }) { mut v =>
-        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, ..frame }) { mut v => body(mut v) }
+        v.scroll("scroll", ui.Box { w: clip, h: .Fill, ..frame }) { mut v => body(mut v) }
         v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } })
         v.decorative()
     }
@@ -76,11 +81,7 @@ fn ScrollBars.collect<Msg>(mut b: ScrollBars, scene: ui.Scene<Msg>) {
         let parent = decl.parent[i].to_u64()
         if parent >= i || decl.kind[parent] is .Text || decl.id[i] != decl.id[parent].child(SCROLL_THUMB) { continue }
         let scroll = decl.id[parent].child("scroll")
-        let bar = if decl.find(scroll) is .Some(row) {
-            ScrollBar { id: decl.id[i], thumb: i, view: row.to_u64(), scroll }
-        } else {
-            ScrollBar { id: decl.id[i], thumb: i, view: parent, scroll: ui.Id.none() }
-        }
+        let bar = ScrollBar { id: decl.id[i], thumb: i, view: parent, scroll: if decl.find(scroll) is .Some(_) { scroll } else { ui.Id.none() } }
         for previous in old { if previous.id == bar.id { bar.opacity = previous.opacity } }
         b.bars.push(bar)
     }
@@ -168,10 +169,10 @@ fn ScrollBars.follow<Msg>(mut b: ScrollBars, mut scene: ui.Scene<Msg>, event: ui
 /// Grabs the thumb, or first centers it on a press elsewhere in the track.
 priv fn ScrollBars.press<Msg>(mut b: ScrollBars, mut scene: ui.Scene<Msg>, x: f32, y: f32) {
     b.dragged = ui.Id.none()
-    if !scene.pressed().is_none() { return }
     let .Some(range) = scene.scroll_range(x, y) else { return }
     for bar in b.bars {
         if bar.scroll.bits != range.key { continue }
+        if !is_press_free(scene, bar.thumb) { return }
         let .Some(thumb) = thumb_in(scene, bar) else { return }
         if x < thumb.rect.x + THUMB_WIDTH + THUMB_INSET - GRAB_WIDTH { return }
         let is_on_thumb = y >= thumb.rect.y && y <= thumb.rect.y + thumb.rect.h

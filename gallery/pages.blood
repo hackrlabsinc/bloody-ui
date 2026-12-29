@@ -489,11 +489,11 @@ fn draw_sidebar_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     v.row("example", frame) { mut v =>
         bloodyui.sidebar_layout(mut v, t, "demo", s.sidebar, { event => .Sidebar(event) }, { mut v, look =>
             v.col("body", body) { mut v =>
-                bloodyui.sidebar_icon_group(mut v, t, look, "Workspace") { mut v =>
-                    for i in 0..3 { bloodyui.sidebar_icon_item(mut v, t, look, icons[i], labels[i], i == s.sidebar_item, .PickSidebarItem(i)) }
+                bloodyui.sidebar_group(mut v, t, look, "Workspace") { mut v =>
+                    for i in 0..3 { bloodyui.sidebar_item(mut v, t, look, icons[i], labels[i], i == s.sidebar_item, .PickSidebarItem(i)) }
                 }
-                bloodyui.sidebar_icon_group(mut v, t, look, "Team") { mut v =>
-                    for i in 3..5 { bloodyui.sidebar_icon_item(mut v, t, look, icons[i], labels[i], i == s.sidebar_item, .PickSidebarItem(i)) }
+                bloodyui.sidebar_group(mut v, t, look, "Team") { mut v =>
+                    for i in 3..5 { bloodyui.sidebar_item(mut v, t, look, icons[i], labels[i], i == s.sidebar_item, .PickSidebarItem(i)) }
                 }
             }
         }, { mut v => draw_sidebar_content(mut v, t, labels[s.sidebar_item]) })
@@ -516,9 +516,6 @@ fn draw_sidebar_content(mut v: ui.View<Msg>, t: bloodyui.Theme, title: str) {
         let options = bloodyui.ButtonOptions { variant: .Ghost, size: .Small }
         bloodyui.icon_button(mut v, t, "toggle", "Toggle sidebar", .PanelLeft, options, .Sidebar(.Toggle))
         bloodyui.text(mut v, t, "title", title, SIDEBAR_TITLE)
-        v.space()
-        bloodyui.kbd(mut v, t, "modifier", bloodyui.command_key())
-        bloodyui.kbd(mut v, t, "b", "B")
     }
     v.col("text", content) { mut v =>
         for i in 0..4 {

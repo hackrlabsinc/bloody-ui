@@ -23,6 +23,8 @@ pub enum Msg {
     Toasts(bloodyui.ToastEvent)
     PickToastCorner(u64)
     ToggleToastStays
+    /// The app's own sidebar.
+    Nav(bloodyui.SidebarEvent)
     Sidebar(bloodyui.SidebarEvent)
     PickSidebarItem(u64)
     PickSidebarCollapse(u64)
@@ -52,6 +54,7 @@ pub struct State {
     pub toast_corner: u64 = 3
     pub toast_stays: bool = false
     pub toasts: bloodyui.ToastState = bloodyui.ToastState {}
+    pub nav: bloodyui.SidebarState = bloodyui.SidebarState {}
     pub sidebar: bloodyui.SidebarState = bloodyui.SidebarState {}
     pub sidebar_item: u64 = 0
     pub setup_steps: u64 = 1
@@ -71,7 +74,7 @@ fn State.channels_on(s: State) -> u64 {
 fn commands() -> Vec<bloodyui.Command> {
     let all: Vec<bloodyui.Command> = []
     for group in page_groups() {
-        for page in group.pages { all.push(bloodyui.Command { label: page.title(), hint: group.title.clone(), icon: .Some(.ArrowRight) }) }
+        for page in group.pages { all.push(bloodyui.Command { label: page.title(), hint: group.title.clone(), icon: .Some(page.icon()) }) }
     }
     all.push(bloodyui.Command { label: "Switch theme", hint: "Appearance", icon: .Some(.Sun) })
     all
@@ -92,7 +95,8 @@ const APP: bloodyui.Class = bloodyui.css("w-full h-full bg-background")
 const BRAND: bloodyui.Class = bloodyui.css("w-full h-12 px-4 gap-2 items-center")
 const BRAND_NAME: bloodyui.Class = bloodyui.css("text-[13px] font-semibold")
 const SEARCH: bloodyui.Class = bloodyui.css("w-full px-2 pb-3")
-const NAV: bloodyui.Class = bloodyui.css("w-full h-full pl-2 pr-3 pb-4 gap-3")
+const NAV: bloodyui.Class = bloodyui.css("w-full h-full px-2 pb-4 gap-3")
+const FOOTER: bloodyui.Class = bloodyui.css("w-full p-2 gap-[1px]")
 const CONTENT: bloodyui.Class = bloodyui.css("w-full h-full items-center px-10 pt-10 pb-16")
 const COLUMN: bloodyui.Class = bloodyui.css("w-full max-w-[720px] gap-8")
 const TITLE: bloodyui.Class = bloodyui.css("text-2xl font-semibold")
@@ -103,11 +107,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let column = COLUMN.frame(mut v, t)
     v.stack("root", app) { mut v =>
         if !s.command.is_open { bloodyui.command_shortcut(mut v, .Command(.Open)) }
-        if s.page == .Sidebar { bloodyui.sidebar_shortcut(mut v, .Sidebar(.Toggle)) }
+        bloodyui.sidebar_shortcut(mut v, .Nav(.Toggle))
         if s.invoices.has_menu() { bloodyui.click_away(mut v, "table-away", .Invoices(.CloseMenu)) }
         if s.is_select_open { bloodyui.click_away(mut v, "away", .ToggleSelect) }
-        v.row("layout", ui.Box { h: .Fill }) { mut v =>
-            draw_sidebar(s, mut v, t)
+        bloodyui.sidebar_layout(mut v, t, "layout", s.nav, { event => .Nav(event) }, { mut v, look => draw_sidebar(s, mut v, t, look) }, { mut v =>
             bloodyui.scroll_area(mut v, t, "content-${s.page.title()}", CONTENT) { mut v =>
                 v.col("column", column) { mut v =>
                     bloodyui.text(mut v, t, "title", s.page.title(), TITLE)
@@ -115,7 +118,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     draw_page(s, mut v, t)
                 }
             }
-        }
+        })
         if s.has_dialog { draw_dialog(mut v, t) }
         if s.command.is_open {
             bloodyui.command_menu(mut v, t, "command", s.command, commands(), { move event => .Command(move event) })
@@ -124,32 +127,40 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme, look: bloodyui.SidebarLook) {
     let search = SEARCH.frame(mut v, t)
-    let (theme_label, theme_icon): (str, bloodyui.Icon) = if s.is_dark { ("Use light theme", .Sun) } else { ("Use dark theme", .Moon) }
-    bloodyui.sidebar(mut v, t, "sidebar") { mut v =>
-        bloodyui.window_drag_area(mut v, t, "brand", BRAND) { mut v =>
-            draw_brand_mark(mut v)
-            bloodyui.text(mut v, t, "name", "Bloody UI", BRAND_NAME)
-            v.space()
-            bloodyui.icon_button(
-                mut v, t, "theme", theme_label, theme_icon,
-                bloodyui.ButtonOptions { variant: .Ghost, size: .Small }, .ToggleTheme,
-            )
-        }
-        v.row("search", search) { mut v =>
-            bloodyui.sidebar_search(mut v, t, "open", "Search", .Command(.Open))
-        }
-        bloodyui.scroll_area(mut v, t, "nav", NAV) { mut v =>
-            for group in page_groups() {
-                bloodyui.sidebar_group(mut v, t, group.title) { mut v =>
-                    for page in group.pages {
-                        bloodyui.sidebar_item(mut v, t, page.title(), page == s.page, .ShowPage(page))
-                    }
+    let footer = FOOTER.frame(mut v, t)
+    // The mark moves to the middle when there is only room for icons.
+    let brand = bloodyui.Class { pad_left: 6.0 + 10.0 * look.labels, ..BRAND }
+    let name = bloodyui.Class { opacity: look.labels, ..BRAND_NAME }
+    bloodyui.window_drag_area(mut v, t, "brand", brand) { mut v =>
+        draw_brand_mark(mut v)
+        bloodyui.text(mut v, t, "name", "Bloody UI", name)
+    }
+    v.row("search", search) { mut v =>
+        bloodyui.sidebar_search(mut v, t, look, "open", "Search", .Command(.Open))
+    }
+    bloodyui.sidebar_scroll(mut v, t, look, "nav", NAV) { mut v =>
+        for group in page_groups() {
+            bloodyui.sidebar_group(mut v, t, look, group.title) { mut v =>
+                for page in group.pages {
+                    bloodyui.sidebar_item(mut v, t, look, page.icon(), page.title(), page == s.page, .ShowPage(page))
                 }
             }
         }
     }
+    bloodyui.separator(mut v, t, "line")
+    v.col("footer", footer) { mut v =>
+        let (theme_label, theme_icon): (str, bloodyui.Icon) = if s.is_dark { ("Light theme", .Sun) } else { ("Dark theme", .Moon) }
+        bloodyui.sidebar_item(mut v, t, look, theme_icon, theme_label, false, .ToggleTheme)
+        let label = if s.nav.mode == .Open { "Collapse sidebar" } else { "Expand sidebar" }
+        bloodyui.sidebar_item(mut v, t, look, .PanelLeft, label, false, .Nav(.Toggle))
+    }
+}
+
+/// The column that holds the examples of `page`.
+fn page_column(page: Page) -> ui.Id {
+    ui.key("root").child("layout").child("page").child("content").child("content-${page.title()}").child("scroll").child("column")
 }
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -182,6 +193,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
             s.toasts.update(move event, { move event => Msg.Toasts(move event) }, mut cmds)
         }
+        .Nav(event) => s.nav.update(event, { event => Msg.Nav(event) }, mut cmds)
         .Sidebar(event) => s.sidebar.update(event, { event => Msg.Sidebar(event) }, mut cmds)
         .PickSidebarItem(index) => s.sidebar_item = index
         .PickSidebarCollapse(index) => {
@@ -193,7 +205,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.setup_steps < SETUP_STEPS { s.setup_steps += 1 }
         } else if s.setup_steps > 0 { s.setup_steps -= 1 }
         .Invoices(event) => {
-            let table = ui.key("root").child("layout").child("content-${s.page.title()}").child("scroll").child("column").child("invoices")
+            let table = page_column(s.page).child("invoices")
             s.invoices.update(move event, table, invoice_value, { move event => Msg.Invoices(move event) }, mut cmds)
         }
         .Command(event) => {

@@ -16,7 +16,7 @@ fn step(mut scene: ui.Scene<Msg>, s: State) {
 
 /// The id of a node on the current page, from the path of keys inside its column.
 fn on_page(page: Page, path: [str]) -> ui.Id {
-    let id = ui.key("root").child("layout").child("content-${page.title()}").child("scroll").child("column")
+    let id = page_column(page)
     for key in path { id = id.child(key) }
     id
 }
@@ -44,7 +44,7 @@ test "every page has a unique title and draws" {
 test "a sidebar item opens its page" {
     let s = State {}
     let scene = open_page(mut s, .Button)
-    let item = ui.key("root").child("layout").child("sidebar").child("nav").child("scroll").child("Display").child("Data table")
+    let item = nav_view().child("Display").child("Data table")
     scene.input_with(mut s, .Activate { id: item }, draw, on)
     assert s.page == .DataTable
 }
@@ -112,7 +112,7 @@ test "a select picks the clicked option" {
 test "a click elsewhere closes a select" {
     let s = State { is_select_open: true }
     let scene = open_page(mut s, .Select)
-    click(mut scene, mut s, ui.key("root").child("layout").child("sidebar").child("nav").child("scroll").child("Inputs").child("Button"))
+    click(mut scene, mut s, nav_view().child("Inputs").child("Button"))
     assert !s.is_select_open
     assert s.page == .Select
 }
@@ -249,7 +249,7 @@ test "a drag that starts outside a field selects nothing" {
     assert !drag.is_down
 }
 
-const NAV_VIEW: [str; 5] = ["root", "layout", "sidebar", "nav", "scroll"]
+const NAV_VIEW: [str; 7] = ["root", "layout", "slot", "sidebar", "panel", "nav", "scroll"]
 
 fn nav_view() -> ui.Id {
     let id = ui.key(NAV_VIEW[0])
@@ -393,7 +393,7 @@ test "dragging the header moves the window" {
 test "controls, the page and a header behind an overlay don't move the window" {
     let s = State {}
     let scene = open_page(mut s, .Button)
-    let theme = ui.key("root").child("layout").child("sidebar").child("brand").child("content").child("theme")
+    let theme = ui.key("root").child("layout").child("slot").child("sidebar").child("panel").child("search").child("open")
     let .Some(button) = scene.rect_of(theme) else { assert false; return }
     assert !drags_window(mut s, button.x + 4.0, button.y + 4.0, 10.0)
     assert !drags_window(mut s, 700.0, 860.0, 10.0)
@@ -860,7 +860,7 @@ test "a hidden sidebar floats over the content from the edge" {
     let scene = open_page(mut s, .Sidebar)
     let content = demo_sidebar(["page", "content"])
     let before = width_of(scene, content)
-    scene.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: std.os.target_os() == 1, ctrl: std.os.target_os() != 1 } }, draw, on)
+    click(mut scene, mut s, content.child("bar").child("toggle"))
     settle(mut scene, mut s)
     assert s.sidebar.mode == .Hidden && width_of(scene, content) == before + 232.0
     let .Some(area) = scene.rect_of(content) else { assert false; return }
@@ -896,4 +896,24 @@ test "a sidebar dragged out of view lets go, and floats out again" {
     scene.input_with(mut s, .Move { x: x - 44.0, y }, draw, on)
     settle(mut scene, mut s)
     assert scene.rect_of(demo_sidebar(["slot", "sidebar", "panel"])) is .Some(_)
+}
+
+test "the shortcut collapses the app's sidebar, and its icons show their names" {
+    let s = State {}
+    let scene = open_page(mut s, .Button)
+    let .Some(before) = scene.rect_of(on_page(.Button, ["title"])) else { assert false; return }
+    scene.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: std.os.target_os() == 1, ctrl: std.os.target_os() != 1 } }, draw, on)
+    settle(mut scene, mut s)
+    assert s.nav.mode == .Icons
+    let .Some(after) = scene.rect_of(on_page(.Button, ["title"])) else { assert false; return }
+    assert after.x < before.x
+    let item = nav_view().child("Inputs").child("Select")
+    let .Some(rect) = scene.rect_of(item) else { assert false; return }
+    assert rect.w == 32.0
+    scene.input_with(mut s, .Move { x: rect.x + 10.0, y: rect.y + 10.0 }, draw, on)
+    settle(mut scene, mut s)
+    let .Some(tip) = scene.rect_of(item.child("name").child("across").child("down").child("tip")) else { assert false; return }
+    assert tip.x > 48.0 && tip.w > 20.0
+    click(mut scene, mut s, item)
+    assert s.page == .Select
 }

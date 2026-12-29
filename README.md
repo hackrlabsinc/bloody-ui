@@ -60,7 +60,7 @@ Keep a `SidebarState` and pass each `SidebarEvent` to its `update`:
 - `is_floating` makes it a card with space around it.
 - `min_width`, `max_width` and `snap_width` control the drag.
 
-Fill it with `sidebar_icon_group` and `sidebar_icon_item`. They get the `SidebarLook` that fades their labels when only the icons fit.
+Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_item`. They get the `SidebarLook` that fades their labels when only the icons fit.
 
 ## Data tables
 

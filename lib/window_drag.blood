@@ -54,14 +54,28 @@ fn WindowDrag.follow<Msg>(mut d: WindowDrag, scene: ui.Scene<Msg>, event: ui.eng
 
 /// Whether a press at the point landed on a `window_drag_area`, and not on a control or an overlay.
 priv fn is_drag_area<Msg>(scene: ui.Scene<Msg>, x: f32, y: f32) -> bool {
-    if !scene.pressed().is_none() { return false }
     let decl = scene.slab.v.decl
     for i in 0..decl.id.len() {
         let parent = decl.parent[i].to_u64()
         if parent >= i || decl.id[i] != decl.id[parent].child(DRAG_MARKER) { continue }
         let .Some(area) = scene.rect_of(decl.id[i]) else { continue }
         if x < area.x || x >= area.x + area.w || y < area.y || y >= area.y + area.h { continue }
-        return !scene.routing.displayed.is_occluded(decl.id[i])
+        return is_press_free(scene, i) && !scene.routing.displayed.is_occluded(decl.id[i])
     }
     false
+}
+
+/// Whether the press landed on no control, as seen from row `i`. `ui` also reports nodes that only
+/// watch the pointer as pressed, such as a sidebar, so the ones around the row don't count.
+fn is_press_free<Msg>(scene: ui.Scene<Msg>, i: u64) -> bool {
+    let pressed = scene.pressed()
+    if pressed.is_none() { return true }
+    let decl = scene.slab.v.decl
+    let at = i
+    loop {
+        let parent = decl.parent[at].to_u64()
+        if parent >= at { return false }
+        if decl.id[parent] == pressed { return true }
+        at = parent
+    }
 }

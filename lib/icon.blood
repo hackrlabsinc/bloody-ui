@@ -7,6 +7,7 @@ pub enum Icon {
     ArrowRight
     ArrowUp
     Bell
+    Card
     Check
     ChevronDown
     ChevronLeft
@@ -15,32 +16,55 @@ pub enum Icon {
     Circle
     CircleAlert
     CircleCheck
+    CircleDot
+    CircleUser
     Columns
+    Command
     Copy
     Filter
     Grip
     Inbox
     Info
+    Keyboard
     Layers
+    Loader
+    Message
     Minus
     Moon
     More
+    Palette
     PanelLeft
     Plus
+    ProgressBar
+    Rectangle
+    Rows
     Search
     Settings
+    Shapes
+    Skeleton
+    SquareCheck
     Sun
+    Table
+    Tabs
+    Tag
+    TextField
+    Toggle
     Trash
     TriangleAlert
+    Type
     User
+    Window
     X
 }
 
-pub const ICONS: [Icon; 31] = [
-    .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Check, .ChevronDown, .ChevronLeft, .ChevronRight,
-    .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .Columns, .Copy, .Filter, .Grip,
-    .Inbox, .Info, .Layers, .Minus, .Moon, .More, .PanelLeft, .Plus, .Search,
-    .Settings, .Sun, .Trash, .TriangleAlert, .User, .X,
+pub const ICONS: [Icon; 52] = [
+    .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Card, .Check, .ChevronDown, .ChevronLeft,
+    .ChevronRight, .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .CircleDot, .CircleUser, .Columns,
+    .Command, .Copy, .Filter, .Grip, .Inbox, .Info, .Keyboard, .Layers,
+    .Loader, .Message, .Minus, .Moon, .More, .Palette, .PanelLeft, .Plus,
+    .ProgressBar, .Rectangle, .Rows, .Search, .Settings, .Shapes, .Skeleton, .SquareCheck,
+    .Sun, .Table, .Tabs, .Tag, .TextField, .Toggle, .Trash, .TriangleAlert,
+    .Type, .User, .Window, .X,
 ]
 
 /// One piece of an icon. Arc angles are degrees, clockwise from the right.
@@ -49,6 +73,8 @@ priv enum Segment {
     Line(f32, f32, f32, f32)
     Curve(f32, f32, f32, f32, f32, f32)
     Arc(f32, f32, f32, f32, f32)
+    /// A box from its top left to its bottom right corner, and the radius of its corners.
+    Box(f32, f32, f32, f32, f32)
 }
 
 priv const ARROW_RIGHT: [Segment; 3] = [.Line(5.0, 12.0, 19.0, 12.0), .Line(12.0, 5.0, 19.0, 12.0), .Line(19.0, 12.0, 12.0, 19.0)]
@@ -98,11 +124,7 @@ priv const MINUS: [Segment; 1] = [.Line(5.0, 12.0, 19.0, 12.0)]
 priv const MOON: [Segment; 2] = [.Arc(12.0, 12.0, 9.0, 0.0, 270.0), .Arc(16.5, 7.5, 6.36, 45.0, 225.0)]
 priv const MORE: [Segment; 3] = [.Arc(5.0, 12.0, 0.6, 0.0, 360.0), .Arc(12.0, 12.0, 0.6, 0.0, 360.0), .Arc(19.0, 12.0, 0.6, 0.0, 360.0)]
 priv const PLUS: [Segment; 2] = [.Line(12.0, 5.0, 12.0, 19.0), .Line(5.0, 12.0, 19.0, 12.0)]
-priv const PANEL_LEFT: [Segment; 9] = [
-    .Line(6.0, 4.0, 18.0, 4.0), .Arc(18.0, 7.0, 3.0, 270.0, 360.0), .Line(21.0, 7.0, 21.0, 17.0), .Arc(18.0, 17.0, 3.0, 0.0, 90.0),
-    .Line(18.0, 20.0, 6.0, 20.0), .Arc(6.0, 17.0, 3.0, 90.0, 180.0), .Line(3.0, 17.0, 3.0, 7.0), .Arc(6.0, 7.0, 3.0, 180.0, 270.0),
-    .Line(9.0, 4.0, 9.0, 20.0),
-]
+priv const PANEL_LEFT: [Segment; 2] = [.Box(3.0, 4.0, 21.0, 20.0, 3.0), .Line(9.0, 4.0, 9.0, 20.0)]
 priv const SEARCH: [Segment; 2] = [.Arc(11.0, 11.0, 7.0, 0.0, 360.0), .Line(16.2, 16.2, 21.0, 21.0)]
 priv const SETTINGS: [Segment; 6] = [
     .Line(3.0, 8.0, 12.0, 8.0), .Arc(15.0, 8.0, 3.0, 0.0, 360.0), .Line(18.0, 8.0, 21.0, 8.0),
@@ -124,6 +146,53 @@ priv const TRIANGLE_ALERT: [Segment; 5] = [
 ]
 priv const USER: [Segment; 2] = [.Arc(12.0, 8.0, 4.0, 0.0, 360.0), .Arc(12.0, 21.0, 7.0, 180.0, 360.0)]
 priv const X: [Segment; 2] = [.Line(6.0, 6.0, 18.0, 18.0), .Line(18.0, 6.0, 6.0, 18.0)]
+priv const CARD_ICON: [Segment; 3] = [.Box(3.0, 5.0, 21.0, 19.0, 2.5), .Line(3.0, 10.0, 21.0, 10.0), .Line(7.0, 15.0, 11.0, 15.0)]
+priv const CIRCLE_DOT: [Segment; 2] = [.Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Arc(12.0, 12.0, 1.5, 0.0, 360.0)]
+priv const CIRCLE_USER: [Segment; 3] = [
+    .Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Arc(12.0, 10.0, 3.0, 0.0, 360.0), .Curve(6.3, 18.8, 12.0, 12.5, 17.7, 18.8),
+]
+priv const COMMAND: [Segment; 8] = [
+    .Line(9.0, 6.5, 9.0, 17.5), .Line(15.0, 6.5, 15.0, 17.5), .Line(6.5, 9.0, 17.5, 9.0), .Line(6.5, 15.0, 17.5, 15.0),
+    .Arc(6.5, 6.5, 2.5, 90.0, 360.0), .Arc(17.5, 6.5, 2.5, 180.0, 450.0), .Arc(17.5, 17.5, 2.5, 270.0, 540.0), .Arc(6.5, 17.5, 2.5, 0.0, 270.0),
+]
+priv const KEYBOARD: [Segment; 6] = [
+    .Box(2.0, 6.0, 22.0, 18.0, 2.5), .Line(8.0, 14.5, 16.0, 14.5), .Arc(6.5, 10.2, 0.4, 0.0, 360.0), .Arc(10.2, 10.2, 0.4, 0.0, 360.0),
+    .Arc(13.8, 10.2, 0.4, 0.0, 360.0), .Arc(17.5, 10.2, 0.4, 0.0, 360.0),
+]
+priv const LOADER: [Segment; 8] = [
+    .Line(12.0, 3.0, 12.0, 6.5), .Line(12.0, 17.5, 12.0, 21.0), .Line(3.0, 12.0, 6.5, 12.0), .Line(17.5, 12.0, 21.0, 12.0),
+    .Line(5.6, 5.6, 8.1, 8.1), .Line(15.9, 15.9, 18.4, 18.4), .Line(5.6, 18.4, 8.1, 15.9), .Line(15.9, 8.1, 18.4, 5.6),
+]
+priv const MESSAGE: [Segment; 3] = [.Box(3.0, 4.0, 21.0, 16.0, 3.0), .Line(9.0, 16.0, 12.0, 20.0), .Line(12.0, 20.0, 15.0, 16.0)]
+priv const PALETTE: [Segment; 5] = [
+    .Arc(12.0, 12.0, 9.0, 0.0, 360.0), .Arc(7.8, 11.0, 0.7, 0.0, 360.0), .Arc(12.0, 7.6, 0.7, 0.0, 360.0),
+    .Arc(16.2, 11.0, 0.7, 0.0, 360.0), .Arc(12.5, 16.2, 1.8, 0.0, 360.0),
+]
+priv const PROGRESS_BAR: [Segment; 2] = [.Box(2.5, 9.0, 21.5, 15.0, 3.0), .Line(6.0, 12.0, 12.5, 12.0)]
+priv const RECTANGLE: [Segment; 2] = [.Box(3.0, 7.0, 21.0, 17.0, 4.0), .Line(8.5, 12.0, 15.5, 12.0)]
+priv const ROWS: [Segment; 3] = [.Box(5.0, 3.5, 19.0, 7.5, 1.0), .Line(3.0, 12.0, 21.0, 12.0), .Box(5.0, 16.5, 19.0, 20.5, 1.0)]
+priv const SHAPES: [Segment; 5] = [
+    .Line(12.0, 3.0, 16.0, 10.0), .Line(16.0, 10.0, 8.0, 10.0), .Line(8.0, 10.0, 12.0, 3.0), .Box(4.0, 14.0, 10.0, 20.0, 1.0), .Arc(17.0, 17.0, 3.0, 0.0, 360.0),
+]
+priv const SKELETON_ICON: [Segment; 5] = [
+    .Arc(6.0, 7.5, 2.5, 0.0, 360.0), .Line(12.0, 6.0, 21.0, 6.0), .Line(12.0, 9.5, 17.0, 9.5), .Line(4.0, 15.0, 21.0, 15.0),
+    .Line(4.0, 19.0, 14.0, 19.0),
+]
+priv const SQUARE_CHECK: [Segment; 3] = [.Box(4.0, 4.0, 20.0, 20.0, 3.0), .Line(8.2, 12.4, 11.0, 15.2), .Line(11.0, 15.2, 15.8, 9.2)]
+priv const TABLE_ICON: [Segment; 4] = [
+    .Box(3.0, 4.0, 21.0, 20.0, 2.5), .Line(3.0, 9.5, 21.0, 9.5), .Line(3.0, 14.75, 21.0, 14.75), .Line(9.5, 9.5, 9.5, 20.0),
+]
+priv const TABS_ICON: [Segment; 3] = [.Box(3.0, 9.0, 21.0, 20.0, 2.5), .Line(4.0, 5.0, 11.0, 5.0), .Line(15.0, 5.0, 20.0, 5.0)]
+priv const TAG: [Segment; 6] = [
+    .Line(4.0, 4.0, 12.0, 4.0), .Line(12.0, 4.0, 20.5, 12.5), .Line(20.5, 12.5, 12.5, 20.5), .Line(12.5, 20.5, 4.0, 12.0),
+    .Line(4.0, 12.0, 4.0, 4.0), .Arc(8.5, 8.5, 0.6, 0.0, 360.0),
+]
+priv const TEXT_FIELD: [Segment; 2] = [.Box(3.0, 6.0, 21.0, 18.0, 3.0), .Line(8.0, 9.8, 8.0, 14.2)]
+priv const TOGGLE: [Segment; 2] = [.Box(2.0, 6.0, 22.0, 18.0, 6.0), .Arc(16.0, 12.0, 2.2, 0.0, 360.0)]
+priv const TYPE: [Segment; 5] = [
+    .Line(5.0, 5.5, 19.0, 5.5), .Line(5.0, 5.5, 5.0, 8.5), .Line(19.0, 5.5, 19.0, 8.5), .Line(12.0, 5.5, 12.0, 19.0), .Line(9.5, 19.0, 14.5, 19.0),
+]
+priv const WINDOW: [Segment; 3] = [.Box(3.0, 4.0, 21.0, 20.0, 2.5), .Line(3.0, 9.0, 21.0, 9.0), .Arc(6.6, 6.6, 0.3, 0.0, 360.0)]
 
 priv fn paint_segments(mut c: ui.canvas.Ctx, segments: [Segment], unit: f32, stroke: ui.canvas.StrokeStyle) {
     for segment in segments {
@@ -143,6 +212,10 @@ priv fn paint_segments(mut c: ui.canvas.Ctx, segments: [Segment], unit: f32, str
                 let radians: f32 = 0.017453292
                 c.arc(ui.canvas.Pt.new(x * unit, y * unit), radius * unit, from * radians, to * radians, stroke)
             }
+            .Box(x0, y0, x1, y1, r) => paint_segments(mut c, [
+                .Line(x0 + r, y0, x1 - r, y0), .Arc(x1 - r, y0 + r, r, 270.0, 360.0), .Line(x1, y0 + r, x1, y1 - r), .Arc(x1 - r, y1 - r, r, 0.0, 90.0),
+                .Line(x1 - r, y1, x0 + r, y1), .Arc(x0 + r, y1 - r, r, 90.0, 180.0), .Line(x0, y1 - r, x0, y0 + r), .Arc(x0 + r, y0 + r, r, 180.0, 270.0),
+            ], unit, stroke)
         }
     }
 }
@@ -183,6 +256,27 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui
             .Trash => paint_segments(mut c, TRASH, unit, stroke)
             .TriangleAlert => paint_segments(mut c, TRIANGLE_ALERT, unit, stroke)
             .User => paint_segments(mut c, USER, unit, stroke)
+            .Card => paint_segments(mut c, CARD_ICON, unit, stroke)
+            .CircleDot => paint_segments(mut c, CIRCLE_DOT, unit, stroke)
+            .CircleUser => paint_segments(mut c, CIRCLE_USER, unit, stroke)
+            .Command => paint_segments(mut c, COMMAND, unit, stroke)
+            .Keyboard => paint_segments(mut c, KEYBOARD, unit, stroke)
+            .Loader => paint_segments(mut c, LOADER, unit, stroke)
+            .Message => paint_segments(mut c, MESSAGE, unit, stroke)
+            .Palette => paint_segments(mut c, PALETTE, unit, stroke)
+            .ProgressBar => paint_segments(mut c, PROGRESS_BAR, unit, stroke)
+            .Rectangle => paint_segments(mut c, RECTANGLE, unit, stroke)
+            .Rows => paint_segments(mut c, ROWS, unit, stroke)
+            .Shapes => paint_segments(mut c, SHAPES, unit, stroke)
+            .Skeleton => paint_segments(mut c, SKELETON_ICON, unit, stroke)
+            .SquareCheck => paint_segments(mut c, SQUARE_CHECK, unit, stroke)
+            .Table => paint_segments(mut c, TABLE_ICON, unit, stroke)
+            .Tabs => paint_segments(mut c, TABS_ICON, unit, stroke)
+            .Tag => paint_segments(mut c, TAG, unit, stroke)
+            .TextField => paint_segments(mut c, TEXT_FIELD, unit, stroke)
+            .Toggle => paint_segments(mut c, TOGGLE, unit, stroke)
+            .Type => paint_segments(mut c, TYPE, unit, stroke)
+            .Window => paint_segments(mut c, WINDOW, unit, stroke)
             .X => paint_segments(mut c, X, unit, stroke)
         }
     }

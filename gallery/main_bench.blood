@@ -115,3 +115,21 @@ fn run_toasts(mut b: std.perf.Bencher, paused: Option<bloodyui.Corner>) -> u64 {
     }
     scene.node_count()
 }
+
+/// A frame while the app's sidebar is resized.
+pub fn bench_sidebar_resize(mut b: std.perf.Bencher) -> u64 {
+    let s = State {}
+    let cmds = ui.Cmds.new<Msg>()
+    s.nav.update(.Grab, { event => Msg.Nav(event) }, mut cmds)
+    let scene = ui.Scene.open<Msg>(1024, 1120.0, 880.0)
+    let shell = ui.FakeShell {}
+    let frame: u64 = 0
+    while b.step() {
+        frame += 1
+        scene.input_with(mut s, .Tick { now_ns: frame * 16_000_000 }, draw, on)
+        s.nav.update(.Drag { distance: (frame % 60).to_f32() + 20.0, at_ns: frame * 16_000_000 }, { event => Msg.Nav(event) }, mut cmds)
+        scene.invalidate()
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+    scene.node_count()
+}
