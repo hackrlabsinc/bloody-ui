@@ -16,10 +16,10 @@ try {
     fonts: { sans: 'Inter', mono: 'Geist Mono' },
     isDark: !matchMedia('(prefers-color-scheme: light)').matches,
     minWidth: 640,
-    onError: (error) => fail('The gallery stopped working. Reload the page to restart it.', error),
+    onError: (error) => fail('The gallery crashed. Reload to restart it.', error),
   })
   if (app) root.querySelector('picture').remove()
-  else fail('This is a picture of the gallery, because your browser has neither WebGPU nor WebGL2 turned on.')
+  else fail('This is just a screenshot. The real one needs WebGPU or WebGL2.')
 } catch (error) {
-  fail('The gallery didn’t load. Reload the page to try again.', error)
+  fail('The gallery didn’t load. Try reloading.', error)
 }
