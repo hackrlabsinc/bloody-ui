@@ -14,11 +14,12 @@ pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> ui.PointerCursor {
 pub fn run<S, Msg: std.Clone + std.Storable>(
     mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, draw: (S, mut ui.View<Msg>) -> (),
     on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
-) needs { ui.WindowHost } {
+) needs { ui.WindowHost, WindowMoveHost } {
     let no_event = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let event = std.buf.filled<ui.engine.HostEvent>(1, no_event)
     let text_drag = TextDrag {}
     let scroll_bars = ScrollBars {}
+    let window_drag = WindowDrag {}
     let skeletons = Skeletons {}
     let was_active = false
     loop {
@@ -52,6 +53,10 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
             if handled.kind == 0 { break }
             text_drag.follow(mut scene, before, handled)
             scroll_bars.follow(mut scene, handled)
+            // The system takes the pointer for the move, so its release never arrives here.
+            if window_drag.follow(scene, handled) && WindowMoveHost.begin(window.core.host_handle()) != 0 {
+                scene.input_with(mut state, .Cancel, draw, on)
+            }
         }
     }
 }

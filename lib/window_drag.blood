@@ -1,0 +1,61 @@
+/// An area that moves the window when dragged, such as an app's header.
+namespace bloodyui
+
+/// How far the pointer moves before a press turns into a drag, so that clicks stay clicks.
+priv const DRAG_DISTANCE: f32 = 4.0
+
+/// Asks the system to move the window with the pointer. Provide it next to `ui.WindowHost`.
+pub extern service WindowMoveHost {
+    priv fn begin(host: u64) -> u64 = "bloodyui_begin_window_move"
+}
+
+/// A row, laid out by `c`, that moves the window when dragged. Buttons, fields and other controls
+/// inside it work as usual.
+pub fn window_drag_area<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class, body: (mut ui.View<Msg>) -> ()) {
+    let frame = c.frame(mut v, t)
+    v.stack(key, ui.Box { w: frame.w, h: frame.h, min_w: frame.min_w, max_w: frame.max_w, min_h: frame.min_h, max_h: frame.max_h }) { mut v =>
+        v.spacer("window-drag", .Fill, .Fill)
+        v.row("content", frame) { mut v => body(mut v) }
+    }
+}
+
+/// A press on a `window_drag_area` that may turn into a drag.
+@derive(Copy)
+struct WindowDrag {
+    is_pressed: bool = false
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+/// Updates the drag after `scene` handled `event`, and returns whether the window should start to
+/// move. From then on the system moves it.
+fn WindowDrag.follow<Msg>(mut d: WindowDrag, scene: ui.Scene<Msg>, event: ui.engine.HostEvent) -> bool {
+    let (x, y) = (event.a.to_f32() / 16.0, event.b.to_f32() / 16.0)
+    if event.kind == ui.engine.EV_DOWN {
+        let is_left = ui.engine.button_from_mods(event.mods) is .Left
+        d = WindowDrag { is_pressed: is_left && is_drag_area(scene, x, y), x, y }
+    } else if event.kind == ui.engine.EV_UP {
+        d.is_pressed = false
+    } else if event.kind == ui.engine.EV_MOVE && d.is_pressed {
+        let (dx, dy) = (x - d.x, y - d.y)
+        if dx * dx + dy * dy >= DRAG_DISTANCE * DRAG_DISTANCE {
+            d.is_pressed = false
+            return true
+        }
+    }
+    false
+}
+
+/// Whether a press at the point landed on a `window_drag_area`, and not on a control or an overlay.
+priv fn is_drag_area<Msg>(scene: ui.Scene<Msg>, x: f32, y: f32) -> bool {
+    if !scene.pressed().is_none() { return false }
+    let decl = scene.slab.v.decl
+    for i in 0..decl.id.len() {
+        let parent = decl.parent[i].to_u64()
+        if parent >= i || decl.id[i] != decl.id[parent].child("window-drag") { continue }
+        let .Some(area) = scene.rect_of(decl.id[i]) else { continue }
+        if x < area.x || x >= area.x + area.w || y < area.y || y >= area.y + area.h { continue }
+        return !scene.routing.displayed.is_occluded(decl.id[i])
+    }
+    false
+}

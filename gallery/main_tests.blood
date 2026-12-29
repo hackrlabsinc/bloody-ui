@@ -372,6 +372,35 @@ test "the tab highlight slides between every pair of tabs" {
     for i in 1..path.len() { check_highlight_slides(mut scene, mut s, path[i - 1], path[i]) }
 }
 
+/// Whether dragging from (`x`, `y`) to the right by `distance` would move the window.
+fn drags_window(mut s: State, x: f32, y: f32, distance: f32) -> bool {
+    let page = s.page
+    let scene = open_page(mut s, page)
+    let drag = bloodyui.WindowDrag {}
+    scene.input_with(mut s, .Down { x, y }, draw, on)
+    let on_press = drag.follow(scene, pointer(ui.engine.EV_DOWN, x, y, 0, SECOND))
+    assert !on_press
+    scene.input_with(mut s, .Move { x: x + distance, y }, draw, on)
+    drag.follow(scene, pointer(ui.engine.EV_MOVE, x + distance, y, 0, SECOND))
+}
+
+test "dragging the header moves the window" {
+    let s = State {}
+    assert drags_window(mut s, 120.0, 24.0, 10.0)
+    assert !drags_window(mut s, 120.0, 24.0, 2.0)
+}
+
+test "controls, the page and a header behind an overlay don't move the window" {
+    let s = State {}
+    let scene = open_page(mut s, .Button)
+    let theme = ui.key("root").child("layout").child("sidebar").child("brand").child("content").child("theme")
+    let .Some(button) = scene.rect_of(theme) else { assert false; return }
+    assert !drags_window(mut s, button.x + 4.0, button.y + 4.0, 10.0)
+    assert !drags_window(mut s, 700.0, 860.0, 10.0)
+    let covered = State { page: .Dialog, has_dialog: true }
+    assert !drags_window(mut covered, 120.0, 24.0, 10.0)
+}
+
 /// What `run` does for skeletons on a frame that only repaints. Traps if it allocates.
 @budget(max_heap_allocs: 0)
 fn pulse(skeletons: bloodyui.Skeletons, mut scene: ui.Scene<Msg>) { skeletons.pulse(mut scene) }

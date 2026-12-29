@@ -95,12 +95,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
-    let brand = BRAND.frame(mut v, t)
     let mark = BRAND_MARK.frame(mut v, t)
     let search = SEARCH.frame(mut v, t)
     let (theme_label, theme_icon): (str, bloodyui.Icon) = if s.is_dark { ("Use light theme", .Sun) } else { ("Use dark theme", .Moon) }
     bloodyui.sidebar(mut v, t, "sidebar") { mut v =>
-        v.row("brand", brand) { mut v =>
+        bloodyui.window_drag_area(mut v, t, "brand", BRAND) { mut v =>
             v.rect("mark", mark)
             v.decorative()
             bloodyui.text(mut v, t, "name", "BloodyUI", BRAND_NAME)
@@ -171,7 +170,7 @@ fn State.from_args(args: [str]) -> Option<State> {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, ui.WindowHost, bloodyui.WindowMoveHost } {
         let .Some(state) = State.from_args(std.os.args()) else { return 2 }
         let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, ui.SurfaceMode.Standard {})
         if !window.is_open() { return 2 }

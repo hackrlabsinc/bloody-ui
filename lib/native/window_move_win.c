@@ -1,0 +1,13 @@
+// Starts an interactive window move on Windows, as if the click were on the title bar.
+#include <stdint.h>
+#include <windows.h>
+
+void *blood_win_hwnd_for_host(uint64_t host);
+
+uint64_t bloodyui_begin_window_move(uint64_t host) {
+    HWND window = blood_win_hwnd_for_host(host);
+    POINT pointer;
+    if (!window || !GetCursorPos(&pointer)) return 0;
+    ReleaseCapture();
+    return PostMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(pointer.x, pointer.y)) != 0;
+}
