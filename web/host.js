@@ -120,6 +120,7 @@ class App {
     this.exports = exports
     exports.__wasm_call_ctors?.()
     this.fit()
+    this.align()
     const now = new Date()
     const localNs = BigInt(now.getTime() - now.getTimezoneOffset() * 60000) * 1000000n
     this.handle = exports[`${this.name}_open`](this.width, this.height, isDark, localNs)
@@ -297,14 +298,27 @@ class App {
     if (document.activeElement !== target) target.focus({ preventScroll: true, focusVisible: false })
   }
 
+  /** Puts the canvas on whole pixels of the screen, as the browser blurs it anywhere else. */
+  align() {
+    const ratio = window.devicePixelRatio
+    this.canvas.style.translate = ''
+    const { left, top } = this.canvas.getBoundingClientRect()
+    const [x, y] = [left + window.scrollX, top + window.scrollY].map((at) => (Math.round(at * ratio) - at * ratio) / ratio)
+    Object.assign(this.canvas.style, {
+      width: `${this.canvas.width / ratio}px`,
+      height: `${this.canvas.height / ratio}px`,
+      translate: `${x}px ${y}px`,
+    })
+  }
+
   /** Matches the canvas to the size of its element. Returns whether that cleared it. */
   fit() {
-    const box = this.root.getBoundingClientRect()
-    const [pixelWidth, pixelHeight] = [box.width, box.height].map((size) => Math.round(size * window.devicePixelRatio))
+    const { clientWidth, clientHeight } = this.root
+    const [pixelWidth, pixelHeight] = [clientWidth, clientHeight].map((size) => Math.round(size * window.devicePixelRatio))
     if (this.canvas.width === pixelWidth && this.canvas.height === pixelHeight) return false
-    this.zoom = Math.min(1, box.width / this.minWidth || 1)
-    this.width = box.width / this.zoom
-    this.height = box.height / this.zoom
+    this.zoom = this.minWidth > 0 ? Math.min(1, clientWidth / this.minWidth) : 1
+    this.width = clientWidth / this.zoom
+    this.height = clientHeight / this.zoom
     this.canvas.width = pixelWidth
     this.canvas.height = pixelHeight
     this.text.setScale(window.devicePixelRatio * this.zoom)
@@ -314,13 +328,17 @@ class App {
   listen() {
     const { root, canvas, input } = this
     const fit = () => {
-      if (!this.fit() || this.width === 0 || this.height === 0) return
+      const isCleared = this.fit()
+      this.align()
+      if (!isCleared || this.width === 0 || this.height === 0) return
       const before = this.frames
       this.now({ kind: RESIZE, a: this.width * 16, b: this.height * 16 })
       // The app has nothing new to draw when only the scale changed.
       if (this.frames === before) this.redraw()
     }
     new ResizeObserver(fit).observe(root)
+    // Moves the element without a change of its size, as in a centered page.
+    window.addEventListener('resize', () => this.align())
     const watchScale = () => {
       matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => {
         fit()
