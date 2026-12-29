@@ -735,3 +735,89 @@ test "a progress bar fills up when it appears, and moves to a new value" {
     wait(mut scene, mut s, 4116, 7000)
     assert std.f32.abs(bar_width(scene, path) - full * 0.5) < 0.5
 }
+
+fn toast_card(corner: bloodyui.Corner, id: u64) -> ui.Id {
+    ui.key("root").child("toasts-${corner}").child("stack").child("toast${id}").child("across").child("down").child("toast")
+}
+
+fn trigger(label: str) -> ui.Id { on_page(.Toast, ["Trigger", "preview", label.clone()]) }
+
+test "three toasts show at a time, and spread out under the pointer" {
+    let s = State { toast_stays: true }
+    let scene = open_page(mut s, .Toast)
+    for label in ["General", "Success", "General", "Info"] { click(mut scene, mut s, trigger(label)) }
+    settle(mut scene, mut s)
+    assert scene.rect_of(toast_card(.BottomRight, 0)) is .None
+    let .Some(front) = scene.rect_of(toast_card(.BottomRight, 3)) else { assert false; return }
+    let .Some(back) = scene.rect_of(toast_card(.BottomRight, 1)) else { assert false; return }
+    assert front.x + front.w == 1100.0 && front.y + front.h == 860.0
+    assert back.y == front.y - 20.0 && back.w < front.w
+    scene.input_with(mut s, .Move { x: front.x + 40.0, y: front.y + 20.0 }, draw, on)
+    settle(mut scene, mut s)
+    let .Some(spread) = scene.rect_of(toast_card(.BottomRight, 1)) else { assert false; return }
+    assert spread.y + spread.h < front.y - 40.0 && spread.w == front.w
+    assert scene.rect_of(toast_card(.BottomRight, 0)) is .Some(_)
+    scene.input_with(mut s, .Move { x: 400.0, y: 100.0 }, draw, on)
+    settle(mut scene, mut s)
+    assert scene.rect_of(toast_card(.BottomRight, 1)) == .Some(back)
+}
+
+test "dismissing a toast brings back the one that had no room" {
+    let s = State { toast_stays: true, toast_corner: 0 }
+    let scene = open_page(mut s, .Toast)
+    for _ in 0..4 { click(mut scene, mut s, trigger("General")) }
+    settle(mut scene, mut s)
+    let .Some(front) = scene.rect_of(toast_card(.TopLeft, 3)) else { assert false; return }
+    assert front.x == 20.0 && front.y == 20.0
+    click(mut scene, mut s, toast_card(.TopLeft, 3).child("content").child("dismiss"))
+    settle(mut scene, mut s)
+    assert scene.rect_of(toast_card(.TopLeft, 0)) is .Some(_)
+    assert scene.rect_of(toast_card(.TopLeft, 3)) is .None
+}
+
+test "a toast's countdown stops while the pointer is over it" {
+    let s = State {}
+    let scene = open_page(mut s, .Toast)
+    click(mut scene, mut s, trigger("General"))
+    settle(mut scene, mut s)
+    let bar = toast_card(.BottomRight, 0).child("countdown").child("bar")
+    let .Some(running) = scene.rect_of(bar) else { assert false; return }
+    // `settle` takes 640 ms of its 5 seconds.
+    assert running.w > 356.0 * 0.85 && running.w < 356.0 * 0.9
+    scene.input_with(mut s, .Move { x: 1000.0, y: 840.0 }, draw, on)
+    step(mut scene, s)
+    let .Some(paused) = scene.rect_of(bar) else { assert false; return }
+    settle(mut scene, mut s)
+    assert scene.rect_of(bar) == .Some(paused) && std.f32.abs(paused.w - running.w) < 2.0
+    scene.input_with(mut s, .Move { x: 400.0, y: 100.0 }, draw, on)
+    settle(mut scene, mut s)
+    let .Some(resumed) = scene.rect_of(bar) else { assert false; return }
+    assert resumed.w < paused.w - 30.0
+}
+
+test "toasts that don't fit in the window scroll" {
+    let s = State { toast_stays: true }
+    let scene = open_page(mut s, .Toast)
+    for _ in 0..20 { click(mut scene, mut s, trigger("General")) }
+    settle(mut scene, mut s)
+    scene.input_with(mut s, .Move { x: 900.0, y: 840.0 }, draw, on)
+    settle(mut scene, mut s)
+    assert scene.rect_of(toast_card(.BottomRight, 19)) is .Some(_)
+    assert scene.rect_of(toast_card(.BottomRight, 0)) is .None
+    for _ in 0..20 { scene.input_with(mut s, .Wheel { x: 900.0, y: 400.0, dy: -100.0 }, draw, on) }
+    settle(mut scene, mut s)
+    let .Some(oldest) = scene.rect_of(toast_card(.BottomRight, 0)) else { assert false; return }
+    assert std.f32.abs(oldest.y - 20.0) < 0.5
+    assert scene.rect_of(toast_card(.BottomRight, 19)) is .None
+}
+
+test "a toast's button does its action and closes the toast" {
+    let s = State { toast_stays: true }
+    let scene = open_page(mut s, .Toast)
+    click(mut scene, mut s, trigger("Info"))
+    settle(mut scene, mut s)
+    click(mut scene, mut s, toast_card(.BottomRight, 0).child("content").child("action"))
+    settle(mut scene, mut s)
+    assert scene.rect_of(toast_card(.BottomRight, 0)) is .None
+    assert scene.rect_of(toast_card(.BottomRight, 1)) is .Some(_)
+}

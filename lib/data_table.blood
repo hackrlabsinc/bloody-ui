@@ -410,7 +410,7 @@ priv const FLOAT_SPAN: f32 = 8192.0
 ///
 /// `ui` has no negative offsets, but a child sticks out of the start of a smaller parent that
 /// aligns it to the end.
-priv fn floating<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: (mut ui.View<Msg>) -> ()) {
+fn floating<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: (mut ui.View<Msg>) -> ()) {
     let style = v.style(ui.Style { overlay: true, blocks_input: false })
     v.col(key, ui.Box { style, w: .Fixed { pt: positive(FLOAT_SPAN + x) }, h: .Fixed { pt: 0.0 }, align: .End }) { mut v =>
         v.row("across", ui.Box { w: .Fixed { pt: FLOAT_SPAN }, h: .Fixed { pt: positive(FLOAT_SPAN + y) }, align: .End }) { mut v =>

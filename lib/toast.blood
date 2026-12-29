@@ -1,0 +1,470 @@
+/// Short messages in the corners of the window. In each corner, the newest is in front, with the
+/// ones before it behind. While the pointer is over them, they all spread out and their time stops.
+namespace bloodyui
+
+@derive(Copy, Eq, Show)
+pub enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
+
+priv const CORNERS: [Corner; 4] = [.TopLeft, .TopRight, .BottomLeft, .BottomRight]
+
+priv fn Corner.is_top(corner: Corner) -> bool { corner == .TopLeft || corner == .TopRight }
+priv fn Corner.is_left(corner: Corner) -> bool { corner == .TopLeft || corner == .BottomLeft }
+
+/// A button on a toast. Clicking it sends `ToastEvent.Act` with `name`, and the toast goes away.
+pub struct ToastAction {
+    pub name: str
+    pub label: str
+}
+
+/// What a toast says, and where. `body` can be empty. Text that is too long for one line fades out,
+/// and moves to show the rest while the pointer is over the toasts.
+pub struct Toast {
+    pub tone: Tone = .Neutral
+    pub title: str
+    pub body: str = ""
+    pub action: Option<ToastAction> = .None
+    pub corner: Corner = .BottomRight
+    /// How long the toast stays, which a bar at its bottom counts down. With `None`, it stays until
+    /// someone dismisses it.
+    pub lasts_ms: Option<u64> = .Some(5000)
+}
+
+/// What the toasts report. Pass each one to `ToastState.update`, and send `Show` for a new toast.
+pub enum ToastEvent {
+    Show(Toast)
+    Dismiss(u64)
+    /// The button of a toast was clicked. The app does what `name` stands for.
+    Act { id: u64, name: str }
+    /// A toast's time is over, unless `timer` was stopped.
+    Expire { id: u64, timer: u64 }
+    /// A toast has faded out.
+    Remove(u64)
+    /// The pointer is over the toasts in `corner`. `left` is how much of its time each toast in the
+    /// state has left, from 1 to 0.
+    Pause { corner: Corner, left: Vec<f32> }
+    Resume(Corner)
+    /// The spread out toasts were scrolled this far from the newest one, in points.
+    ScrollTo(f32)
+}
+
+priv struct ShownToast {
+    id: u64
+    toast: Toast
+    is_leaving: bool = false
+    /// How much of its time was left when `timer` started, from 1 to 0.
+    left: f32 = 1.0
+    /// Goes up to stop the timer that is running.
+    timer: u64 = 0
+}
+
+/// The toasts, which the app keeps.
+pub struct ToastState {
+    /// From the oldest to the newest.
+    toasts: Vec<ShownToast> = []
+    next_id: u64 = 0
+    /// The corner whose toasts are spread out.
+    paused: Option<Corner> = .None
+    /// How far they have scrolled.
+    scroll: f32 = 0.0
+}
+
+/// How many toasts are visible in a corner until they spread out.
+const VISIBLE_TOASTS: u64 = 3
+/// A little longer than the fade.
+priv const LEAVE_MS: i64 = 320
+
+/// Applies `event`. `send` wraps the events of the timers it starts.
+pub fn ToastState.update<Msg>(mut s: ToastState, move event: ToastEvent, send: (move ToastEvent) -> Msg, mut cmds: ui.Cmds<Msg>) {
+    match move event {
+        .Show(toast) => {
+            let id = s.next_id
+            s.next_id += 1
+            s.toasts.push(ShownToast { id, toast: move toast })
+            s.start_timer(s.toasts.len() - 1, send, mut cmds)
+        }
+        .Dismiss(id) => s.leave(id, send, mut cmds)
+        .Act { id, .. } => s.leave(id, send, mut cmds)
+        .Expire { id, timer } => {
+            for i in 0..s.toasts.len() {
+                if s.toasts[i].id == id && s.toasts[i].timer == timer { s.leave(id, send, mut cmds) }
+            }
+        }
+        .Remove(id) => {
+            s.toasts.retain { shown => shown.id != id }
+            // Without toasts, nothing reports that the pointer left.
+            if s.paused is .Some(corner) && s.count_in(corner) == 0 { s.paused = .None }
+        }
+        .Pause { corner, left } => {
+            if s.paused is .Some(other) && other != corner { s.resume(other, send, mut cmds) }
+            s.paused = .Some(corner)
+            s.scroll = 0.0
+            for i in 0..s.toasts.len() {
+                if s.toasts[i].toast.corner != corner || i >= left.len() { continue }
+                s.toasts[i].timer += 1
+                s.toasts[i].left = left[i]
+            }
+        }
+        .ScrollTo(scroll) => s.scroll = scroll
+        .Resume(corner) => if s.paused == .Some(corner) { s.resume(corner, send, mut cmds) }
+    }
+}
+
+priv fn ToastState.count_in(s: ToastState, corner: Corner) -> u64 {
+    let count: u64 = 0
+    for shown in s.toasts { if shown.toast.corner == corner { count += 1 } }
+    count
+}
+
+priv fn ToastState.resume<Msg>(mut s: ToastState, corner: Corner, send: (move ToastEvent) -> Msg, mut cmds: ui.Cmds<Msg>) {
+    s.paused = .None
+    for i in 0..s.toasts.len() { if s.toasts[i].toast.corner == corner { s.start_timer(i, send, mut cmds) } }
+}
+
+/// Lets the time that the toast at `index` has left run out, unless the pointer is over it.
+priv fn ToastState.start_timer<Msg>(s: ToastState, index: u64, send: (move ToastEvent) -> Msg, mut cmds: ui.Cmds<Msg>) {
+    let (id, timer, left) = (s.toasts[index].id, s.toasts[index].timer, s.toasts[index].left)
+    if s.toasts[index].is_leaving || s.paused == .Some(s.toasts[index].toast.corner) { return }
+    let .Some(ms) = s.toasts[index].toast.lasts_ms else { return }
+    cmds.after(std.time.millis((ms.to_f32() * left).to_i64()), send(.Expire { id, timer }))
+}
+
+priv fn ToastState.leave<Msg>(mut s: ToastState, id: u64, send: (move ToastEvent) -> Msg, mut cmds: ui.Cmds<Msg>) {
+    for i in 0..s.toasts.len() {
+        if s.toasts[i].id != id || s.toasts[i].is_leaving { continue }
+        s.toasts[i].is_leaving = true
+        cmds.after(std.time.millis(LEAVE_MS), send(.Remove(id)))
+    }
+}
+
+priv const TOAST: Class = css("rounded-lg border bg-popover shadow-lg overflow-hidden")
+priv const TOAST_CONTENT: Class = css("w-full h-full pl-4 pr-3 gap-3 items-center")
+priv const TOAST_TITLE: Class = css("text-[13px] font-medium")
+priv const TOAST_BODY: Class = css("text-xs text-muted-foreground")
+priv const TOAST_WIDTH: f32 = 356.0
+priv const TOAST_MARGIN: f32 = 20.0
+priv const TOAST_GAP: f32 = 10.0
+/// How far a toast shows past the one in front of it, and how much narrower it is on each side.
+priv const TOAST_PEEK: f32 = 10.0
+priv const TOAST_INSET: f32 = 12.0
+/// How much more blurred each toast is than the one in front of it.
+priv const TOAST_BLUR: f32 = 1.5
+/// How far a new toast moves in, and an old one moves aside.
+priv const TOAST_MOVE: f32 = 16.0
+priv const COUNTDOWN_HEIGHT: f32 = 2.0
+
+priv fn Toast.height(toast: Toast) -> f32 { if toast.body.is_empty() { 48.0 } else { 64.0 } }
+
+/// Where a toast is while things move. `across` and `along` are its distances from the corner,
+/// sideways and up or down.
+@derive(Copy)
+struct ToastPlace {
+    across: f32
+    along: f32
+    width: f32
+    height: f32
+    opacity: f32
+    /// How visible its content is, which is hidden behind the toast in front.
+    content: f32
+    /// How far its edge is blurred, in points.
+    blur: f32
+}
+
+/// Places the toasts of `corner`, from the oldest to the newest. `presence` is how far each toast in
+/// the state has come in, and `openness` how far they have spread out, from 0 to 1. `room` is how much
+/// of the window's height they can take. Returns their indices and places, the height of the stack
+/// and how much of it doesn't fit.
+fn ToastState.places(
+    s: ToastState, corner: Corner, presence: [f32], openness: f32, room: f32,
+) -> (Vec<(u64, ToastPlace)>, f32, f32) {
+    // Collapsed toasts are all as tall as the front one, which can be on its way out.
+    let front: f32 = 0.0
+    let rest: f32 = 1.0
+    let all: f32 = 0.0
+    let count = s.toasts.len()
+    for k in 0..count {
+        let i = count - 1 - k
+        if s.toasts[i].toast.corner != corner { continue }
+        front += rest * presence[i] * s.toasts[i].toast.height()
+        rest *= 1.0 - presence[i]
+        all += presence[i] * (s.toasts[i].toast.height() + TOAST_GAP)
+    }
+    // When every toast is on its way out, their parts don't add up to one.
+    if rest < 1.0 { front /= 1.0 - rest }
+    let hidden = positive(all - TOAST_GAP - room)
+    let scroll = if s.scroll > hidden { hidden } else { s.scroll }
+    let places: Vec<(u64, ToastPlace)> = []
+    let total: f32 = 0.0
+    // How many toasts are in front, and how much room they take when spread out.
+    let (depth, before): (f32, f32) = (0.0, 0.0)
+    for k in 0..count {
+        let i = count - 1 - k
+        if s.toasts[i].toast.corner != corner { continue }
+        let own = s.toasts[i].toast.height()
+        let peek = if depth > VISIBLE_TOASTS.to_f32() { VISIBLE_TOASTS.to_f32() } else { depth }
+        let height = mix(front, own, openness)
+        let along = mix(peek * TOAST_PEEK, before - scroll, openness)
+        let inset = peek * TOAST_INSET * (1.0 - openness)
+        let away = (1.0 - presence[i]) * TOAST_MOVE
+        let is_leaving = s.toasts[i].is_leaving
+        let front_part = ui.clamp01(1.0 - 2.5 * depth)
+        let is_near = ui.clamp01(VISIBLE_TOASTS.to_f32() - depth)
+        let place = ToastPlace {
+            across: if is_leaving { inset - away } else { inset }
+            along: if is_leaving { along } else { along - away }
+            width: TOAST_WIDTH - 2.0 * inset
+            height
+            // Cards are opaque for most of the way, so that the text of two never mixes.
+            opacity: ui.clamp01(presence[i] * 3.0) * mix(is_near, 1.0, openness)
+            content: if front_part > openness { front_part } else { openness }
+            blur: peek * TOAST_BLUR * (1.0 - openness)
+        }
+        places.push((i, place))
+        let end = (along + height) * place.opacity
+        if end > total { total = end }
+        before += presence[i] * (own + TOAST_GAP)
+        depth += presence[i]
+    }
+    places.reverse()
+    (move places, if total > room { room } else { total }, hidden)
+}
+
+priv fn mix(from: f32, to: f32, part: f32) -> f32 { from + (to - from) * part }
+
+/// How much of its time `shown` has left in this frame, from 1 to 0.
+priv fn time_left<Msg>(mut v: ui.View<Msg>, name: str, shown: ShownToast, is_paused: bool) -> f32 {
+    let .Some(ms) = shown.toast.lasts_ms else { return 0.0 }
+    if is_paused || shown.is_leaving || ms == 0 { return shown.left }
+    // Not `View.spring`, which can't move at a constant speed. Each timer has a number of its own.
+    let id = v.scope_id().child("${name}-${shown.timer}")
+    let (now, draw) = (v.now_ns, v.springs.draw)
+    for spring in mut v.springs.items {
+        if spring.id != id { continue }
+        spring.seen = draw
+        spring.before = .Some(spring.track)
+        return spring.track.sample(now).x
+    }
+    let track = ui.motion.Track.rest(shown.left)
+    track.retarget(0.0, .Rate(1000.0 / ms.to_f32()), now)
+    v.springs.items.push(ui.engine.NamedSpring { id, track, seen: draw })
+    shown.left
+}
+
+/// The toasts in every corner. Draw them last, in a stack that fills the window.
+pub fn toasts<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, s: ToastState, send: (move ToastEvent) -> Msg) {
+    if s.toasts.is_empty() { return }
+    let (presence, left): (Vec<f32>, Vec<f32>) = ([], [])
+    for shown in s.toasts {
+        let name = "${key}${shown.id}"
+        presence.push(ui.clamp01(spring_from_zero(mut v, name, if shown.is_leaving { 0.0 } else { 1.0 }, motion.SETTLE)))
+        left.push(time_left(mut v, name, shown, s.paused == .Some(shown.toast.corner)))
+    }
+    for corner in CORNERS {
+        if s.count_in(corner) > 0 { draw_corner(mut v, t, "${key}-${corner}", s, corner, presence, left, send) }
+    }
+}
+
+/// The space beside the toasts, which fits a scrollbar.
+priv const TOAST_SIDE: f32 = 16.0
+
+priv fn draw_corner<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, s: ToastState, corner: Corner, presence: [f32], left: [f32],
+    send: (move ToastEvent) -> Msg,
+) {
+    let is_paused = s.paused == .Some(corner)
+    let openness = progress_to(mut v, key, is_paused)
+    let window = v.height()
+    let (places, height, hidden) = s.places(corner, presence, openness, window - 2.0 * TOAST_MARGIN)
+    let scroll = if s.scroll > hidden { hidden } else { s.scroll }
+    // Toasts that scroll away go on to the edge of the window.
+    let along = if hidden > 0.0 { mix(TOAST_MARGIN, 0.0, openness) } else { TOAST_MARGIN - TOAST_MOVE }
+    let area_height = if hidden > 0.0 { mix(height + TOAST_MARGIN, window, openness) } else { height + TOAST_MOVE }
+    let edge = if hidden > 0.0 { mix(0.0, TOAST_MARGIN, openness) } else { TOAST_MOVE }
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.xy(TOAST_MARGIN - TOAST_SIDE, along) })
+    let layer_box = ui.Box {
+        style: layer
+        h: .Fill
+        align: if corner.is_left() { .Start } else { .End }
+        justify: if corner.is_top() { .Start } else { .End }
+    }
+    let gone: f32 = 1.0
+    for (i, _) in places { gone *= 1.0 - presence[i] }
+    if gone < 1.0 { draw_shade(mut v, t, "${key}-shade", corner, height, openness, 1.0 - gone) }
+    let area = v.style(ui.Style { overlay: true })
+    v.col(key, layer_box) { mut v =>
+        v.stack("stack", ui.Box { style: area, w: .Fixed { pt: TOAST_WIDTH + 2.0 * TOAST_SIDE }, h: .Fixed { pt: area_height } }) { mut v =>
+            for (i, place) in places {
+                let y = if corner.is_top() { edge + place.along } else { area_height - edge - place.along - place.height }
+                if place.opacity <= 0.0 || y > area_height || y + place.height < 0.0 { continue }
+                let x = TOAST_SIDE + (if corner.is_left() { place.across } else { TOAST_WIDTH - place.across - place.width })
+                draw_toast_at(mut v, t, s.toasts[i], place, (x, y), left[i], is_paused, send)
+            }
+            let from_top = if corner.is_top() { scroll } else { hidden - scroll }
+            if is_paused { draw_toast_scrollbar(mut v, t, corner, from_top, hidden, window, send) }
+        }
+        v.on_input_masked(ui.InputMask.of(.Move).with(.Leave).with(.Wheel)) { move event =>
+            match event.kind {
+                .Move => if is_paused { .Pass } else { .Send(send(.Pause { corner, left: [part for part in left] })) }
+                .Leave => .Send(send(.Resume(corner)))
+                .Wheel { dy, .. } => {
+                    let next = if corner.is_top() { scroll + dy } else { scroll - dy }
+                    .Send(send(.ScrollTo(if next < 0.0 { 0.0 } else if next > hidden { hidden } else { next })))
+                }
+                _ => .Pass
+            }
+        }
+    }
+}
+
+/// How far the gradient behind the toasts takes to fade out, when they are stacked and spread out.
+priv const SHADE_FADE: f32 = 96.0
+priv const SHADE_FADE_OPEN: f32 = 160.0
+priv const SHADE_OPACITY: f32 = 0.94
+priv const SHADE_LAYERS: u64 = 24
+
+/// A gradient around `corner` that hides the page behind the toasts, which take up `height`. It
+/// looks like a blurred card, and its other corners are outside the window.
+priv fn draw_shade<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, corner: Corner, height: f32, openness: f32, opacity: f32) {
+    let fade = mix(SHADE_FADE, SHADE_FADE_OPEN, openness)
+    let (w, h) = (TOAST_WIDTH + TOAST_MARGIN + fade, height + TOAST_MARGIN + fade)
+    let x = if corner.is_left() { -fade } else { v.width() - w }
+    let y = if corner.is_top() { -fade } else { v.height() - h }
+    let style = v.style(ui.Style { overlay: true, blocks_input: false, opacity })
+    floating(mut v, key, x, y) { mut v =>
+        v.stack("shade", ui.Box { style, w: .Fixed { pt: w + fade }, h: .Fixed { pt: h + fade } }) { mut v =>
+            draw_shade_layer(mut v, t, fade, 0)
+            v.decorative()
+        }
+    }
+}
+
+/// How opaque the gradient is inside of `layer`.
+priv fn shade_at(layer: u64) -> f32 {
+    let x = (layer + 1).to_f32() / SHADE_LAYERS.to_f32()
+    SHADE_OPACITY * x * x * (3.0 - 2.0 * x)
+}
+
+priv fn draw_shade_layer<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, fade: f32, index: u64) {
+    if index == SHADE_LAYERS { return }
+    // Each layer adds what the ones around it lack.
+    let before = if index == 0 { 0.0 } else { shade_at(index - 1) }
+    let step = fade / SHADE_LAYERS.to_f32()
+    let style = v.style(ui.Style {
+        radius: fade - index.to_f32() * step + TOAST.radius
+        bg: .Some(t.background.with_alpha((shade_at(index) - before) / (1.0 - before)))
+        pad: ui.Insets.all(step)
+    })
+    v.col("layer", ui.Box { style, h: .Fill }) { mut v => draw_shade_layer(mut v, t, fade, index + 1) }
+}
+
+priv fn draw_toast_at<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, shown: ShownToast, place: ToastPlace, at: (f32, f32), left: f32, is_paused: bool,
+    send: (move ToastEvent) -> Msg,
+) {
+    let (x, y) = at
+    if place.blur > 0.05 {
+        let around = 2.0 * place.blur
+        floating(mut v, "blur${shown.id}", x - around, y - around) { mut v => draw_blurred_card(mut v, t, place) }
+    }
+    floating(mut v, "toast${shown.id}", x, y) { mut v => draw_toast(mut v, t, shown, place, left, is_paused, send) }
+}
+
+priv fn draw_toast_scrollbar<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, corner: Corner, from_top: f32, hidden: f32, track: f32, send: (move ToastEvent) -> Msg,
+) {
+    let .Some(span) = thumb_span(track, track, hidden, from_top) else { return }
+    let (top, length) = span
+    let thumb = v.style(thumb_style(t))
+    let inset = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
+    v.col("track", ui.Box { style: inset, h: .Fill, align: .End }) { mut v =>
+        v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: length } })
+        v.decorative()
+    }
+    v.row("grab", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.rect("strip", ui.Box { w: .Fixed { pt: GRAB_WIDTH }, h: .Fill })
+        v.on_drag { event =>
+            match event.kind {
+                // The middle of the thumb goes to the pointer.
+                .Start | .Move => {
+                    let part = ui.clamp01((event.y - event.rect.y - THUMB_INSET - length * 0.5) / (track - 2.0 * THUMB_INSET - length))
+                    .Some(send(.ScrollTo((if corner.is_top() { part } else { 1.0 - part }) * hidden)))
+                }
+                _ => .None
+            }
+        }
+        v.decorative()
+    }
+}
+
+/// The opacity of each layer of a blurred card, from the outside in. Together they fade from
+/// clear to opaque like a Gaussian blur does, over two of its deviations on each side of the edge.
+priv const BLUR_FILL: [f32; 8] = [0.04, 0.069, 0.135, 0.225, 0.331, 0.433, 0.533, 1.0]
+/// The same for its border, when the deviation is one point.
+priv const BLUR_BORDER: [f32; 8] = [0.086, 0.183, 0.301, 0.387, 0.387, 0.301, 0.183, 0.086]
+
+/// An empty toast with a blurred edge. `ui` can't blur, so this is a few cards in each other.
+priv fn draw_blurred_card<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, place: ToastPlace) {
+    let around = 4.0 * place.blur
+    let size = ui.Box { w: .Fixed { pt: place.width + around }, h: .Fixed { pt: place.height + around } }
+    let style = v.style(ui.Style { overlay: true, blocks_input: false, opacity: place.opacity })
+    v.stack("blurred", ui.Box { style, ..size }) { mut v =>
+        draw_blur_layer(mut v, t, place.blur, 0)
+        v.decorative()
+    }
+}
+
+priv fn draw_blur_layer<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, blur: f32, index: u64) {
+    if index == BLUR_FILL.len() { return }
+    let step = blur * 0.5
+    let style = v.style(ui.Style {
+        radius: TOAST.radius + 2.0 * blur - index.to_f32() * step
+        bg: .Some(t.popover.with_alpha(BLUR_FILL[index]))
+    })
+    // A thin blur would need a border that is more than opaque.
+    let line = BLUR_BORDER[index] / (if blur < 0.5 { 0.5 } else { blur })
+    let border = v.style(ui.Style {
+        radius: TOAST.radius + 2.0 * blur - index.to_f32() * step
+        border_w: step
+        border: .Some(t.border.scale_alpha(line * ui.clamp01(blur)))
+    })
+    v.stack("layer", ui.Box { style, h: .Fill }) { mut v =>
+        v.rect("border", ui.Box { style: border, h: .Fill })
+        v.col("inside", ui.Box { style: v.style(ui.Style { pad: ui.Insets.all(step) }), h: .Fill }) { mut v => draw_blur_layer(mut v, t, blur, index + 1) }
+    }
+}
+
+priv fn draw_toast<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, shown: ShownToast, place: ToastPlace, left: f32, is_paused: bool, send: (move ToastEvent) -> Msg,
+) {
+    let (tone, id) = (shown.toast.tone, shown.id)
+    // The pointer goes through to the stack, which has to know that it is there.
+    let card_style = ui.Style { overlay: true, blocks_input: false, opacity: place.opacity, ..TOAST.style(t) }
+    // The blurred card behind this one takes over from its surface.
+    let sharp = 1.0 - ui.clamp01(place.blur)
+    card_style.bg = .Some(t.popover.scale_alpha(sharp))
+    card_style.border = .Some(t.border.scale_alpha(sharp))
+    let card = TOAST.frame_with(mut v, card_style)
+    let content_style = ui.Style { opacity: place.content, ..TOAST_CONTENT.style(t) }
+    let content = TOAST_CONTENT.frame_with(mut v, content_style)
+    v.stack("toast", ui.Box { w: .Fixed { pt: place.width }, h: .Fixed { pt: place.height }, ..card }) { mut v =>
+        v.describe_live_polite()
+        v.row("content", content) { mut v =>
+            if !(tone is .Neutral) { icon(mut v, "icon", tone.glyph(), 16.0, t.color(tone.token())) }
+            v.col("text", ui.Box { h: .Hug, gap: 3.0 }) { mut v =>
+                fading_text(mut v, t, "title", shown.toast.title, TOAST_TITLE, is_paused)
+                if !shown.toast.body.is_empty() { fading_text(mut v, t, "body", shown.toast.body, TOAST_BODY, is_paused) }
+            }
+            if shown.toast.action is .Some(action) {
+                let act = send(.Act { id, name: action.name.clone() })
+                button(mut v, t, "action", action.label, ButtonOptions { variant: .Outline, size: .Small }, move act)
+            }
+            icon_button(mut v, t, "dismiss", "Dismiss", .X, ButtonOptions { variant: .Ghost, size: .Small }, send(.Dismiss(id)))
+        }
+        if shown.toast.lasts_ms is .Some(_) {
+            let bar = v.style(ui.Style { bg: .Some(t.color(tone.token())), opacity: 0.7 * place.content })
+            v.col("countdown", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                v.rect("bar", ui.Box { style: bar, w: .Fixed { pt: place.width * left }, h: .Fixed { pt: COUNTDOWN_HEIGHT } })
+                v.decorative()
+            }
+        }
+    }
+}

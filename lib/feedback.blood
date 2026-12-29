@@ -42,7 +42,7 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, value:
 }
 
 /// Like `ui.View.spring`, but the first draw starts at 0 instead of at `target`.
-priv fn spring_from_zero<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: motion.Token) -> f32 {
+fn spring_from_zero<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: motion.Token) -> f32 {
     let id = v.scope_id().child(name)
     let is_new = true
     for spring in v.springs.items { if spring.id == id { is_new = false } }
@@ -200,22 +200,4 @@ pub fn spinner<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, size: f
         c.arc(center, radius, 0.0, 1.7, ui.canvas.StrokeStyle { ink: t.foreground, drift: .Spin { rad_per_s: 6.5 }, ..stroke })
     }
     v.describe_image(label)
-}
-
-priv const TOAST: Class = css("w-80 p-3 pl-4 gap-3 items-center rounded-lg border bg-popover shadow-lg")
-
-/// A toast in the bottom right corner. Draw it last, in a stack that fills the window.
-pub fn toast<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, tone: Tone, title: str, move dismiss: Msg) {
-    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(20.0) })
-    let frame_style = ui.Style { overlay: true, enter_dy: 8.0, fade_enter: true, ..TOAST.style(t) }
-    let frame = TOAST.frame_with(mut v, frame_style)
-    v.col(key, ui.Box { style: layer, h: .Fill, align: .End, justify: .End }) { mut v =>
-        v.row("toast", frame) { mut v =>
-            v.describe_live_polite()
-            icon(mut v, "icon", tone.glyph(), 16.0, t.color(tone.token()))
-            text(mut v, t, "title", title, ALERT_TITLE)
-            v.space()
-            icon_button(mut v, t, "dismiss", "Dismiss", .X, ButtonOptions { variant: .Ghost, size: .Small }, move dismiss)
-        }
-    }
 }

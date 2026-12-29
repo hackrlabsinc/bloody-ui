@@ -1,0 +1,32 @@
+namespace bloodyui
+
+fn apply_toast(mut s: ToastState, move event: ToastEvent) -> u64 {
+    let cmds = ui.Cmds.new<ToastEvent>()
+    s.update(move event, { move event => move event }, mut cmds)
+    cmds.len()
+}
+
+test "a toast leaves when its time is over, but not while the pointer is over its corner" {
+    let s = ToastState {}
+    assert apply_toast(mut s, .Show(Toast { title: "First" })) == 1
+    assert apply_toast(mut s, .Pause { corner: .BottomRight, left: [0.5] }) == 0
+    assert apply_toast(mut s, .Expire { id: 0, timer: 0 }) == 0
+    assert !s.toasts[0].is_leaving && s.toasts[0].left == 0.5
+    // One that arrives now waits as well, but not in another corner.
+    assert apply_toast(mut s, .Show(Toast { title: "Second" })) == 0
+    assert apply_toast(mut s, .Show(Toast { title: "Third", corner: .TopLeft })) == 1
+    assert apply_toast(mut s, .Resume(.BottomRight)) == 2
+    assert apply_toast(mut s, .Expire { id: 0, timer: s.toasts[0].timer }) == 1
+    assert s.toasts[0].is_leaving
+    assert apply_toast(mut s, .Dismiss(0)) == 0
+    let _ = apply_toast(mut s, .Remove(0))
+    assert s.toasts.len() == 2
+}
+
+test "a toast without a duration has no timer" {
+    let s = ToastState {}
+    assert apply_toast(mut s, .Show(Toast { title: "Stays", lasts_ms: .None })) == 0
+    let _ = apply_toast(mut s, .Pause { corner: .BottomRight, left: [0.0] })
+    assert apply_toast(mut s, .Resume(.BottomRight)) == 0
+    assert apply_toast(mut s, .Dismiss(0)) == 1
+}

@@ -87,3 +87,31 @@ pub fn bench_skeletons(mut b: std.perf.Bencher) -> u64 {
     while b.step() { skeletons.animate(mut scene) }
     skeletons.rows.len()
 }
+
+/// A frame with 20 toasts, stacked.
+pub fn bench_toast_stack(mut b: std.perf.Bencher) -> u64 { run_toasts(mut b, .None) }
+
+/// A frame with 20 toasts, spread out.
+pub fn bench_toast_list(mut b: std.perf.Bencher) -> u64 { run_toasts(mut b, .Some(.BottomRight)) }
+
+fn run_toasts(mut b: std.perf.Bencher, paused: Option<bloodyui.Corner>) -> u64 {
+    let s = State { page: .Toast }
+    let cmds = ui.Cmds.new<Msg>()
+    for _ in 0..20 {
+        let toast = bloodyui.Toast { title: "New version available", body: "Restart to update.", lasts_ms: .None }
+        s.toasts.update(.Show(move toast), { move event => Msg.Toasts(move event) }, mut cmds)
+    }
+    if paused is .Some(corner) { s.toasts.update(.Pause { corner, left: [] }, { move event => Msg.Toasts(move event) }, mut cmds) }
+    let scene = ui.Scene.open<Msg>(1024, 1120.0, 880.0)
+    let shell = ui.FakeShell {}
+    // Long enough for the toasts to arrive.
+    for i in 1..100 {
+        scene.input_with(mut s, .Tick { now_ns: i * 16_000_000 }, draw, on)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+    while b.step() {
+        scene.invalidate()
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+    scene.node_count()
+}

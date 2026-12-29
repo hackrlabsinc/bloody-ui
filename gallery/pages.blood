@@ -31,6 +31,36 @@ fn example(mut v: ui.View<Msg>, t: bloodyui.Theme, title: str, body: (mut ui.Vie
     }
 }
 
+const TOAST_CORNERS: [bloodyui.Corner; 4] = [.TopLeft, .TopRight, .BottomLeft, .BottomRight]
+
+fn draw_toast_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let form = FORM.frame(mut v, t)
+    example_row(mut v, t, "Trigger") { mut v =>
+        toast_button(s, mut v, t, "Error", .Destructive, "Payment failed", "Your card was declined. Try another card or contact your bank.", .None)
+        toast_button(s, mut v, t, "Success", .Success, "Changes saved", "", .None)
+        toast_button(s, mut v, t, "Warning", .Warning, "Storage almost full", "You have used 9.2 of 10 GB.", .None)
+        let restart = bloodyui.ToastAction { name: "restart", label: "Restart" }
+        toast_button(s, mut v, t, "Info", .Info, "New version available", "Restart to update.", .Some(move restart))
+        let undo = bloodyui.ToastAction { name: "undo", label: "Undo" }
+        toast_button(s, mut v, t, "General", .Neutral, "Invoice archived", "", .Some(move undo))
+    }
+    example(mut v, t, "Options") { mut v =>
+        bloodyui.tabs(mut v, t, "corner", ["Top left", "Top right", "Bottom left", "Bottom right"], s.toast_corner, { i => .PickToastCorner(i) })
+        v.col("form", form) { mut v =>
+            bloodyui.switch(mut v, t, "stays", "Keep until dismissed", s.toast_stays, .ToggleToastStays)
+        }
+    }
+}
+
+fn toast_button(
+    s: State, mut v: ui.View<Msg>, t: bloodyui.Theme, label: str, tone: bloodyui.Tone, title: str, body: str,
+    move action: Option<bloodyui.ToastAction>,
+) {
+    let toast = bloodyui.Toast { tone, title: title.clone(), body: body.clone(), action: move action, corner: TOAST_CORNERS[s.toast_corner] }
+    if s.toast_stays { toast.lasts_ms = .None }
+    bloodyui.button(mut v, t, label, label, bloodyui.ButtonOptions { variant: .Outline }, .Toasts(.Show(move toast)))
+}
+
 fn draw_progress_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example(mut v, t, "Values") { mut v =>
         bloodyui.progress(mut v, t, "low", "Upload", 0.2)
@@ -93,9 +123,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.spinner(mut v, t, "medium", "Loading", 24.0)
             bloodyui.spinner(mut v, t, "large", "Loading", 32.0)
         }
-        .Toast => example_row(mut v, t, "Default") { mut v =>
-            bloodyui.button(mut v, t, "show", "Save changes", bloodyui.ButtonOptions { variant: .Outline }, .ToggleToast)
-        }
+        .Toast => draw_toast_page(s, mut v, t)
         .Sidebar => draw_sidebar_page(s, mut v, t)
         .Tabs => draw_tabs_page(s, mut v, t)
         .Command => example_row(mut v, t, "Default") { mut v =>
