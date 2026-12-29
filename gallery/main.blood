@@ -133,8 +133,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 v.col("column", column) { mut v =>
                     bloodyui.text(mut v, t, "title", s.page.title(), TITLE)
                     v.describe_heading()
-                    bloodyui.code_block(mut v, t, "sample", "Example code", s.page.sample(), s.sample, { event => .Sample(event) })
                     draw_page(s, mut v, t)
+                    bloodyui.code_block(mut v, t, "sample", "Example code", s.page.sample(), s.sample, { event => .Sample(event) })
                 }
             }
         })
