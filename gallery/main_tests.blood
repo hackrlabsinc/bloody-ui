@@ -190,3 +190,61 @@ test "the wheel scrolls the menu within its ends" {
     scene.input_with(mut s, .Wheel { x: 560.0, y: 300.0, dy: -500.0 }, draw, on)
     assert s.command.scroll == 0.0
 }
+
+fn pointer(kind: u32, x: f32, y: f32, mods: u32, t_ns: u64) -> ui.engine.HostEvent {
+    ui.engine.HostEvent { kind, mods, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns }
+}
+
+const SHIFT: u32 = 2
+const SECOND: u64 = 1_000_000_000
+
+/// Presses, moves and releases in the name field, at distances from the left edge of its text.
+fn drag_name(mut drag: bloodyui.TextDrag, mut scene: ui.Scene<Msg>, mut s: State, from: f32, to: f32, mods: u32, t_ns: u64) -> bloodyui.Span {
+    let field = on_page(.Input, ["Default", "preview", "form", "name", "input"])
+    let .Some(rect) = scene.rect_of(field) else { assert false; return bloodyui.Span {} }
+    let left = rect.x + 10.0
+    let y = rect.y + rect.h * 0.5
+    let before = bloodyui.field_selection(scene)
+    scene.input_with(mut s, .Down { x: left + from, y }, draw, on)
+    drag.follow(mut scene, before, pointer(ui.engine.EV_DOWN, left + from, y, mods, t_ns))
+    step(mut scene, s)
+    if to != from {
+        scene.input_with(mut s, .Move { x: left + to, y }, draw, on)
+        drag.follow(mut scene, .None, pointer(ui.engine.EV_MOVE, left + to, y, 0, t_ns))
+        step(mut scene, s)
+    }
+    scene.input_with(mut s, .Up { x: left + to, y }, draw, on)
+    drag.follow(mut scene, .None, pointer(ui.engine.EV_UP, left + to, y, 0, t_ns))
+    step(mut scene, s)
+    bloodyui.selected_text(scene, field) ?? bloodyui.Span {}
+}
+
+test "dragging selects text in either direction, and typing replaces it" {
+    let s = State { name: "Ada Lovelace" }
+    let scene = open_page(mut s, .Input)
+    let drag = bloodyui.TextDrag {}
+    assert drag_name(mut drag, mut scene, mut s, 0.0, 900.0, 0, SECOND) == bloodyui.Span { anchor: 0, caret: 12 }
+    assert drag_name(mut drag, mut scene, mut s, 280.0, -50.0, 0, 3 * SECOND) == bloodyui.Span { anchor: 12, caret: 0 }
+    scene.input_with(mut s, .Commit { text: "Bo" }, draw, on)
+    assert s.name == "Bo"
+}
+
+test "clicks select a word, then everything, and shift extends" {
+    let s = State { name: "Ada Lovelace" }
+    let scene = open_page(mut s, .Input)
+    let drag = bloodyui.TextDrag {}
+    assert drag_name(mut drag, mut scene, mut s, 8.0, 8.0, 0, SECOND).start() == drag_name(mut drag, mut scene, mut s, 8.0, 8.0, 0, 5 * SECOND).end()
+    assert drag_name(mut drag, mut scene, mut s, 8.0, 8.0, 0, 5 * SECOND + 1000) == bloodyui.Span { anchor: 0, caret: 3 }
+    assert drag_name(mut drag, mut scene, mut s, 8.0, 8.0, 0, 5 * SECOND + 2000) == bloodyui.Span { anchor: 0, caret: 12 }
+    let _ = drag_name(mut drag, mut scene, mut s, 0.0, 0.0, 0, 9 * SECOND)
+    assert drag_name(mut drag, mut scene, mut s, 280.0, 280.0, SHIFT, 12 * SECOND) == bloodyui.Span { anchor: 0, caret: 12 }
+}
+
+test "a drag that starts outside a field selects nothing" {
+    let s = State {}
+    let scene = open_page(mut s, .Input)
+    let drag = bloodyui.TextDrag {}
+    scene.input_with(mut s, .Down { x: 700.0, y: 860.0 }, draw, on)
+    drag.follow(mut scene, .None, pointer(ui.engine.EV_DOWN, 700.0, 860.0, 0, SECOND))
+    assert !drag.is_down
+}

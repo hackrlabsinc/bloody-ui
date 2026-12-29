@@ -1,0 +1,115 @@
+/// Mouse selection in text fields. `ui` only places the caret on a click, so `run` adds the rest:
+/// drag, Shift-click, double-click for a word and triple-click for everything.
+namespace bloodyui
+
+/// Presses closer together than these count as a double or triple click.
+priv const CLICK_NS: u64 = 450_000_000
+priv const CLICK_DISTANCE: f32 = 4.0
+
+/// A selection in bytes, from where it started to the caret.
+@derive(Copy, Eq, Show)
+struct Span {
+    anchor: u64 = 0
+    caret: u64 = 0
+}
+
+fn Span.start(s: Span) -> u64 { if s.anchor < s.caret { s.anchor } else { s.caret } }
+
+fn Span.end(s: Span) -> u64 { if s.anchor < s.caret { s.caret } else { s.anchor } }
+
+/// The mouse selection in progress.
+@derive(Copy)
+struct TextDrag {
+    field: ui.Id = ui.Id.none()
+    is_down: bool = false
+    clicks: u32 = 0
+    x: f32 = 0.0
+    time_ns: u64 = 0
+    /// What the press selected, which a drag grows from.
+    origin: Span = Span {}
+}
+
+/// Updates the selection after `scene` handled `event`.
+fn TextDrag.follow<Msg>(
+    mut d: TextDrag, mut scene: ui.Scene<Msg>, before: Option<(ui.Id, Span)>, event: ui.engine.HostEvent,
+) {
+    let x = event.a.to_f32() / 16.0
+    let is_left = ui.engine.button_from_mods(event.mods) is .Left
+    if event.kind == ui.engine.EV_DOWN && is_left {
+        d.press(mut scene, before, x, ui.engine.mac_mods(event.mods).shift, event.t_ns)
+    } else if event.kind == ui.engine.EV_MOVE {
+        d.move_to(mut scene, x)
+    } else if event.kind == ui.engine.EV_UP && is_left {
+        d.is_down = false
+    }
+}
+
+/// Starts a selection after `scene` handled a left press at `x`. `before` is the selection from
+/// before the press, which a Shift-click extends.
+fn TextDrag.press<Msg>(
+    mut d: TextDrag, mut scene: ui.Scene<Msg>, before: Option<(ui.Id, Span)>, x: f32,
+    is_extending: bool, time_ns: u64,
+) {
+    let field = scene.pressed()
+    let .Some(placed) = selected_text(scene, field) else { d = TextDrag {}; return }
+    let is_repeat = d.field == field && !is_extending && time_ns - d.time_ns <= CLICK_NS && std.f32.abs(x - d.x) <= CLICK_DISTANCE
+    let clicks = if is_repeat { d.clicks % 3 + 1 } else { 1 }
+    let origin = if clicks == 2 {
+        word_at(scene, field, placed.caret)
+    } else if clicks == 3 {
+        Span { anchor: 0, caret: field_length(scene, field) }
+    } else if is_extending && before is .Some((id, selection)) && id == field {
+        Span { anchor: selection.anchor, caret: placed.caret }
+    } else {
+        placed
+    }
+    d = TextDrag { field, is_down: true, clicks, x, time_ns, origin }
+    select_text(mut scene, field, origin)
+}
+
+/// Extends the selection to `x` after `scene` handled a pointer move. A double-click drag grows by
+/// whole words.
+fn TextDrag.move_to<Msg>(d: TextDrag, mut scene: ui.Scene<Msg>, x: f32) {
+    if !d.is_down || d.clicks == 3 || scene.focused() != d.field { return }
+    let _ = ui.engine.place_field_hit(mut scene, d.field, x, .None)
+    let .Some(hit) = selected_text(scene, d.field) else { return }
+    let (start, end) = (d.origin.start(), d.origin.end())
+    let selection = if d.clicks == 1 {
+        Span { anchor: d.origin.anchor, caret: hit.caret }
+    } else if hit.caret < start {
+        Span { anchor: end, caret: word_at(scene, d.field, hit.caret).start() }
+    } else if hit.caret > end {
+        Span { anchor: start, caret: word_at(scene, d.field, hit.caret - 1).end() }
+    } else {
+        Span { anchor: start, caret: end }
+    }
+    select_text(mut scene, d.field, selection)
+}
+
+/// The selection in `field`, or `None` when it isn't a text field.
+fn selected_text<Msg>(scene: ui.Scene<Msg>, field: ui.Id) -> Option<Span> {
+    let selection = ui.engine.prior_field_sel(scene, field)?
+    .Some(Span { anchor: selection.anchor, caret: selection.caret })
+}
+
+priv fn select_text<Msg>(mut scene: ui.Scene<Msg>, field: ui.Id, span: Span) {
+    let _ = if span.anchor == span.caret {
+        scene.eph.caret_to(field, span.caret.to_u32())
+    } else {
+        scene.eph.select(field, span.anchor.to_u32(), span.caret.to_u32())
+    }
+    scene.pending = scene.pending.join(.Paint)
+}
+
+priv fn field_length<Msg>(scene: ui.Scene<Msg>, field: ui.Id) -> u64 {
+    let .Some((_, length)) = ui.engine.current_span(scene, field) else { return 0 }
+    length.to_u64()
+}
+
+/// The word, spaces or symbols around byte `at`.
+priv fn word_at<Msg>(scene: ui.Scene<Msg>, field: ui.Id, at: u64) -> Span {
+    let .Some((first, length)) = ui.engine.current_span(scene, field) else { return Span { anchor: at, caret: at } }
+    let bytes: [u8] = if scene.staged { scene.draft.decl.bytes.view_of() } else { scene.slab.v.decl.bytes.view_of() }
+    let (start, end) = ui.edit_run(bytes, first.to_u64(), length.to_u64(), at)
+    Span { anchor: start, caret: end }
+}

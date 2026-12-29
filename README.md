@@ -27,7 +27,10 @@ v.col("panel", panel) { mut v => bloodyui.text(mut v, theme, "title", "Hello", T
 - Color names such as `card` come from `Theme`. Change its fields to restyle every component.
 - `Class.with_utilities` takes a function that adds your app's own classes.
 
-Run your window with `bloodyui.run`. It shows a hand over controls and an I-beam over text fields, which `ui.run` doesn't.
+Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` doesn't have:
+
+- a hand over controls and an I-beam over text fields
+- text selection by dragging, Shift-click, double-click and triple-click
 
 ## Menus and overlays
 

@@ -16,7 +16,8 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
 ) needs { ui.WindowHost } {
     let no_event = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
-    let events = std.buf.filled<ui.engine.HostEvent>(32, no_event)
+    let event = std.buf.filled<ui.engine.HostEvent>(1, no_event)
+    let text_drag = TextDrag {}
     let was_active = false
     loop {
         let frame = scene.step_host_with(state, mut window, draw)
@@ -27,7 +28,25 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
         }
         was_active = active
         let _ = window.set_cursor(cursor(scene))
-        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 32)
-        if !window.poll_inputs_with(16, mut into, mut scene, mut state, ui.OutlineText {}, draw, on) { break }
+        // Wait for an event, then handle the ones behind it before drawing again.
+        for i in 0..EVENTS_PER_FRAME {
+            let before = field_selection(scene)
+            event.set(0, no_event)
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut event, 0, 1)
+            let wait_ms: u64 = if i == 0 { 16 } else { 0 }
+            if !window.poll_inputs_with(wait_ms, mut into, mut scene, mut state, ui.OutlineText {}, draw, on) { return }
+            let handled = event.get(0)
+            if handled.kind == 0 { break }
+            text_drag.follow(mut scene, before, handled)
+        }
     }
+}
+
+priv const EVENTS_PER_FRAME: u64 = 32
+
+/// The focused text field and its selection.
+fn field_selection<Msg>(scene: ui.Scene<Msg>) -> Option<(ui.Id, Span)> {
+    let field = scene.focused()
+    let span = selected_text(scene, field)?
+    .Some((field, span))
 }
