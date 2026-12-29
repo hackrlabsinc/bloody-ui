@@ -21,9 +21,12 @@ pub enum Msg {
     EditEmail(str)
     ToggleDialog
     ToggleToast
+    StepSetup { is_forward: bool }
     Command(bloodyui.CommandEvent)
     Invoices(bloodyui.TableEvent)
 }
+
+const SETUP_STEPS: u64 = 4
 
 pub struct State {
     pub page: Page = .Button
@@ -41,6 +44,7 @@ pub struct State {
     pub email: str = "ada@"
     pub has_dialog: bool = false
     pub has_toast: bool = false
+    pub setup_steps: u64 = 1
     pub command: bloodyui.CommandState = bloodyui.CommandState {}
     pub invoices: bloodyui.TableState = new_invoice_table()
     /// One for each of `CUSTOMERS`, or none until the window has uploaded them.
@@ -161,6 +165,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .EditEmail(email) => s.email = move email
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .ToggleToast => s.has_toast = !s.has_toast
+        .StepSetup { is_forward } => if is_forward {
+            if s.setup_steps < SETUP_STEPS { s.setup_steps += 1 }
+        } else if s.setup_steps > 0 { s.setup_steps -= 1 }
         .Invoices(event) => {
             let table = ui.key("root").child("layout").child("content-${s.page.title()}").child("scroll").child("column").child("invoices")
             s.invoices.update(move event, table, invoice_value, { move event => Msg.Invoices(move event) }, mut cmds)

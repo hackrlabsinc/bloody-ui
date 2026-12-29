@@ -672,3 +672,35 @@ test "a column title shows its grip only while the pointer is over it" {
     step(mut scene, s)
     assert bloodyui.cursor(scene) == .Pointer
 }
+
+fn bar_width(scene: ui.Scene<Msg>, path: [str]) -> f32 {
+    if scene.rect_of(on_page(.Progress, path)) is .Some(rect) { rect.w } else { -1.0 }
+}
+
+fn wait(mut scene: ui.Scene<Msg>, mut s: State, from_ms: u64, to_ms: u64) {
+    let ms = from_ms
+    while ms <= to_ms {
+        scene.input_with(mut s, .Tick { now_ns: ms * 1_000_000 }, draw, on)
+        step(mut scene, s)
+        ms += 16
+    }
+}
+
+test "a progress bar fills up when it appears, and moves to a new value" {
+    let s = State {}
+    let scene = open_page(mut s, .Progress)
+    let path: [str] = ["Changing", "preview", "steps", "bar"]
+    let full = bar_width(scene, ["Changing", "preview", "steps"])
+    assert bar_width(scene, path) < full * 0.05
+    wait(mut scene, mut s, 16, 200)
+    let halfway = bar_width(scene, path)
+    assert halfway > full * 0.05 && halfway < full * 0.25
+    wait(mut scene, mut s, 1216, 4000)
+    assert std.f32.abs(bar_width(scene, path) - full * 0.25) < 0.5
+    click(mut scene, mut s, on_page(.Progress, ["Changing", "preview", "actions", "next"]))
+    wait(mut scene, mut s, 4016, 4100)
+    let moving = bar_width(scene, path)
+    assert moving > full * 0.26 && moving < full * 0.5
+    wait(mut scene, mut s, 4116, 7000)
+    assert std.f32.abs(bar_width(scene, path) - full * 0.5) < 0.5
+}

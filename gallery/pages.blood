@@ -31,6 +31,22 @@ fn example(mut v: ui.View<Msg>, t: bloodyui.Theme, title: str, body: (mut ui.Vie
     }
 }
 
+fn draw_progress_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example(mut v, t, "Values") { mut v =>
+        bloodyui.progress(mut v, t, "low", "Upload", 0.2)
+        bloodyui.progress(mut v, t, "high", "Import", 0.7)
+        bloodyui.progress(mut v, t, "full", "Export", 1.0)
+    }
+    example(mut v, t, "Changing") { mut v =>
+        bloodyui.progress(mut v, t, "steps", "Setup", s.setup_steps.to_f32() / SETUP_STEPS.to_f32())
+        v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+            let options = bloodyui.ButtonOptions { variant: .Outline, size: .Small }
+            bloodyui.button(mut v, t, "back", "Back", options, .StepSetup { is_forward: false })
+            bloodyui.button(mut v, t, "next", "Next", options, .StepSetup { is_forward: true })
+        }
+    }
+}
+
 fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     match s.page {
         .Colors => draw_colors(mut v, t)
@@ -70,11 +86,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .DataTable => draw_data_table_page(s, mut v, t)
         .Table => draw_table_page(mut v, t)
         .Alert => draw_alert_page(mut v, t)
-        .Progress => example(mut v, t, "Values") { mut v =>
-            bloodyui.progress(mut v, t, "low", "Upload", 0.2)
-            bloodyui.progress(mut v, t, "high", "Import", 0.7)
-            bloodyui.progress(mut v, t, "full", "Export", 1.0)
-        }
+        .Progress => draw_progress_page(s, mut v, t)
         .Skeleton => draw_skeleton_page(mut v, t)
         .Spinner => example_row(mut v, t, "Sizes") { mut v =>
             bloodyui.spinner(mut v, t, "small", "Loading", 16.0)

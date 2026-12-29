@@ -19,18 +19,38 @@ pub fn alert<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, tone: Tone, title: st
 
 priv const PROGRESS: Class = css("w-full h-1.5 rounded-full bg-secondary overflow-hidden")
 
-/// A progress bar. `value` runs from 0 to 1.
+/// Slower than a state change, so the eye can follow how far the bar goes.
+priv const FILL: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.7, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.5, bounce: 0.0 }
+}
+
+/// A progress bar. `value` runs from 0 to 1. The bar fills up to it when it appears, and moves when
+/// it changes.
 pub fn progress<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f32) {
     let share = ui.clamp01(value)
     let frame = PROGRESS.frame(mut v, t)
     let bar = v.style(ui.Style { corners: .Capsule, bg: .Some(t.primary) })
-    let tracks: [ui.GridTrack; 2] = [ui.GridTrack.Fr { n: share }, ui.GridTrack.Fr { n: 1.0 - share }]
+    let filled = ui.clamp01(spring_from_zero(mut v, key, share, FILL))
+    let tracks: [ui.GridTrack; 2] = [ui.GridTrack.Fr { n: filled }, ui.GridTrack.Fr { n: 1.0 - filled }]
     v.grid(key, frame, tracks) { mut v =>
         v.describe_label(label)
         v.describe_range(share * 100.0, 0.0, 100.0)
         v.rect("bar", ui.Box { style: bar, h: .Fixed { pt: 6.0 } })
         v.space()
     }
+}
+
+/// Like `ui.View.spring`, but the first draw starts at 0 instead of at `target`.
+priv fn spring_from_zero<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: motion.Token) -> f32 {
+    let id = v.scope_id().child(name)
+    let is_new = true
+    for spring in v.springs.items { if spring.id == id { is_new = false } }
+    if !is_new { return v.spring(name, target, token) }
+    let start = v.spring(name, 0.0, token)
+    let last = v.springs.items.len() - 1
+    v.springs.items[last].track.aim(target, token, v.springs.pref, v.now_ns)
+    if v.springs.pref is .Full { start } else { target }
 }
 
 /// A placeholder block that pulses while its content loads.
