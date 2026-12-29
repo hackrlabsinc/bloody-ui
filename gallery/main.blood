@@ -63,7 +63,7 @@ pub struct State {
     pub toasts: bloodyui.ToastState = bloodyui.ToastState {}
     pub nav: bloodyui.SidebarState = bloodyui.SidebarState { opacity: 0.8 }
     /// How much the page covers the desktop behind the window.
-    pub page_opacity: f32 = 1.0
+    pub page_opacity: f32 = 0.85
     pub sidebar: bloodyui.SidebarState = bloodyui.SidebarState {}
     pub sidebar_item: u64 = 0
     pub setup_steps: u64 = 1
