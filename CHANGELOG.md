@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `slider_row`, a slider on one line with a number that can be typed and scrubbed, for panels with many of them.
 - `split`, a pane on any side of its content that resizes and collapses.
 - `photo_grid`, a grid or strip of tens of thousands of photos with a selection, a box that selects, drags and keys.
+- `image_viewer`, a picture that can be zoomed and moved, with an overlay and pointer events in the picture's pixels.
 - `Cursor.ResizeRow`, for edges that move up and down.
 - `blood run gallery.shot.main` saves a picture of a gallery page without opening a window.
 

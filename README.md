@@ -159,6 +159,14 @@ Keep a `PhotoGridState` and pass each `PhotoGridEvent` to its `update` with the 
 
 `visible` returns the photos worth loading. `select` replaces the selection, for apps that keep it themselves, and `scroll_to` shows a photo.
 
+## Image viewer
+
+`image_viewer` fills its parent with a picture. The wheel zooms at the pointer, a drag moves the picture, and a double-click switches between all of it and its pixels. Keep an `ImageViewerState` and pass each `ViewerEvent` to its `update` with the same options.
+
+A picture can consist of several uploaded images, each with the `area` it covers in pixels of the picture. Draw a small version of all of it first and sharp parts on top. `visible_part` and `ratio` tell which parts, and how sharp. Set `device_scale` to `pixels_per_point(window)`, so that 1:1 is exact on every display.
+
+For tools, set `has_tool`. The left button then sends `Pointer` events in pixels of the picture, and Space or the middle button moves it. Draw the tool in the `overlay` function, where `ViewerSpace.to_view` places a pixel of the picture.
+
 ## Collapsible
 
 `collapsible` shows or hides content below a title. Your app keeps whether it is open, and flips that on the message it sends. To let only one of a list open at a time, keep the index of the open one instead.

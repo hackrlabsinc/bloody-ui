@@ -188,3 +188,27 @@ test "a photo grid scrolls with the wheel and with keys, and draws only what sho
     assert last == PHOTOS && s.studio.photos.active == .Some(PHOTOS - 1)
     assert scene.slab.v.decl.id.len() < 1200
 }
+
+test "an image viewer zooms at the pointer and moves its picture" {
+    let s = State {}
+    let scene = open_page(mut s, .ImageViewer)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    let viewer = on_page(.ImageViewer, ["frame", "viewer"])
+    let (x, y) = middle_of(scene, viewer)
+    send(mut scene, mut s, .Move { x: x + 50.0, y })
+    let .Some((before, _)) = s.studio.pointed else { assert false; return }
+    send(mut scene, mut s, .Wheel { x: x + 50.0, y, dx: 0.0, dy: -400.0 })
+    assert s.studio.viewer.ratio() > 1.0
+    send(mut scene, mut s, .Move { x: x + 50.5, y })
+    let .Some((after, _)) = s.studio.pointed else { assert false; return }
+    assert std.f32.abs(after - before) < 3.0
+    let start = s.studio.viewer.screen_rect()
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + 20.0, y: y - 10.0 })
+    send(mut scene, mut s, .Up { x: x + 20.0, y: y - 10.0 })
+    assert std.f32.abs(s.studio.viewer.screen_rect().x - start.x - 20.0) < 1.1
+    focus(mut scene, mut s, viewer)
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    assert s.studio.viewer.screen_rect().x < start.x - 40.0
+}

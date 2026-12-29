@@ -1,0 +1,359 @@
+/// A picture that can be zoomed and moved, with room for an app's own tools over it.
+namespace bloodyui
+
+/// How large an `image_viewer` shows its picture.
+@derive(Copy, Eq, Show)
+pub enum ViewerZoom {
+    /// All of it is visible.
+    Fit
+    /// It covers the viewer.
+    Fill
+    /// This many pixels of the screen for each pixel of the picture.
+    Ratio(f32)
+}
+
+/// An uploaded image and the part of the picture it shows, in pixels of the picture. A small version
+/// can cover all of it, with sharp parts on top.
+@derive(Copy)
+pub struct ViewerImage {
+    pub image: ui.ImageId
+    pub area: ui.Rect
+}
+
+pub struct ViewerOptions {
+    /// Describes the picture to screen readers.
+    pub label: str = "Photo"
+    /// The size of the whole picture in pixels.
+    pub picture: ui.Size
+    /// How many pixels of the screen are in one point. See `pixels_per_point`.
+    pub device_scale: f32 = 1.0
+    /// The space around the picture in `Fit`.
+    pub pad: f32 = 0.0
+    /// Whether the left button is for the app, which gets `Pointer` events. Dragging with Space or
+    /// with the middle button still moves the picture.
+    pub has_tool: bool = false
+    /// Whether the app also gets the wheel, unless Ctrl or ⌘ is held.
+    pub has_wheel_tool: bool = false
+    /// Whether the wheel moves the picture, and zooms only with Ctrl or ⌘.
+    pub wheel_pans: bool = false
+    pub max_ratio: f32 = 16.0
+}
+
+@derive(Copy, Eq, Show)
+pub enum ViewerPointerKind {
+    Down { clicks: u32 }
+    /// A move after `Down`.
+    Move
+    Up
+    Cancel
+    /// A move while no button is down.
+    Hover
+    Leave
+    Wheel { dy: f32 }
+}
+
+/// How many pixels of the screen are in one point of a window, for `ViewerOptions.device_scale`. It
+/// changes when the window moves to another display.
+pub fn pixels_per_point(window: ui.Window) -> f32 needs { ui.WindowHost } {
+    let display = if window.window_display() is .Some(metrics) { metrics.scale } else { 1.0 }
+    (if display > 0.0 { display } else { 1.0 }) * window.ui_scale()
+}
+
+/// What the pointer does over an `image_viewer`. `x` and `y` are in pixels of the picture and can be
+/// outside of it, and the others are points in the window.
+@derive(Copy)
+pub struct ViewerPointer {
+    pub kind: ViewerPointerKind
+    pub x: f32
+    pub y: f32
+    pub window_x: f32
+    pub window_y: f32
+    pub mods: ui.Mods
+}
+
+/// What an `image_viewer` reports. Pass each one to `ImageViewerState.update`. Points are in the
+/// viewer, unless noted.
+@derive(Copy)
+pub enum ViewerEvent {
+    /// The pointer hovers, or it uses the app's tool.
+    Pointer(ViewerPointer)
+    /// A right click at a point in the window.
+    Menu { x: f32, y: f32 }
+    PanStart { x: f32, y: f32 }
+    PanTo { x: f32, y: f32 }
+    PanEnd
+    PanBy { dx: f32, dy: f32 }
+    ZoomAt { x: f32, y: f32, factor: f32 }
+    /// A double-click, between the whole picture and its pixels.
+    Toggle { x: f32, y: f32 }
+    HoldSpace(bool)
+    /// A click gave it keyboard focus.
+    Focus
+}
+
+/// Where the picture is in the viewer.
+@derive(Copy)
+pub struct ViewerSpace {
+    /// The whole picture, in points from the viewer's top left corner.
+    pub rect: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    /// How many points one pixel of the picture takes.
+    pub scale: f32 = 0.0
+    /// The size of the viewer.
+    pub size: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+}
+
+/// Where a pixel of the picture is, in points from the viewer's top left corner.
+pub fn ViewerSpace.to_view(p: ViewerSpace, x: f32, y: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt { x: p.rect.x + x * p.scale, y: p.rect.y + y * p.scale }
+}
+
+/// The pixel of the picture at a point of the viewer.
+pub fn ViewerSpace.to_picture(p: ViewerSpace, x: f32, y: f32) -> (f32, f32) {
+    if p.scale <= 0.0 { return (0.0, 0.0) }
+    ((x - p.rect.x) / p.scale, (y - p.rect.y) / p.scale)
+}
+
+/// What the viewer drew last.
+@derive(Copy)
+priv struct ViewerFrame {
+    /// The viewer's corner in the window.
+    x: f32 = 0.0
+    y: f32 = 0.0
+    space: ViewerSpace = ViewerSpace {}
+    device_scale: f32 = 1.0
+}
+
+/// Where the pointer took the picture, and where the picture's corner was.
+@derive(Copy)
+priv struct ViewerGrip { x: f32, y: f32, from_x: f32, from_y: f32 }
+
+/// The zoom and position of an `image_viewer`, which the app keeps. It fits every picture, so an app
+/// that shows another one can keep it.
+pub struct ImageViewerState {
+    pub zoom: ViewerZoom = .Fit
+    /// The part of the picture in the middle of the viewer, from 0 to 1.
+    center_x: f32 = 0.5
+    center_y: f32 = 0.5
+    /// A pixel of the picture to put there instead, until the picture moves.
+    shown: Option<ui.canvas.Pt> = .None
+    grip: Option<ViewerGrip> = .None
+    is_space_held: bool = false
+    /// Whether the app's tool holds the pointer.
+    is_tool_down: bool = false
+    frame: std.cell.Cell<ViewerFrame> = new_viewer_frame()
+}
+
+priv fn new_viewer_frame() -> std.cell.Cell<ViewerFrame> { std.cell.Cell.new(ViewerFrame {}) }
+
+pub fn ImageViewerState.set_zoom(mut s: ImageViewerState, zoom: ViewerZoom) { s.zoom = zoom }
+
+/// Moves a pixel of the picture to the middle, or as close as the picture's edges allow.
+pub fn ImageViewerState.show(mut s: ImageViewerState, x: f32, y: f32) { s.shown = .Some(ui.canvas.Pt { x, y }) }
+
+/// Zooms in by `factor`, or out if it is below 1, around the middle. For buttons and shortcuts.
+pub fn ImageViewerState.zoom_by(mut s: ImageViewerState, factor: f32, options: ViewerOptions) {
+    let size = s.frame.get().space.size
+    s.zoom_at(size.w * 0.5, size.h * 0.5, factor, options)
+}
+
+/// Makes a drag move the picture instead of using the app's tool, for apps that watch the Space key
+/// themselves. The viewer only sees it while it has keyboard focus.
+pub fn ImageViewerState.hold_space(mut s: ImageViewerState, is_held: bool) { s.is_space_held = is_held }
+
+/// The whole picture in window points, as of the last frame.
+pub fn ImageViewerState.screen_rect(s: ImageViewerState) -> ui.Rect {
+    let frame = s.frame.get()
+    let rect = frame.space.rect
+    ui.Rect { x: frame.x + rect.x, y: frame.y + rect.y, w: rect.w, h: rect.h }
+}
+
+/// The part of the picture that shows, in its pixels, as of the last frame.
+pub fn ImageViewerState.visible_part(s: ImageViewerState) -> ui.Rect {
+    let space = s.frame.get().space
+    if space.scale <= 0.0 { return ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    let (left, top) = space.to_picture(0.0, 0.0)
+    let (right, bottom) = space.to_picture(space.size.w, space.size.h)
+    let (x, y) = (positive(left), positive(top))
+    let (w, h) = (space.rect.w / space.scale, space.rect.h / space.scale)
+    ui.Rect { x, y, w: positive((if right < w { right } else { w }) - x), h: positive((if bottom < h { bottom } else { h }) - y) }
+}
+
+/// How many pixels of the screen one pixel of the picture takes, as of the last frame.
+pub fn ImageViewerState.ratio(s: ImageViewerState) -> f32 {
+    let frame = s.frame.get()
+    frame.space.scale * frame.device_scale
+}
+
+/// Where the viewer puts a picture in a view of `size`.
+fn ImageViewerState.space(s: ImageViewerState, size: ui.Size, o: ViewerOptions) -> ViewerSpace {
+    if o.picture.w <= 0.0 || o.picture.h <= 0.0 || size.w <= 0.0 || size.h <= 0.0 { return ViewerSpace { size, ..ViewerSpace {} } }
+    let scale = match s.zoom {
+        .Fit => fit_scale(size, o)
+        .Fill => {
+            let (across, down) = (size.w / o.picture.w, size.h / o.picture.h)
+            if across > down { across } else { down }
+        }
+        .Ratio(ratio) => ratio / o.device_scale
+    }
+    let (w, h) = (o.picture.w * scale, o.picture.h * scale)
+    let (center_x, center_y) = if s.shown is .Some(at) { (at.x / o.picture.w, at.y / o.picture.h) } else { (s.center_x, s.center_y) }
+    let rect = ui.Rect {
+        x: snap_to_pixel(picture_start(size.w, w, center_x), o.device_scale)
+        y: snap_to_pixel(picture_start(size.h, h, center_y), o.device_scale), w, h
+    }
+    ViewerSpace { rect, scale, size }
+}
+
+/// Points for each pixel of the picture when all of it is visible.
+priv fn fit_scale(size: ui.Size, o: ViewerOptions) -> f32 {
+    let (across, down) = (positive(size.w - 2.0 * o.pad) / o.picture.w, positive(size.h - 2.0 * o.pad) / o.picture.h)
+    if across < down { across } else { down }
+}
+
+/// Where a picture of `length` starts in `room`, with `center` of it in the middle if it can be.
+priv fn picture_start(room: f32, length: f32, center: f32) -> f32 {
+    if length <= room { (room - length) * 0.5 } else { clamp_f32(room * 0.5 - center * length, room - length, 0.0) }
+}
+
+/// Pixels of the picture line up with those of the screen, so that 1:1 is sharp.
+priv fn snap_to_pixel(points: f32, device_scale: f32) -> f32 { std.f32.round(points * device_scale) / device_scale }
+
+/// Puts the picture's corner at a point of the viewer, or as close as its edges allow.
+priv fn ImageViewerState.move_to(mut s: ImageViewerState, x: f32, y: f32, o: ViewerOptions) {
+    let space = s.space(s.frame.get().space.size, o)
+    let (w, h) = (space.rect.w, space.rect.h)
+    s.shown = .None
+    // The middle can't get closer to an edge than half of the viewer.
+    if w > space.size.w { s.center_x = (space.size.w * 0.5 - clamp_f32(x, space.size.w - w, 0.0)) / w }
+    if h > space.size.h { s.center_y = (space.size.h * 0.5 - clamp_f32(y, space.size.h - h, 0.0)) / h }
+}
+
+/// Zooms by `factor` and keeps what is at this point of the viewer in its place.
+priv fn ImageViewerState.zoom_at(mut s: ImageViewerState, x: f32, y: f32, factor: f32, o: ViewerOptions) {
+    let size = s.frame.get().space.size
+    let before = s.space(size, o)
+    if before.scale <= 0.0 { return }
+    let fit = fit_scale(size, o) * o.device_scale
+    let least: f32 = if fit < 1.0 { fit } else { 1.0 }
+    let next = clamp_f32(before.scale * o.device_scale * factor, least, if o.max_ratio > least { o.max_ratio } else { least })
+    let (px, py) = before.to_picture(x, y)
+    s.zoom = if next <= fit * 1.0001 && fit < 1.0 { .Fit } else { .Ratio(next) }
+    let scale = next / o.device_scale
+    s.move_to(x - px * scale, y - py * scale, o)
+}
+
+/// Applies `event`. Pass the same options as to `image_viewer`.
+pub fn ImageViewerState.update(mut s: ImageViewerState, event: ViewerEvent, options: ViewerOptions) {
+    let space = s.space(s.frame.get().space.size, options)
+    match event {
+        .Pointer(pointer) => match pointer.kind {
+            .Down { .. } => s.is_tool_down = true
+            .Up | .Cancel => s.is_tool_down = false
+            _ => ()
+        }
+        .Menu { .. } | .Focus => ()
+        .PanStart { x, y } => s.grip = .Some(ViewerGrip { x, y, from_x: space.rect.x, from_y: space.rect.y })
+        .PanTo { x, y } => if s.grip is .Some(grip) { s.move_to(grip.from_x + x - grip.x, grip.from_y + y - grip.y, options) }
+        .PanEnd => s.grip = .None
+        .PanBy { dx, dy } => s.move_to(space.rect.x - dx, space.rect.y - dy, options)
+        .ZoomAt { x, y, factor } => s.zoom_at(x, y, factor, options)
+        .Toggle { x, y } => if s.zoom == .Fit {
+            if space.scale > 0.0 { s.zoom_at(x, y, 1.0 / (space.scale * options.device_scale), options) }
+        } else { s.zoom = .Fit }
+        .HoldSpace(is_held) => s.is_space_held = is_held
+    }
+}
+
+/// Shows `images` as one picture that fills its parent. The wheel zooms at the pointer, a drag moves
+/// the picture, and a double-click changes between all of it and its pixels. The arrow keys move a
+/// picture that is larger than the viewer, and Ctrl or ⌘ with plus and minus zooms.
+///
+/// `overlay` draws over the picture, in a stack as large as the viewer. `ViewerSpace` converts
+/// between it and the picture. Whatever handles the pointer there gets it before the viewer.
+pub fn image_viewer<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, images: [ViewerImage], options: ViewerOptions, s: ImageViewerState,
+    overlay: (mut ui.View<Msg>, move ViewerSpace) -> (), send: (ViewerEvent) -> Msg,
+) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack(key, ui.Box { style: clip, h: .Fill }) { mut v =>
+        let room = measured_rect(mut v)
+        let space = s.space(ui.Size { w: room.w, h: room.h }, options)
+        s.frame.set(ViewerFrame { x: room.x, y: room.y, space, device_scale: options.device_scale })
+        for i in 0..images.len() {
+            let area = images[i].area
+            let corner = space.to_view(area.x, area.y)
+            let (w, h) = (area.w * space.scale, area.h * space.scale)
+            let is_in_view = corner.x < room.w && corner.y < room.h && corner.x + w > 0.0 && corner.y + h > 0.0
+            if is_in_view { draw_viewer_image(mut v, i, corner.x, corner.y, ui.Size { w, h }, images[i].image) }
+        }
+        v.stack("overlay", ui.Box { h: .Fill }) { mut v => overlay(mut v, space) }
+        let can_move = space.rect.w > room.w || space.rect.h > room.h
+        if s.grip is .Some(_) { v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
+        else if can_move && (!options.has_tool || s.is_space_held) { v.rect(GRAB_MARKER, ui.Box { h: .Fill }) }
+    }
+    v.describe_label(options.label)
+    // Makes it focusable.
+    v.on_click(send(.Focus))
+    let mask = ui.InputMask.pointer().with(.Wheel).with(.Key).with(.KeyUp).with(.Blur)
+    v.on_input_masked(mask) { move event => viewer_reply(event, options, s, send) }
+}
+
+/// An image with its corner at a point of the stack it is in, which can be outside of it.
+priv fn draw_viewer_image<Msg>(mut v: ui.View<Msg>, index: u64, x: f32, y: f32, size: ui.Size, image: ui.ImageId) {
+    // Content longer than its parent sticks out at the start, where it is cut off.
+    v.col_ix(index, ui.Box { w: .Fixed { pt: positive(x + size.w) }, h: .Fixed { pt: positive(y + size.h) }, align: .End, justify: .End }) { mut v =>
+        v.image("image", size, image)
+    }
+}
+
+/// The wheel zooms this many times for each point.
+priv const WHEEL_ZOOM: f32 = 0.0025
+priv const KEY_ZOOM: f32 = 1.5
+
+/// Tells the app what the pointer does.
+priv fn pointer_reply<Msg: std.Storable>(event: ui.InputEvent, space: ViewerSpace, send: (ViewerEvent) -> Msg, kind: ViewerPointerKind) -> ui.Reply<Msg> {
+    let (x, y) = space.to_picture(event.x, event.y)
+    .Send(send(.Pointer(ViewerPointer { kind, x, y, window_x: event.rect.x + event.x, window_y: event.rect.y + event.y, mods: event.mods })))
+}
+
+/// What the pointer and keys do to the viewer.
+priv fn viewer_reply<Msg: std.Storable>(event: ui.InputEvent, o: ViewerOptions, s: ImageViewerState, send: (ViewerEvent) -> Msg) -> ui.Reply<Msg> {
+    let (x, y) = (event.x, event.y)
+    let space = s.frame.get().space
+    let has_command = event.mods.cmd || event.mods.ctrl
+    match event.kind {
+        .Down { button: .Right, .. } => .Send(send(.Menu { x: event.rect.x + x, y: event.rect.y + y }))
+        .Down { button, clicks } => {
+            if button is .Middle || s.is_space_held { return .Send(send(.PanStart { x, y })) }
+            if o.has_tool { return pointer_reply(event, space, send, .Down { clicks }) }
+            .Send(send(if clicks == 2 { .Toggle { x, y } } else { .PanStart { x, y } }))
+        }
+        .Move => {
+            if s.grip is .Some(_) { return .Send(send(.PanTo { x, y })) }
+            pointer_reply(event, space, send, if s.is_tool_down { .Move } else { .Hover })
+        }
+        .Up { .. } => if s.grip is .Some(_) { .Send(send(.PanEnd)) } else if s.is_tool_down { pointer_reply(event, space, send, .Up) } else { .Pass }
+        .Cancel => if s.grip is .Some(_) { .Send(send(.PanEnd)) } else if s.is_tool_down { pointer_reply(event, space, send, .Cancel) } else { .Pass }
+        .Leave => pointer_reply(event, space, send, .Leave)
+        .Wheel { dx, dy, .. } => {
+            if o.has_wheel_tool && !has_command { return pointer_reply(event, space, send, .Wheel { dy }) }
+            if o.wheel_pans && !has_command { return .Send(send(.PanBy { dx, dy })) }
+            .Send(send(.ZoomAt { x, y, factor: std.f32.exp(-dy * WHEEL_ZOOM) }))
+        }
+        .Key { key: .Space, repeat } => if repeat { .Take } else { .Send(send(.HoldSpace(true))) }
+        .KeyUp { key: .Space } | .Blur => if s.is_space_held { .Send(send(.HoldSpace(false))) } else { .Pass }
+        .Key { key, .. } => {
+            let (w, h) = (space.size.w, space.size.h)
+            if has_command {
+                if key == (ui.KeyIn.Char { ch: '=' }) || key == (ui.KeyIn.Char { ch: '+' }) { return .Send(send(.ZoomAt { x: w * 0.5, y: h * 0.5, factor: KEY_ZOOM })) }
+                if key == (ui.KeyIn.Char { ch: '-' }) { return .Send(send(.ZoomAt { x: w * 0.5, y: h * 0.5, factor: 1.0 / KEY_ZOOM })) }
+                return .Pass
+            }
+            // Arrows that can't move the picture are for the app, such as to show the next one.
+            let (dx, dy): (f32, f32) = match key { .Left => (-0.1, 0.0), .Right => (0.1, 0.0), .Up => (0.0, -0.1), .Down => (0.0, 0.1), _ => return .Pass }
+            if (dx != 0.0 && space.rect.w <= w) || (dy != 0.0 && space.rect.h <= h) { return .Pass }
+            .Send(send(.PanBy { dx: dx * w, dy: dy * h }))
+        }
+        _ => .Pass
+    }
+}

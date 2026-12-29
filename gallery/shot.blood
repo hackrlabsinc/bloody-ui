@@ -2,7 +2,7 @@
 ///
 /// `blood run gallery.shot.main -- shot.png --page "Slider rows" --light --down 300,200 --move 340,200`
 ///
-/// `--move`, `--down` and `--up` take a point, `--key` a key such as `Right`, and `--type` text. They
+/// `--move`, `--down`, `--up` and `--double` take a point, `--key` a key such as `Right`, and `--type` text. They
 /// happen in order.
 namespace gallery.shot
 
@@ -58,6 +58,7 @@ pub fn main() -> u8 {
         state.page_opacity = 1.0
         let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, .Headless {})
         if !window.is_open() { return 2 }
+        state.studio.landscape = gallery.upload_landscape(mut window)
         let s = Studio { window: move window, scene: ui.Scene.new<gallery.Msg>(1120.0, 880.0), state: move state, turns: bloodyui.Loop.new() }
         defer s.window.close()
         s.settle()
@@ -66,6 +67,10 @@ pub fn main() -> u8 {
             match args[i - 1] {
                 "--move" => s.send(.Move { x, y })
                 "--down" => { s.send(.Move { x, y }); s.send(.Down { x, y }) }
+                "--double" => {
+                    s.send(.Move { x, y })
+                    for _ in 0..2 { s.send(.Down { x, y }); s.send(.Up { x, y }) }
+                }
                 "--up" => s.send(.Up { x, y })
                 "--key" => s.send(.Key { key: read_key(args[i]) })
                 "--type" => s.send(.Commit { text: args[i].clone() })

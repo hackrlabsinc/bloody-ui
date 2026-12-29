@@ -697,6 +697,31 @@ pub fn on(mut s: State, msg: Msg) {
         }
     }
 }"##
+        .ImageViewer => r##"pub struct State {
+    photo: ui.ImageId = ui.ImageId.none()
+    viewer: bloodyui.ImageViewerState = bloodyui.ImageViewerState {}
+}
+
+@derive(Copy)
+pub enum Msg { Viewer(bloodyui.ViewerEvent) }
+
+const WHOLE: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 6000.0, h: 4000.0 }
+
+fn options() -> bloodyui.ViewerOptions { bloodyui.ViewerOptions { picture: ui.Size { w: WHOLE.w, h: WHOLE.h } } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let images = [bloodyui.ViewerImage { image: s.photo, area: WHOLE }]
+    bloodyui.image_viewer(mut v, t, "photo", images, options(), s.viewer, { mut v, move space =>
+        // A mark on one pixel of the photo, wherever that is now.
+        let at = space.to_view(3000.0, 1500.0)
+        let line = ui.canvas.StrokeStyle { ink: t.foreground, width: 1.5 }
+        v.canvas("mark", space.size) { mut ctx, _ => ctx.arc(at, 8.0, 0.0, 2.0 * std.f32.PI, line) }
+    }) { event => .Viewer(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg { .Viewer(event) => s.viewer.update(event, options()) }
+}"##
         .Tabs => r##"const TABS: [str; 3] = ["Overview", "Activity", "Settings"]
 const BODY: bloodyui.Class = bloodyui.css("text-sm text-muted-foreground")
 

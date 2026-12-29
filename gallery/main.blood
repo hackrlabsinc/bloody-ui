@@ -278,6 +278,8 @@ pub fn main() -> u8 {
         defer window.close()
         state.inputs.start_on(bloodyui.today())
         state.logos = upload_logos(mut window)
+        state.studio.landscape = upload_landscape(mut window)
+        state.studio.device_scale = bloodyui.pixels_per_point(window)
         let scene = ui.Scene.new<Msg>(1120.0, 880.0)
         bloodyui.run(mut window, mut scene, mut state, draw, on)
         0

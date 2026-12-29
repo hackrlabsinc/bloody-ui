@@ -8,6 +8,8 @@ pub enum StudioMsg {
     Strip(bloodyui.PaneEvent)
     Photos(bloodyui.PhotoGridEvent)
     Recent(bloodyui.PhotoGridEvent)
+    Viewer(bloodyui.ViewerEvent)
+    Zoom(bloodyui.ViewerZoom)
 }
 
 /// What the pages in this file keep.
@@ -23,6 +25,11 @@ pub struct Studio {
     pub recent: bloodyui.PhotoGridState = bloodyui.PhotoGridState {}
     /// The photo that was opened last.
     pub opened: Option<u64> = .None
+    pub viewer: bloodyui.ImageViewerState = bloodyui.ImageViewerState {}
+    pub landscape: ui.ImageId = ui.ImageId.none()
+    pub device_scale: f32 = 1.0
+    /// The pixel of the landscape under the pointer.
+    pub pointed: Option<(f32, f32)> = .None
 }
 
 fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
@@ -38,6 +45,11 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
             if event is .Open(index) { s.opened = .Some(index) }
             let _ = s.photos.update(event, PHOTOS, photo_options(false))
         }
+        .Viewer(event) => {
+            if event is .Pointer(pointer) { s.pointed = if pointer.kind == .Leave { .None } else { .Some((pointer.x, pointer.y)) } }
+            s.viewer.update(event, viewer_options(s))
+        }
+        .Zoom(zoom) => s.viewer.set_zoom(zoom)
         .Recent(event) => {
             let _ = s.recent.update(event, PHOTOS, photo_options(true))
         }
@@ -146,4 +158,94 @@ fn draw_photo_grid_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         }
     }
     bloodyui.text(mut v, t, "count", "${s.photos.selected_count()} of ${PHOTOS} selected", BODY_MUTED)
+}
+
+const LANDSCAPE: ui.Size = ui.Size { w: 1200.0, h: 800.0 }
+
+/// Uploads a picture of hills at dusk, which is computed so that the gallery needs no files.
+fn upload_landscape(mut window: ui.Window) -> ui.ImageId needs { ui.WindowHost } {
+    let (width, height) = (LANDSCAPE.w.to_u64(), LANDSCAPE.h.to_u64())
+    let pixels = Vec.with_capacity<u8>(width * height * 4)
+    let ridges: Vec<f32> = []
+    for hill in 0..4 { for x in 0..width { ridges.push(ridge(hill, x.to_f32() / LANDSCAPE.w)) } }
+    for y in 0..height {
+        for x in 0..width {
+            let (u, v) = (x.to_f32() / LANDSCAPE.w, y.to_f32() / LANDSCAPE.h)
+            let color = landscape_color(u, v, [ridges[x], ridges[width + x], ridges[2 * width + x], ridges[3 * width + x]])
+            // A little grain hides the bands in the sky.
+            let grain = ((x * 7919 + y * 104729 + x * y) % 256).to_f32() / 256.0 - 0.5
+            for part in color { pixels.push((ui.clamp01(part + grain * 0.012) * 255.0 + 0.5).to_u8()) }
+            pixels.push(255)
+        }
+    }
+    window.upload_image(pixels.view_of(), width, height)
+}
+
+/// How high the top of a hill is, from 0 at the top of the picture to 1.
+fn ridge(hill: u64, u: f32) -> f32 {
+    let (h, turn) = (hill.to_f32(), u * 2.0 * std.f32.PI)
+    let wave = std.f32.sin(turn * (0.8 + h * 0.35) + h * 2.1) * 0.05 + std.f32.sin(turn * (2.3 + h) + h * 4.7) * 0.02
+    let rough = std.f32.sin(turn * 13.0 + h * 3.0) * 0.004 + std.f32.sin(turn * 31.0 + h) * 0.002
+    0.52 + h * 0.12 + wave + rough
+}
+
+fn landscape_color(u: f32, v: f32, ridges: [f32; 4]) -> [f32; 3] {
+    let front: Option<u64> = .None
+    for hill in 0..4 { if v > ridges[hill] { front = .Some(hill) } }
+    if front is .Some(hill) {
+        // Further hills fade into the sky, and mist lies at the foot of each.
+        let away = 1.0 - hill.to_f32() / 3.0
+        let mist = ui.clamp01((v - ridges[hill]) * 3.0) * 0.18
+        return blend([0.07 + mist, 0.12 + mist, 0.17 + mist], [0.62, 0.47, 0.52], away * 0.62)
+    }
+    let sky = blend([0.21, 0.29, 0.47], [0.96, 0.68, 0.47], std.f32.pow(ui.clamp01(v / 0.6), 1.4))
+    let (dx, dy) = ((u - 0.66) * 1.5, v - 0.36)
+    let distance = std.f32.sqrt(dx * dx + dy * dy)
+    let glow = std.f32.exp(-distance * 5.0) * 0.55
+    let sun = ui.clamp01((0.048 - distance) * 400.0)
+    blend(blend(sky, [1.0, 0.86, 0.62], glow), [1.0, 0.96, 0.86], sun)
+}
+
+fn blend(from: [f32; 3], to: [f32; 3], share: f32) -> [f32; 3] {
+    let out: [f32; 3] = [0.0; 3]
+    for i in 0..3 { out[i] = from[i] + (to[i] - from[i]) * share }
+    out
+}
+
+fn viewer_options(s: Studio) -> bloodyui.ViewerOptions {
+    bloodyui.ViewerOptions { label: "Hills at dusk", picture: LANDSCAPE, device_scale: s.device_scale, pad: 16.0 }
+}
+
+const VIEWER_FRAME: bloodyui.Class = bloodyui.css("w-full h-[440px] rounded-xl border bg-sidebar overflow-hidden")
+const POINTED: bloodyui.Class = bloodyui.css("text-sm text-muted-foreground w-fit")
+const VIEWER_BAR: bloodyui.Class = bloodyui.css("w-full items-center gap-2")
+
+fn draw_image_viewer_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let (frame, bar) = (VIEWER_FRAME.frame(mut v, t), VIEWER_BAR.frame(mut v, t))
+    v.row("bar", bar) { mut v =>
+        let zooms: [(str, bloodyui.ViewerZoom); 3] = [("Fit", .Fit), ("Fill", .Fill), ("1:1", .Ratio(1.0))]
+        for (name, zoom) in zooms {
+            let variant = if s.viewer.zoom == zoom { bloodyui.ButtonVariant.Secondary } else { bloodyui.ButtonVariant.Ghost }
+            bloodyui.button(mut v, t, name, name, bloodyui.ButtonOptions { variant, size: .Small }, .Studio(.Zoom(zoom)))
+        }
+        v.spacer("room", .Fill, .Fixed { pt: 0.0 })
+        let at = if s.pointed is .Some((x, y)) { "${x.to_i64()}, ${y.to_i64()}" } else { "" }
+        bloodyui.text(mut v, t, "at", at, POINTED)
+    }
+    v.col("frame", frame) { mut v =>
+        let images = [bloodyui.ViewerImage { image: s.landscape, area: ui.Rect { x: 0.0, y: 0.0, w: LANDSCAPE.w, h: LANDSCAPE.h } }]
+        bloodyui.image_viewer(mut v, t, "viewer", images, viewer_options(s), s.viewer, { mut v, move space => draw_thirds(mut v, space) }) { event => .Studio(.Viewer(event)) }
+    }
+}
+
+/// Lines that divide the picture into thirds, at any zoom.
+fn draw_thirds(mut v: ui.View<Msg>, space: bloodyui.ViewerSpace) {
+    let line = ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(0xffffff, 0.28) }
+    v.canvas("thirds", space.size) { mut ctx, _ =>
+        for i in 1..3 {
+            let (x, y) = (LANDSCAPE.w * i.to_f32() / 3.0, LANDSCAPE.h * i.to_f32() / 3.0)
+            ctx.line(space.to_view(x, 0.0), space.to_view(x, LANDSCAPE.h), line)
+            ctx.line(space.to_view(0.0, y), space.to_view(LANDSCAPE.w, y), line)
+        }
+    }
 }
