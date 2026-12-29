@@ -1,0 +1,45 @@
+namespace bloodyui
+
+/// Copy, a line, a disabled one, and More with two items.
+fn test_menu() -> Vec<MenuItem<u64>> {
+    [
+        MenuItem { label: "Copy", msg: .Some(1) }, MenuItem { is_separator: true }, MenuItem { label: "Paste", msg: .Some(2), is_disabled: true }
+        MenuItem { label: "More", items: [MenuItem { label: "One", msg: .Some(3) }, MenuItem { label: "Two", msg: .Some(4) }] }
+    ]
+}
+
+test "keys go through a menu, past lines and disabled items" {
+    let s = MenuState {}
+    let cmds = ui.Cmds.new<u64>()
+    s.open_at(10.0, 10.0)
+    for event in [MenuEvent.Down, .Down, .Right] { s.update(event, test_menu(), mut cmds) }
+    assert s.path == [3] && s.active == .Some(0)
+    s.update(.Left, test_menu(), mut cmds)
+    assert s.path.len() == 0 && s.active == .Some(3)
+    s.update(.Down, test_menu(), mut cmds)
+    assert s.active == .Some(0)
+    s.update(.Up, test_menu(), mut cmds)
+    for event in [MenuEvent.Enter, .Down, .Enter] { s.update(event, test_menu(), mut cmds) }
+    assert !s.is_open() && cmds.len() == 1
+}
+
+test "a menu stays open for the pointer on its way into the one beside it" {
+    let s = MenuState {}
+    let cmds = ui.Cmds.new<u64>()
+    s.open_at(10.0, 10.0)
+    s.update(.Hover { level: 0, index: 3, x: 60.0, y: 90.0 }, test_menu(), mut cmds)
+    assert s.path == [3]
+    s.update(.Hover { level: 0, index: 2, x: 80.0, y: 85.0 }, test_menu(), mut cmds)
+    assert s.path == [3]
+    s.update(.Hover { level: 0, index: 0, x: 80.0, y: 40.0 }, test_menu(), mut cmds)
+    assert s.path.len() == 0 && s.active == .Some(0)
+}
+
+test "a menu stays inside the window" {
+    let (size, room) = (ui.Size { w: 200.0, h: 300.0 }, ui.Size { w: 800.0, h: 600.0 })
+    assert menu_corner(ui.Rect { x: 100.0, y: 100.0, w: 0.0, h: 0.0 }, size, room) == (ui.canvas.Pt { x: 100.0, y: 100.0 })
+    assert menu_corner(ui.Rect { x: 700.0, y: 500.0, w: 0.0, h: 0.0 }, size, room) == (ui.canvas.Pt { x: 500.0, y: 200.0 })
+    // Above a button at the bottom.
+    assert menu_corner(ui.Rect { x: 700.0, y: 540.0, w: 80.0, h: 30.0 }, size, room) == (ui.canvas.Pt { x: 594.0, y: 236.0 })
+    assert submenu_corner(ui.Rect { x: 500.0, y: 100.0, w: 200.0, h: 300.0 }, 150.0, size, room).x == 303.0
+}

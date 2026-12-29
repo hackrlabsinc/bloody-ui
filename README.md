@@ -122,6 +122,18 @@ Keep a `ToastState` and pass each `ToastEvent` to its `update`. Send `.Show(Toas
 
 Dialogs and the command menu blur the page behind them. For your own floating surfaces, add `backdrop-blur` and a translucent background, like `bg-popover/90 backdrop-blur`. It works on boxes with `overlay: true`, on macOS and Linux. On Windows, the background is opaque instead.
 
+`menu` opens from a button or at the pointer. Describe it with a function that returns `MenuItem`s, each with the message it sends, and keep one `MenuState` for all menus of a window:
+
+```blood
+.OpenEdit(rect) => s.menu.open_under(rect)
+.Photos(.Menu { x, y, .. }) => s.menu.open_at(x, y)
+.Menu(event) => s.menu.update(event, menu_items(s), mut cmds)
+```
+
+`menu_button` sends the place of its button for `open_under`. Draw `menu` last, in a stack that fills the window. For a bar of menus, draw `menu_bar` in the page and `menu_bar_menu` last.
+
+`dialog_with` takes a width and a height, for dialogs larger than a question.
+
 ## Scrolling
 
 `scroll_area` adds a scrollbar that floats over the content, and fades the content out at an edge that hides more of it. The fade takes its color from the nearest background around the area.

@@ -99,6 +99,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .ImageViewer => draw_image_viewer_page(s.studio, mut v, t)
         .Tree => draw_tree_page(s.studio, mut v, t)
         .Toolbar => draw_toolbar_page(s.studio, mut v, t)
+        .Menu => draw_menu_page(s.studio, mut v, t)
         .CodeInput => draw_code_page(s.inputs, mut v, t)
         .RadioGroup => example(mut v, t, "Default") { mut v =>
             bloodyui.radio_group(mut v, t, "radio", ["Everyone", "Workspace members", "Only me"], s.radio, { i => .PickRadio(i) })

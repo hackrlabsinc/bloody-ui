@@ -1,0 +1,33 @@
+namespace gallery.samples.menu
+
+pub struct State {
+    menu: bloodyui.MenuState = bloodyui.MenuState {}
+    copies: u64 = 0
+}
+
+@derive(Copy)
+pub enum Msg { Open(ui.Rect), Menu(bloodyui.MenuEvent), Copy }
+
+fn items() -> Vec<bloodyui.MenuItem<Msg>> {
+    [
+        bloodyui.MenuItem { label: "Copy", icon: .Some(.Copy), shortcut: "Ctrl C", msg: .Some(.Copy) }
+        bloodyui.MenuItem { is_separator: true }
+        bloodyui.MenuItem { label: "More", items: [bloodyui.MenuItem { label: "Copy again", msg: .Some(.Copy) }] }
+    ]
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.menu_button(mut v, t, "edit", "Edit", bloodyui.ButtonOptions {}) { rect => .Open(rect) }
+        // Last, so that it is on top of everything.
+        bloodyui.menu(mut v, t, "menu", items(), s.menu) { event => .Menu(event) }
+    }
+}
+
+pub fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Open(rect) => s.menu.open_under(rect)
+        .Menu(event) => s.menu.update(event, items(), mut cmds)
+        .Copy => s.copies += 1
+    }
+}

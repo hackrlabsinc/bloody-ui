@@ -4,6 +4,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `menu`, for menus from a button or at the pointer, with icons, shortcuts, checks and menus inside menus. `menu_bar` is a row of them.
+- `dialog_with`, a `dialog` of any size, with or without space around its content.
+- `measured_rect` is public, to open something next to a view.
+
 ## [1.1.0] - 2026-12-29
 
 ### Added

@@ -305,3 +305,20 @@ test "a segmented control takes clicks and arrow keys, and a toolbar button togg
     click(mut scene, mut s, tools.child("undo").child("button"))
     assert s.studio.tools[0]
 }
+
+test "a menu opens from a button and sends what was picked" {
+    let s = State {}
+    let scene = open_page(mut s, .Menu)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    click(mut scene, mut s, on_page(.Menu, ["From a button", "preview", "button", "button"]))
+    assert s.studio.menu.is_open()
+    for key in [ui.KeyIn.Down, .Down, .Enter] { press_key(mut scene, mut s, key, ui.Mods {}) }
+    assert !s.studio.menu.is_open() && s.studio.picked == "Copy"
+    click(mut scene, mut s, on_page(.Menu, ["Menu bar", "preview", "bar", "titles"]).index(0))
+    assert s.studio.menu_bar.is_open()
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    press_key(mut scene, mut s, .Down, ui.Mods {})
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert !s.studio.menu_bar.is_open() && s.studio.picked == "Undo"
+}

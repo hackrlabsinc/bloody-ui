@@ -143,6 +143,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
         })
         if s.has_dialog { draw_dialog(mut v, t) }
+        draw_open_menus(s.studio, mut v, t)
         if s.command.is_open {
             bloodyui.command_menu(mut v, t, "command", s.command, commands(), { move event => .Command(move event) })
         }

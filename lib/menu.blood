@@ -1,0 +1,443 @@
+/// Menus that open from a button, from a bar or at the pointer.
+namespace bloodyui
+
+/// One row of a menu.
+pub struct MenuItem<Msg> {
+    pub label: str = ""
+    /// What picking it sends. An item with `items` opens them instead.
+    pub msg: Option<Msg> = .None
+    pub icon: Option<Icon> = .None
+    /// The keys that do the same, such as `Ctrl C`. The menu only shows them.
+    pub shortcut: str = ""
+    pub is_checked: bool = false
+    pub is_disabled: bool = false
+    /// Whether it is a line between other items, which needs nothing else.
+    pub is_separator: bool = false
+    /// The items of the menu that opens next to it.
+    pub items: Vec<MenuItem<Msg>> = []
+}
+
+priv fn MenuItem.can_pick<Msg>(item: MenuItem<Msg>) -> bool { !item.is_separator && !item.is_disabled }
+
+/// What a `menu` reports. Pass each one to `MenuState.update`.
+@derive(Copy)
+pub enum MenuEvent {
+    Close
+    /// The pointer is over an item, at a point in the window. Level 0 is the first menu.
+    Hover { level: u64, index: u64, x: f32, y: f32 }
+    Pick { level: u64, index: u64 }
+    Up
+    Down
+    Left
+    Right
+    Enter
+}
+
+/// Which menu is open and where, which the app keeps. One is enough for all menus in a window.
+pub struct MenuState {
+    is_open: bool = false
+    /// What the menu opened from, which is only a point for a context menu.
+    anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    /// The items whose own menus are open, from the first level on.
+    path: Vec<u64> = []
+    /// The lit item in the last of the open menus.
+    active: Option<u64> = .None
+    pointer: ui.canvas.Pt = ui.canvas.Pt { x: 0.0, y: 0.0 }
+}
+
+pub fn MenuState.is_open(s: MenuState) -> bool { s.is_open }
+
+/// Opens a menu at a point in the window, such as that of a right click.
+pub fn MenuState.open_at(mut s: MenuState, x: f32, y: f32) { s.open_under(ui.Rect { x, y, w: 0.0, h: 0.0 }) }
+
+/// Opens a menu under something, or above it if there is more room. See `menu_button`.
+pub fn MenuState.open_under(mut s: MenuState, anchor: ui.Rect) {
+    s.is_open = true
+    s.anchor = anchor
+    s.path.clear()
+    s.active = .None
+}
+
+pub fn MenuState.close(mut s: MenuState) {
+    s.is_open = false
+    s.path.clear()
+    s.active = .None
+}
+
+/// Applies `event`. Picking an item closes the menu and sends its message.
+pub fn MenuState.update<Msg>(mut s: MenuState, event: MenuEvent, move items: Vec<MenuItem<Msg>>, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Close => s.close()
+        .Hover { level, index, x, y } => {
+            let (dx, dy) = (std.f32.abs(x - s.pointer.x), std.f32.abs(y - s.pointer.y))
+            s.pointer = ui.canvas.Pt { x, y }
+            // On its way into the open menu beside it, the pointer crosses other items.
+            if level < s.path.len() && s.path[level] != index && dx > dy { return }
+            s.light(items, level, index)
+        }
+        .Pick { level, index } => {
+            s.light(items, level, index)
+            if s.path.len() == level { s.pick(move items, mut cmds) }
+        }
+        .Up => s.step(items, false)
+        .Down => s.step(items, true)
+        .Right => if s.active is .Some(index) {
+            let level = s.path.len()
+            s.light(items, level, index)
+            if s.path.len() > level { s.step(items, true) }
+        }
+        .Left => if s.path.len() > 0 {
+            let index = s.path[s.path.len() - 1]
+            s.path.truncate(s.path.len() - 1)
+            s.active = .Some(index)
+        }
+        .Enter => {
+            let level = s.path.len()
+            if s.active is .Some(index) {
+                s.light(items, level, index)
+                if s.path.len() == level { s.pick(move items, mut cmds) } else { s.step(items, true) }
+            }
+        }
+    }
+}
+
+/// Lights up an item, and opens its menu if it has one.
+priv fn MenuState.light<Msg>(mut s: MenuState, items: [MenuItem<Msg>], level: u64, index: u64) {
+    if level > s.path.len() { return }
+    s.path.truncate(level)
+    let list = level_items(items, s.path)
+    if index >= list.len() { return }
+    if list[index].can_pick() && list[index].items.len() > 0 {
+        s.path.push(index)
+        s.active = .None
+    } else { s.active = .Some(index) }
+}
+
+priv fn MenuState.pick<Msg>(mut s: MenuState, move items: Vec<MenuItem<Msg>>, mut cmds: ui.Cmds<Msg>) {
+    let .Some(index) = s.active else { return }
+    if !can_pick_at(items, s.path, index) { return }
+    let path = s.path.clone()
+    path.push(index)
+    s.close()
+    send_item(move items, path, 0, mut cmds)
+}
+
+priv fn can_pick_at<Msg>(items: [MenuItem<Msg>], path: [u64], index: u64) -> bool {
+    let list = level_items(items, path)
+    index < list.len() && list[index].can_pick()
+}
+
+/// Sends the message of the item that `path` leads to, from its place `level` on.
+priv fn send_item<Msg>(move items: Vec<MenuItem<Msg>>, path: [u64], level: u64, mut cmds: ui.Cmds<Msg>) {
+    let at: u64 = 0
+    for item in move items {
+        if at == path[level] {
+            if level + 1 < path.len() { send_item(move item.items, path, level + 1, mut cmds) }
+            else if move item.msg is .Some(msg) { cmds.send(move msg) }
+            return
+        }
+        at += 1
+    }
+}
+
+/// Lights up the next item that can be picked, or the one before.
+priv fn MenuState.step<Msg>(mut s: MenuState, items: [MenuItem<Msg>], is_down: bool) {
+    let list = level_items(items, s.path)
+    let count = list.len()
+    if count == 0 { return }
+    let at = s.active ?? (if is_down { count - 1 } else { 0 })
+    for _ in 0..count {
+        at = if is_down { (at + 1) % count } else { (at + count - 1) % count }
+        if list[at].can_pick() { s.active = .Some(at); return }
+    }
+}
+
+/// The items of the menu that `path` leads to.
+priv fn level_items<Msg>(items: [MenuItem<Msg>], path: [u64]) -> [MenuItem<Msg>] from { items } {
+    if path.len() == 0 || path[0] >= items.len() { return items }
+    level_items(items[path[0]].items, path[1..path.len()])
+}
+
+priv const MENU_ROW: f32 = 26.0
+priv const MENU_LINE: f32 = 9.0
+priv const MENU_PAD: f32 = 5.0
+priv const MENU_ICON: f32 = 14.0
+/// How far menus stay from the edges of the window.
+priv const MENU_MARGIN: f32 = 6.0
+priv const MENU_PANEL: Class = css("rounded-lg border bg-popover/90 backdrop-blur shadow-lg")
+priv const MENU_TEXT: Class = css("text-[13px] text-popover-foreground")
+priv const MENU_KEYS: Class = css("text-xs text-muted-foreground")
+
+fn menu_height<Msg>(items: [MenuItem<Msg>]) -> f32 {
+    let height = 2.0 * MENU_PAD
+    for item in items { height += if item.is_separator { MENU_LINE } else { MENU_ROW } }
+    height
+}
+
+priv fn menu_width<Msg>(mut v: ui.View<Msg>, t: Theme, items: [MenuItem<Msg>]) -> f32 {
+    let (label_font, keys_font) = (MENU_TEXT.style(t).font, MENU_KEYS.style(t).font)
+    let (labels, keys): (f32, f32) = (0.0, 0.0)
+    for item in items {
+        let label = v.measure_text(item.label, label_font)
+        let key = if item.items.len() > 0 { MENU_ICON } else if item.shortcut.is_empty() { 0.0 } else { v.measure_text(item.shortcut, keys_font) }
+        if label > labels { labels = label }
+        if key > keys { keys = key }
+    }
+    let icons: f32 = if has_menu_icons(items) { MENU_ICON + 8.0 } else { 0.0 }
+    let width = std.f32.ceil(labels + icons + (if keys > 0.0 { keys + 28.0 } else { 12.0 })) + 2.0 * MENU_PAD + 16.0
+    if width < 160.0 { 160.0 } else { width }
+}
+
+priv fn has_menu_icons<Msg>(items: [MenuItem<Msg>]) -> bool {
+    for item in items { if item.is_checked || item.icon is .Some(_) { break true } } else { false }
+}
+
+/// Where the first menu goes, in a window of `room`: under its anchor if it fits, above it if there
+/// is more room, and always inside the window.
+fn menu_corner(anchor: ui.Rect, size: ui.Size, room: ui.Size) -> ui.canvas.Pt {
+    let gap: f32 = if anchor.h > 0.0 { 4.0 } else { 0.0 }
+    let below = anchor.y + anchor.h + gap
+    let above = anchor.y - gap - size.h
+    let fits_below = below + size.h <= room.h - MENU_MARGIN
+    let y = if fits_below || above < MENU_MARGIN { below } else { above }
+    // At the right edge, a context menu opens to the left of the pointer.
+    let x = if anchor.w == 0.0 && anchor.x + size.w > room.w - MENU_MARGIN { anchor.x - size.w } else { anchor.x }
+    inside_window(x, y, size, room)
+}
+
+/// Where the menu of an item goes, next to the menu at `parent`.
+fn submenu_corner(parent: ui.Rect, row_y: f32, size: ui.Size, room: ui.Size) -> ui.canvas.Pt {
+    let right = parent.x + parent.w - 3.0
+    let x = if right + size.w > room.w - MENU_MARGIN && parent.x - size.w + 3.0 >= MENU_MARGIN { parent.x - size.w + 3.0 } else { right }
+    inside_window(x, row_y - MENU_PAD, size, room)
+}
+
+priv fn inside_window(x: f32, y: f32, size: ui.Size, room: ui.Size) -> ui.canvas.Pt {
+    ui.canvas.Pt {
+        x: std.f32.round(clamp_f32(x, MENU_MARGIN, positive(room.w - size.w - MENU_MARGIN)))
+        y: std.f32.round(clamp_f32(y, MENU_MARGIN, positive(room.h - size.h - MENU_MARGIN)))
+    }
+}
+
+/// Draws the open menu, or nothing. Draw it last, in a stack that fills the window. The arrow keys
+/// move through it, Enter picks, and Escape or a click outside closes it.
+pub fn menu<Msg: std.Storable + std.Clone>(
+    mut v: ui.View<Msg>, t: Theme, key: str, items: [MenuItem<Msg>], s: MenuState, send: (MenuEvent) -> Msg,
+) {
+    if !s.is_open || items.len() == 0 { return }
+    let layer = modal_box(mut v)
+    v.stack(key, layer) { mut v =>
+        draw_menu_keys(mut v, send)
+        draw_menu_panels(mut v, t, items, s, send)
+    }
+}
+
+/// What closes a menu, and the keys that work while it is open.
+priv fn draw_menu_keys<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, send: (MenuEvent) -> Msg) {
+    let keys: [(ui.KeyIn, MenuEvent); 7] = [(.Escape, .Close), (.Up, .Up), (.Down, .Down), (.Left, .Left), (.Right, .Right), (.Enter, .Enter), (.Space, .Enter)]
+    for (key, event) in keys { v.key(key, ui.Mods {}, send(event)) }
+    v.rect("outside", ui.Box { h: .Fill })
+    v.on_click(send(.Close))
+    v.on_right_click(send(.Close))
+    v.decorative()
+}
+
+priv fn draw_menu_panels<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, t: Theme, items: [MenuItem<Msg>], s: MenuState, send: (MenuEvent) -> Msg) {
+    let room = ui.Size { w: v.width(), h: v.height() }
+    let parent = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let row_y: f32 = 0.0
+    for level in 0..s.path.len() + 1 {
+        let list = level_items(items, s.path[0..level])
+        let size = ui.Size { w: menu_width(mut v, t, list), h: menu_height(list) }
+        let at = if level == 0 { menu_corner(s.anchor, size, room) } else { submenu_corner(parent, row_y, size, room) }
+        let lit: Option<u64> = if level < s.path.len() { .Some(s.path[level]) } else { s.active }
+        draw_menu_panel(mut v, t, list, level, lit, ui.Rect { x: at.x, y: at.y, w: size.w, h: size.h }, room, send)
+        if level == s.path.len() || s.path[level] >= list.len() { break }
+        parent = ui.Rect { x: at.x, y: at.y, w: size.w, h: size.h }
+        row_y = at.y + MENU_PAD
+        for i in 0..s.path[level] { row_y += if list[i].is_separator { MENU_LINE } else { MENU_ROW } }
+    }
+}
+
+priv fn draw_menu_panel<Msg: std.Storable + std.Clone>(
+    mut v: ui.View<Msg>, t: Theme, items: [MenuItem<Msg>], level: u64, lit: Option<u64>, rect: ui.Rect, room: ui.Size, send: (MenuEvent) -> Msg,
+) {
+    let place = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: rect.x, top: rect.y, right: 0.0, bottom: 0.0 } })
+    let look = v.style(ui.Style { overlay: true, blocks_input: false, clip_children: true, pad: ui.Insets.all(MENU_PAD), ..MENU_PANEL.style(t) })
+    // A menu taller than the window scrolls.
+    let most = positive(room.h - 2.0 * MENU_MARGIN)
+    let height = if rect.h > most { most } else { rect.h }
+    v.col_ix(level, ui.Box { style: place, h: .Fill }) { mut v =>
+        v.col("panel", ui.Box { style: look, w: .Fixed { pt: rect.w }, h: .Fixed { pt: height } }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+                let has_icons = has_menu_icons(items)
+                for i in 0..items.len() {
+                    if items[i].is_separator { draw_menu_line(mut v, t, i) }
+                    else { draw_menu_row(mut v, t, items[i], level, i, lit == .Some(i), has_icons, send) }
+                }
+            }
+        }
+        keep_clicks(mut v)
+    }
+}
+
+priv fn draw_menu_line<Msg>(mut v: ui.View<Msg>, t: Theme, index: u64) {
+    let line = v.style(ui.Style { bg: .Some(t.border) })
+    v.col_ix(index, ui.Box { h: .Fixed { pt: MENU_LINE }, pad: ui.Insets.xy(8.0, 4.0) }) { mut v => v.rect("line", ui.Box { style: line, h: .Fixed { pt: 1.0 } }) }
+    v.decorative()
+}
+
+priv fn draw_menu_row<Msg: std.Storable + std.Clone>(
+    mut v: ui.View<Msg>, t: Theme, item: MenuItem<Msg>, level: u64, index: u64, is_lit: bool, has_icons: bool, send: (MenuEvent) -> Msg,
+) {
+    let is_on = is_lit && !item.is_disabled
+    let look = v.style(ui.Style {
+        bg: .Some(if is_on { t.popover_accent } else { ui.Color.clear() }), radius: 4.0, opacity: if item.is_disabled { 0.45 } else { 1.0 }
+        group_opacity: item.is_disabled
+    })
+    v.row_ix(index, ui.Box { style: look, h: .Fixed { pt: MENU_ROW }, pad: ui.Insets.xy(8.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
+        if has_icons {
+            let slot = ui.Sizing.Fixed { pt: MENU_ICON }
+            v.row("icon", ui.Box { w: slot, h: slot }) { mut v =>
+                if item.is_checked { icon(mut v, "check", .Check, MENU_ICON, t.popover_foreground) }
+                else if item.icon is .Some(name) { icon(mut v, "icon", name, MENU_ICON, if is_on { t.popover_foreground } else { t.muted_foreground }) }
+            }
+        }
+        text(mut v, t, "label", item.label, MENU_TEXT)
+        v.spacer("room", .Fill, .Fixed { pt: 0.0 })
+        if item.items.len() > 0 { icon(mut v, "more", .ChevronRight, MENU_ICON, t.muted_foreground) }
+        else if !item.shortcut.is_empty() { text(mut v, t, "keys", item.shortcut, MENU_KEYS) }
+    }
+    v.describe_label(item.label)
+    let states = (if item.is_disabled { ui.DISABLED } else { 0 }) | (if item.is_checked { ui.SELECTABLE | ui.SELECTED } else { 0 })
+    v.describe(states | (if item.items.len() > 0 && is_on { ui.EXPANDED } else { 0 }), item.shortcut)
+    if !item.is_disabled { v.on_click(send(.Pick { level, index })) }
+    v.on_input_masked(ui.InputMask.of(.Move)) { move event =>
+        // The pointer can rest over it while keys move on.
+        .Send(send(.Hover { level, index, x: event.rect.x + event.x, y: event.rect.y + event.y }))
+    }
+}
+
+/// A `button` with a chevron that opens a menu. `open` gets its place in the window, for
+/// `MenuState.open_under`.
+pub fn menu_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, options: ButtonOptions, open: (ui.Rect) -> Msg) {
+    v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        button(mut v, t, "button", label, ButtonOptions { icon: .Some(options.icon ?? .ChevronDown), ..options }, open(measured_rect(mut v)))
+    }
+}
+
+/// One menu of a `menu_bar`.
+pub struct Menu<Msg> {
+    pub title: str
+    pub items: Vec<MenuItem<Msg>> = []
+}
+
+@derive(Copy)
+pub enum MenuBarEvent {
+    /// A click on a title, or the pointer over it while another menu is open.
+    Show(u64)
+    Menu(MenuEvent)
+}
+
+/// Which menu of a `menu_bar` is open, which the app keeps.
+pub struct MenuBarState {
+    menu: MenuState = MenuState {}
+    shown: u64 = 0
+    /// Where the bar is, and how tall.
+    bar: std.cell.Cell<ui.Rect> = new_bar_rect()
+    /// Where each title starts, and how wide it is.
+    titles: std.cell.Cell<[(f32, f32); 16]> = new_bar_titles()
+}
+
+priv fn new_bar_rect() -> std.cell.Cell<ui.Rect> { std.cell.Cell.new(ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }) }
+priv fn new_bar_titles() -> std.cell.Cell<[(f32, f32); 16]> { std.cell.Cell.new([(0.0, 0.0); 16]) }
+
+pub fn MenuBarState.is_open(s: MenuBarState) -> bool { s.menu.is_open }
+
+/// Applies `event`. Picking an item closes the menu and sends its message.
+pub fn MenuBarState.update<Msg>(mut s: MenuBarState, event: MenuBarEvent, move menus: Vec<Menu<Msg>>, mut cmds: ui.Cmds<Msg>) {
+    if menus.len() == 0 { return }
+    let last = menus.len() - 1
+    match event {
+        .Show(index) => if index < menus.len() { s.show(index) }
+        .Menu(inner) => {
+            if s.shown > last { s.menu.close(); return }
+            // At the ends of a menu, left and right go to the menus next to it.
+            if inner is .Left && s.menu.path.len() == 0 { s.show(if s.shown == 0 { last } else { s.shown - 1 }); return }
+            let list = level_items(menus[s.shown].items, s.menu.path)
+            let opens = if s.menu.active is .Some(i) && i < list.len() { list[i].items.len() > 0 } else { false }
+            if inner is .Right && !opens { s.show(if s.shown == last { 0 } else { s.shown + 1 }); return }
+            let at: u64 = 0
+            for menu in move menus {
+                if at == s.shown { s.menu.update(inner, move menu.items, mut cmds); return }
+                at += 1
+            }
+        }
+    }
+}
+
+priv fn MenuBarState.show(mut s: MenuBarState, index: u64) {
+    s.shown = index
+    let (bar, (x, w)) = (s.bar.get(), s.titles.get()[index % 16])
+    s.menu.open_under(ui.Rect { x: bar.x + x, y: bar.y, w, h: bar.h })
+}
+
+priv const BAR_TITLE: Class = css("text-[13px] text-foreground/90")
+priv const MENU_BAR_HEIGHT: f32 = 24.0
+
+/// A row of up to 16 menu titles. The menus themselves need the whole window: draw `menu_bar_menu`
+/// last, in a stack that fills it.
+pub fn menu_bar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, menus: [Menu<Msg>], s: MenuBarState, send: (MenuBarEvent) -> Msg) {
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: MENU_BAR_HEIGHT } }) { mut v =>
+        s.bar.set(measured_rect(mut v))
+        let font = BAR_TITLE.style(t).font
+        let titles: [(f32, f32); 16] = [(0.0, 0.0); 16]
+        let x: f32 = 0.0
+        for i in 0..menus.len() {
+            if i == 16 { break }
+            let width = std.f32.ceil(v.measure_text(menus[i].title, font)) + 16.0
+            titles[i] = (x, width)
+            x += width
+        }
+        s.titles.set(titles)
+        draw_bar_titles(mut v, t, menus, titles, .None, send)
+    }
+}
+
+/// Draws the open menu of a `menu_bar`, or nothing.
+pub fn menu_bar_menu<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, t: Theme, key: str, menus: [Menu<Msg>], s: MenuBarState, send: (MenuBarEvent) -> Msg) {
+    if !s.menu.is_open || s.shown >= menus.len() { return }
+    let layer = modal_box(mut v)
+    let bar = s.bar.get()
+    let place = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: bar.x, top: bar.y, right: 0.0, bottom: 0.0 } })
+    v.stack(key, layer) { mut v =>
+        draw_menu_keys(mut v) { event => send(.Menu(event)) }
+        // The same titles again, above what closes the menu, so that the pointer can switch.
+        v.col("bar", ui.Box { style: place, h: .Fill }) { mut v =>
+            v.stack("titles", ui.Box { w: .Hug, h: .Fixed { pt: MENU_BAR_HEIGHT } }) { mut v => draw_bar_titles(mut v, t, menus, s.titles.get(), .Some(s.shown), send) }
+        }
+        draw_menu_panels(mut v, t, menus[s.shown].items, s.menu) { event => send(.Menu(event)) }
+    }
+}
+
+/// `shown` is the open menu, or `None` for the titles in the page.
+priv fn draw_bar_titles<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, menus: [Menu<Msg>], titles: [(f32, f32); 16], shown: Option<u64>, send: (MenuBarEvent) -> Msg,
+) {
+    let plain = v.style(ui.Style { radius: 5.0, hover_bg: .Some(t.accent) })
+    let lit = v.style(ui.Style { radius: 5.0, bg: .Some(t.accent) })
+    v.row("titles", ui.Box { w: .Hug, h: .Fill }) { mut v =>
+        for i in 0..menus.len() {
+            if i == 16 { break }
+            let is_shown = shown == .Some(i)
+            v.row_ix(i, ui.Box { style: if is_shown { lit } else { plain }, w: .Fixed { pt: titles[i].1 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                text(mut v, t, "title", menus[i].title, BAR_TITLE)
+                v.decorative()
+            }
+            v.describe_label(menus[i].title)
+            v.describe(if is_shown { ui.EXPANDED } else { 0 }, "")
+            v.on_click(send(if is_shown { .Menu(.Close) } else { .Show(i) }))
+            if shown is .Some(_) && !is_shown { v.on_input_masked(ui.InputMask.of(.Move)) { move _ => .Send(send(.Show(i))) } }
+        }
+    }
+}

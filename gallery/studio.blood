@@ -10,6 +10,11 @@ pub enum StudioMsg {
     Recent(bloodyui.PhotoGridEvent)
     Viewer(bloodyui.ViewerEvent)
     Zoom(bloodyui.ViewerZoom)
+    OpenMenu(ui.Rect)
+    OpenContext { x: f32, y: f32 }
+    Menu(bloodyui.MenuEvent)
+    MenuBar(bloodyui.MenuBarEvent)
+    Picked(str)
     Layout(u64)
     Period(u64)
     Tool(u64)
@@ -34,6 +39,10 @@ pub struct Studio {
     pub device_scale: f32 = 1.0
     /// The pixel of the landscape under the pointer.
     pub pointed: Option<(f32, f32)> = .None
+    pub menu: bloodyui.MenuState = bloodyui.MenuState {}
+    pub menu_bar: bloodyui.MenuBarState = bloodyui.MenuBarState {}
+    /// The menu item that was picked last.
+    pub picked: str = ""
     pub layout: u64 = 0
     pub period: u64 = 1
     /// Which tools are on.
@@ -60,6 +69,11 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
             s.viewer.update(event, viewer_options(s))
         }
         .Zoom(zoom) => s.viewer.set_zoom(zoom)
+        .OpenMenu(rect) => s.menu.open_under(rect)
+        .OpenContext { x, y } => s.menu.open_at(x, y)
+        .Menu(event) => s.menu.update(event, photo_menu(), mut cmds)
+        .MenuBar(event) => s.menu_bar.update(event, app_menus(), mut cmds)
+        .Picked(name) => s.picked = move name
         .Layout(index) => s.layout = index
         .Period(index) => s.period = index
         .Tool(index) => s.tools[index] = !s.tools[index]
@@ -354,4 +368,61 @@ fn draw_toolbar_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.toolbar_button(mut v, t, "undo", "Undo", .Undo2, bloodyui.ToolbarButtonOptions { is_disabled: true }, .Studio(.Tool(0)))
         }
     }
+}
+
+/// An item that only shows on the page that it was picked.
+fn menu_item(label: str, shortcut: str) -> bloodyui.MenuItem<Msg> {
+    bloodyui.MenuItem { label: label.clone(), shortcut: shortcut.clone(), msg: .Some(.Studio(.Picked(label.clone()))) }
+}
+
+fn menu_line() -> bloodyui.MenuItem<Msg> { bloodyui.MenuItem { is_separator: true } }
+
+fn photo_menu() -> Vec<bloodyui.MenuItem<Msg>> {
+    [
+        bloodyui.MenuItem { icon: .Some(.Maximize2), ..menu_item("Open", "Enter") }
+        bloodyui.MenuItem { icon: .Some(.Copy), ..menu_item("Copy", "Ctrl C") }
+        bloodyui.MenuItem { icon: .Some(.ClipboardPaste), is_disabled: true, ..menu_item("Paste", "Ctrl V") }
+        menu_line()
+        bloodyui.MenuItem { label: "Rate", icon: .Some(.Star), items: [menu_item("Five stars", "5"), menu_item("Four stars", "4"), menu_item("Three stars", "3"), menu_line(), menu_item("No rating", "0")] }
+        bloodyui.MenuItem { label: "Export", icon: .Some(.Upload), items: [
+            menu_item("Original", ""), bloodyui.MenuItem { label: "As", items: [menu_item("JPEG", ""), menu_item("TIFF", ""), menu_item("PNG", "")] }
+        ] }
+        menu_line()
+        bloodyui.MenuItem { icon: .Some(.Trash), ..menu_item("Delete", "Del") }
+    ]
+}
+
+fn app_menus() -> Vec<bloodyui.Menu<Msg>> {
+    [
+        bloodyui.Menu { title: "File", items: [menu_item("New window", "Ctrl N"), menu_item("Open folder", "Ctrl O"), menu_line(), menu_item("Quit", "Ctrl Q")] }
+        bloodyui.Menu { title: "Edit", items: [menu_item("Undo", "Ctrl Z"), bloodyui.MenuItem { is_disabled: true, ..menu_item("Redo", "Ctrl Shift Z") }, menu_line(), menu_item("Select all", "Ctrl A")] }
+        bloodyui.Menu { title: "View", items: [
+            bloodyui.MenuItem { is_checked: true, ..menu_item("Sidebar", "Tab") }, bloodyui.MenuItem { is_checked: true, ..menu_item("Filmstrip", "F6") }
+            menu_item("Grid lines", ""), menu_line(), bloodyui.MenuItem { label: "Zoom", items: [menu_item("Fit", "Ctrl 0"), menu_item("1:1", "Z")] }
+        ] }
+    ]
+}
+
+const CONTEXT_AREA: bloodyui.Class = bloodyui.css("w-full h-40 rounded-lg border bg-muted/30 items-center justify-center")
+
+fn draw_menu_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example(mut v, t, "Menu bar") { mut v => bloodyui.menu_bar(mut v, t, "bar", app_menus(), s.menu_bar) { event => .Studio(.MenuBar(event)) } }
+    example(mut v, t, "From a button") { mut v =>
+        bloodyui.menu_button(mut v, t, "button", "Photo", bloodyui.ButtonOptions { variant: .Outline }) { rect => .Studio(.OpenMenu(rect)) }
+    }
+    example(mut v, t, "At the pointer") { mut v =>
+        let area = CONTEXT_AREA.frame(mut v, t)
+        v.row("area", area) { mut v => bloodyui.text(mut v, t, "hint", if s.picked.is_empty() { "Right-click here" } else { s.picked }, HINT) }
+        v.on_input_masked(ui.InputMask.of(.Down)) { move event =>
+            if event.kind is .Down { button: .Right, .. } { .Send(.Studio(.OpenContext { x: event.rect.x + event.x, y: event.rect.y + event.y })) } else { .Pass }
+        }
+    }
+}
+
+const HINT: bloodyui.Class = bloodyui.css("text-[13px] text-muted-foreground")
+
+/// The menus of the page, which need the whole window.
+fn draw_open_menus(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.menu(mut v, t, "menu", photo_menu(), s.menu) { event => .Studio(.Menu(event)) }
+    bloodyui.menu_bar_menu(mut v, t, "menu-bar", app_menus(), s.menu_bar) { event => .Studio(.MenuBar(event)) }
 }

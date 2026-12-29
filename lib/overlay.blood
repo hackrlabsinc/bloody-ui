@@ -20,21 +20,43 @@ fn backdrop<Msg: std.Clone>(mut v: ui.View<Msg>, t: Theme, move close: Msg) {
     v.decorative()
 }
 
+@derive(Copy)
+pub struct DialogOptions {
+    pub width: f32 = 420.0
+    /// Its height, for content that scrolls or fills it. Without one, it is as tall as its content.
+    pub height: Option<f32> = .None
+    /// Whether there is space around the content. Without it, `body` also draws the title.
+    pub has_padding: bool = true
+}
+
 /// A modal dialog. Draw it last, in a stack that fills the window. Escape and a click outside both
 /// send `close`.
 pub fn dialog<Msg: std.Clone>(
     mut v: ui.View<Msg>, t: Theme, key: str, title: str, move close: Msg, body: (mut ui.View<Msg>) -> (),
 ) {
-    let panel_style = ui.Style { overlay: true, ..DIALOG.style(t) }
-    let panel = DIALOG.frame_with(mut v, panel_style)
+    dialog_with(mut v, t, key, title, DialogOptions {}, move close, body)
+}
+
+/// A `dialog` of any size. It gets smaller in a window without enough room.
+pub fn dialog_with<Msg: std.Clone>(
+    mut v: ui.View<Msg>, t: Theme, key: str, title: str, options: DialogOptions, move close: Msg, body: (mut ui.View<Msg>) -> (),
+) {
+    let (most_w, most_h) = (positive(v.width() - 32.0), positive(v.height() - 32.0))
+    let base = DIALOG.style(t)
+    let pad = if options.has_padding { base.pad } else { ui.Insets.all(0.0) }
+    let style = v.style(ui.Style { overlay: true, pad, clip_children: !options.has_padding, ..base })
+    let height = if options.height is .Some(pt) { ui.Sizing.Fixed { pt: if pt > most_h { most_h } else { pt } } } else { ui.Sizing.Hug }
+    let panel = ui.Box { style, gap: if options.has_padding { 16.0 } else { 0.0 }, w: .Fixed { pt: if options.width > most_w { most_w } else { options.width } }, h: height }
     let layer = modal_box(mut v)
     v.stack(key, layer) { mut v =>
         backdrop(mut v, t, move close)
         v.col("center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.col("panel", panel) { mut v =>
                 v.describe_dialog()
-                text(mut v, t, "title", title, DIALOG_TITLE)
-                v.describe_heading()
+                if options.has_padding {
+                    text(mut v, t, "title", title, DIALOG_TITLE)
+                    v.describe_heading()
+                } else { v.describe_label(title) }
                 body(mut v)
             }
         }
