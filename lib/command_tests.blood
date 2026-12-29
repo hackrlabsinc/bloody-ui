@@ -16,3 +16,31 @@ test "every word has to match the label or the hint, in any case" {
     assert found("inputs radio")[0] == 1
     assert found("radio theme").is_empty()
 }
+
+/// Which shortcuts ran.
+@derive(Copy) struct Shortcuts { commands: u32 = 0, sidebar: u32 = 0 }
+
+priv fn draw_shortcuts(s: Shortcuts, mut v: ui.View<bool>) {
+    let _ = s
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        command_shortcut(mut v, true)
+        sidebar_shortcut(mut v, false)
+    }
+}
+
+priv fn count_shortcut(mut s: Shortcuts, move is_command: bool, move cmds: ui.Cmds<bool>) -> ui.Cmds<bool> {
+    if is_command { s.commands += 1 } else { s.sidebar += 1 }
+    move cmds
+}
+
+test "the shortcuts take the key that every host reports for Ctrl, or ⌘ on a Mac" {
+    let s = Shortcuts {}
+    let scene = ui.Scene.open<bool>(64, 400.0, 300.0)
+    let shell = ui.FakeShell {}
+    let ctrl = ui.engine.mac_mods(1)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_shortcuts)
+    scene.input_with(mut s, .Key { key: .Char { ch: 'k' }, mods: ctrl }, draw_shortcuts, count_shortcut)
+    scene.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ctrl }, draw_shortcuts, count_shortcut)
+    assert s.commands == 1
+    assert s.sidebar == 1
+}

@@ -447,6 +447,6 @@ pub fn sidebar_scroll<Msg>(mut v: ui.View<Msg>, t: Theme, look: SidebarLook, key
 
 /// Toggles the sidebar on ⌘B on a Mac, or Ctrl+B elsewhere. Call it in the window's root container.
 pub fn sidebar_shortcut<Msg>(mut v: ui.View<Msg>, move toggle: Msg) {
-    let is_mac = std.os.target_os() == 1
-    v.key(.Char { ch: 'b' }, ui.Mods { cmd: is_mac, ctrl: !is_mac }, move toggle)
+    // `ui` calls the key for shortcuts `cmd` everywhere.
+    v.key(.Char { ch: 'b' }, ui.Mods { cmd: true }, move toggle)
 }

@@ -139,7 +139,7 @@ fn press(mut scene: ui.Scene<Msg>, mut s: State, key: ui.KeyIn) {
 
 fn open_menu(mut s: State) -> ui.Scene<Msg> {
     let scene = open_page(mut s, .Button)
-    scene.input_with(mut s, .Key { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: std.os.target_os() == 1, ctrl: std.os.target_os() != 1 } }, draw, on)
+    scene.input_with(mut s, .Key { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: true } }, draw, on)
     step(mut scene, s)
     move scene
 }
@@ -902,7 +902,7 @@ test "the shortcut collapses the app's sidebar, and its icons show their names" 
     let s = State {}
     let scene = open_page(mut s, .Button)
     let .Some(before) = scene.rect_of(on_page(.Button, ["title"])) else { assert false; return }
-    scene.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: std.os.target_os() == 1, ctrl: std.os.target_os() != 1 } }, draw, on)
+    scene.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, on)
     settle(mut scene, mut s)
     assert s.nav.mode == .Icons
     let .Some(after) = scene.rect_of(on_page(.Button, ["title"])) else { assert false; return }

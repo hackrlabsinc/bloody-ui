@@ -154,8 +154,8 @@ pub fn command_key() -> str { if std.os.target_os() == 1 { "⌘" } else { "Ctrl"
 
 /// Opens the menu on ⌘K on a Mac, or Ctrl+K elsewhere. Call it in the window's root container.
 pub fn command_shortcut<Msg>(mut v: ui.View<Msg>, move open: Msg) {
-    let is_mac = std.os.target_os() == 1
-    v.key(.Char { ch: 'k' }, ui.Mods { cmd: is_mac, ctrl: !is_mac }, move open)
+    // `ui` calls the key for shortcuts `cmd` everywhere.
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, move open)
 }
 
 priv const COMMAND_PANEL: Class = css("w-[560px] rounded-xl border bg-popover shadow-lg overflow-hidden")
