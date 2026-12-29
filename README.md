@@ -201,7 +201,7 @@ Keep a `PhotoGridState` and pass each `PhotoGridEvent` to its `update` with the 
 
 ## Image viewer
 
-`image_viewer` fills its parent with a picture. The wheel zooms at the pointer, a drag moves the picture, and a double-click switches between all of it and its pixels. Keep an `ImageViewerState` and pass each `ViewerEvent` to its `update` with the same options.
+`image_viewer` fills its parent with a picture. The wheel zooms at the pointer, a drag moves the picture, and a double-click switches between all of it and its pixels. Keep an `ImageViewerState` and pass each `ViewerEvent` to its `update` with the same options. In a panel that scrolls, set `ignores_wheel`: the wheel then scrolls the panel, and zooms only with Ctrl or ⌘.
 
 A picture can consist of several uploaded images, each with the `area` it covers in pixels of the picture. Draw a small version of all of it first and sharp parts on top. `visible_part` and `ratio` tell which parts, and how sharp. Set `device_scale` to `pixels_per_point(window)`, so that 1:1 is exact on every display.
 

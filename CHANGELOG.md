@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
 ### Added
 
 - A ring shows which control has keyboard focus. It appears for keys, not for clicks.
@@ -80,7 +82,8 @@ First release, for Blood 0.0.26.
 - A host that runs an app in the browser, with WebGPU or WebGL2.
 - A gallery of every component with example code, also at [bloodyui.com](https://bloodyui.com).
 
-[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/hackrlabsinc/bloody-ui/releases/tag/v1.0.0
