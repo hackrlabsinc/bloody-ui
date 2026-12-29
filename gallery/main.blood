@@ -18,6 +18,7 @@ pub enum Msg {
     EditEmail(str)
     ToggleDialog
     ToggleToast
+    Command(bloodyui.CommandEvent)
 }
 
 pub struct State {
@@ -34,12 +35,35 @@ pub struct State {
     pub email: str = "ada@"
     pub has_dialog: bool = false
     pub has_toast: bool = false
+    pub command: bloodyui.CommandState = bloodyui.CommandState {}
+}
+
+/// Every page in sidebar order, then the theme switch.
+fn commands() -> Vec<bloodyui.Command> {
+    let all: Vec<bloodyui.Command> = []
+    for group in page_groups() {
+        for page in group.pages { all.push(bloodyui.Command { label: page.title(), hint: group.title.clone(), icon: .Some(.ArrowRight) }) }
+    }
+    all.push(bloodyui.Command { label: "Switch theme", hint: "Appearance", icon: .Some(.Sun) })
+    all
+}
+
+fn command_msg(index: u64) -> Msg {
+    let i: u64 = 0
+    for group in page_groups() {
+        for page in group.pages {
+            if i == index { return .ShowPage(page) }
+            i += 1
+        }
+    }
+    .ToggleTheme
 }
 
 const APP: bloodyui.Class = bloodyui.css("w-full h-full bg-background")
 const BRAND: bloodyui.Class = bloodyui.css("w-full h-12 px-4 gap-2 items-center")
 const BRAND_MARK: bloodyui.Class = bloodyui.css("size-4 rounded-sm bg-brand")
 const BRAND_NAME: bloodyui.Class = bloodyui.css("text-[13px] font-semibold")
+const SEARCH: bloodyui.Class = bloodyui.css("w-full px-2 pb-3")
 const NAV: bloodyui.Class = bloodyui.css("w-full h-full px-2 pb-4 gap-3")
 const CONTENT: bloodyui.Class = bloodyui.css("w-full h-full items-center px-10 pt-10 pb-16")
 const COLUMN: bloodyui.Class = bloodyui.css("w-full max-w-[720px] gap-8")
@@ -51,6 +75,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let content = CONTENT.frame(mut v, t)
     let column = COLUMN.frame(mut v, t)
     v.stack("root", app) { mut v =>
+        if !s.command.is_open { bloodyui.command_shortcut(mut v, .Command(.Open)) }
         if s.is_select_open { bloodyui.click_away(mut v, "away", .ToggleSelect) }
         v.row("layout", ui.Box { h: .Fill }) { mut v =>
             draw_sidebar(s, mut v, t)
@@ -63,6 +88,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
         }
         if s.has_dialog { draw_dialog(mut v, t) }
+        if s.command.is_open {
+            bloodyui.command_menu(mut v, t, "command", s.command, commands(), { move event => .Command(move event) })
+        }
         if s.has_toast { bloodyui.toast(mut v, t, "toast", .Success, "Changes saved", .ToggleToast) }
     }
 }
@@ -70,6 +98,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let brand = BRAND.frame(mut v, t)
     let mark = BRAND_MARK.frame(mut v, t)
+    let search = SEARCH.frame(mut v, t)
     let nav = NAV.frame(mut v, t)
     let (theme_label, theme_icon): (str, bloodyui.Icon) = if s.is_dark { ("Use light theme", .Sun) } else { ("Use dark theme", .Moon) }
     bloodyui.sidebar(mut v, t, "sidebar") { mut v =>
@@ -82,6 +111,9 @@ fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
                 mut v, t, "theme", theme_label, theme_icon,
                 bloodyui.ButtonOptions { variant: .Ghost, size: .Small }, .ToggleTheme,
             )
+        }
+        v.row("search", search) { mut v =>
+            bloodyui.sidebar_search(mut v, t, "open", "Search", .Command(.Open))
         }
         v.scroll("nav", nav) { mut v =>
             for group in page_groups() {
@@ -110,6 +142,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .EditEmail(email) => s.email = move email
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .ToggleToast => s.has_toast = !s.has_toast
+        .Command(event) => {
+            let menu = ui.key("root").child("command")
+            if s.command.update(move event, commands(), menu, mut cmds) is .Some(index) { cmds.send(command_msg(index)) }
+        }
     }
     move cmds
 }
@@ -120,7 +156,7 @@ fn State.from_args(args: [str]) -> Option<State> {
     for i in 0..args.len() {
         match args[i] {
             "--light" => s.is_dark = false
-            "--open" => { s.is_select_open = true; s.has_dialog = true; s.has_toast = true }
+            "--open" => { s.is_select_open = true; s.has_dialog = true; s.has_toast = true; s.command.is_open = true }
             "--page" => {
                 if i + 1 == args.len() { return .None }
                 let .Some(page) = Page.from_title(args[i + 1]) else { return .None }
@@ -132,6 +168,7 @@ fn State.from_args(args: [str]) -> Option<State> {
     // `--open` opens only the overlay that the page is about.
     s.has_dialog = s.has_dialog && s.page == .Dialog
     s.has_toast = s.has_toast && s.page == .Toast
+    s.command.is_open = s.command.is_open && s.page == .Command
     .Some(move s)
 }
 

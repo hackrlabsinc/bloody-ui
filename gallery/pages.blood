@@ -87,6 +87,11 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         }
         .Sidebar => draw_sidebar_page(s, mut v, t)
         .Tabs => draw_tabs_page(s, mut v, t)
+        .Command => example_row(mut v, t, "Default") { mut v =>
+            bloodyui.button(mut v, t, "open", "Open menu", bloodyui.ButtonOptions { variant: .Outline, icon: .Some(.Search) }, .Command(.Open))
+            bloodyui.kbd(mut v, t, "modifier", bloodyui.command_key())
+            bloodyui.kbd(mut v, t, "k", "K")
+        }
         .Dialog => example_row(mut v, t, "Default") { mut v =>
             bloodyui.button(mut v, t, "open", "Delete project", bloodyui.ButtonOptions { variant: .Outline }, .ToggleDialog)
         }

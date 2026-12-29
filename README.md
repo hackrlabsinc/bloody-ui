@@ -29,6 +29,15 @@ v.col("panel", panel) { mut v => bloodyui.text(mut v, theme, "title", "Hello", T
 
 Run your window with `bloodyui.run`. It shows a hand over controls and an I-beam over text fields, which `ui.run` doesn't.
 
+## Menus and overlays
+
+Draw these in a stack that fills the window, from state your app keeps:
+
+- `dialog`, `command_menu` and `toast` go last.
+- `click_away` goes first in that stack while a `select` is open. It closes the menu on Escape or a click elsewhere.
+
+`command_shortcut` opens the command menu on ⌘K, or Ctrl+K on Linux and Windows. Pass each `CommandEvent` to `CommandState.update`, which returns the command to run.
+
 ## Fonts
 
 Text uses the system's sans-serif font. The Nix package and shell use Inter and Geist Mono on Linux.

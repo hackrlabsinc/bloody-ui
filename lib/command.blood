@@ -1,0 +1,237 @@
+/// A command menu: a search field over a list of actions, driven from the keyboard.
+namespace bloodyui
+
+/// One action in a `command_menu`. `hint` is muted text on the right, such as its group.
+pub struct Command {
+    pub label: str
+    pub hint: str = ""
+    pub icon: Option<Icon> = .None
+}
+
+/// What the menu reports. Pass each one to `CommandState.update`.
+pub enum CommandEvent {
+    Open
+    Close
+    Search(str)
+    Next
+    Previous
+    /// The pointer moved onto the match at this position.
+    Point(u64)
+    Scroll(f32)
+    /// Runs the highlighted match.
+    Run
+    /// Runs the match at this position.
+    Pick(u64)
+}
+
+/// The menu's state, which the app keeps.
+@derive(Eq, Show)
+pub struct CommandState {
+    pub is_open: bool = false
+    pub query: str = ""
+    /// The highlighted position among the matches, not among all commands.
+    pub highlighted: u64 = 0
+    /// How far the list has scrolled, in rows.
+    pub scroll: f32 = 0.0
+}
+
+priv const ROW_HEIGHT: f32 = 36.0
+priv const VISIBLE_ROWS: u64 = 9
+
+/// Applies `event`, and returns the index in `commands` to run, if any. `menu` is the id of the
+/// `command_menu`, whose search field gets keyboard focus on opening.
+pub fn CommandState.update<Msg>(
+    mut s: CommandState, move event: CommandEvent, commands: [Command], menu: ui.Id, mut cmds: ui.Cmds<Msg>,
+) -> Option<u64> {
+    match move event {
+        .Open => {
+            s = CommandState { is_open: true }
+            cmds.focus(search_field(menu))
+        }
+        .Close => {
+            s = CommandState {}
+            cmds.focus(ui.Id.none())
+        }
+        .Search(query) => {
+            s.query = move query
+            s.highlighted = 0
+            s.scroll = 0.0
+        }
+        .Next => s.highlight_near(commands, 1)
+        .Previous => {
+            let count = matching(commands, s.query).len()
+            if count > 0 { s.highlight_near(commands, count - 1) }
+        }
+        .Point(position) => s.highlighted = position
+        .Scroll(points) => {
+            let most = hidden_rows(matching(commands, s.query).len()).to_f32()
+            let scroll = s.scroll + points / ROW_HEIGHT
+            s.scroll = if scroll < 0.0 { 0.0 } else if scroll > most { most } else { scroll }
+        }
+        .Run => return s.run(commands, s.highlighted, mut cmds)
+        .Pick(position) => return s.run(commands, position, mut cmds)
+    }
+    .None
+}
+
+priv fn CommandState.run<Msg>(
+    mut s: CommandState, commands: [Command], position: u64, mut cmds: ui.Cmds<Msg>,
+) -> Option<u64> {
+    let matches = matching(commands, s.query)
+    if position >= matches.len() { return .None }
+    s = CommandState {}
+    cmds.focus(ui.Id.none())
+    .Some(matches[position])
+}
+
+/// Moves the highlight `by` matches, wrapping at the end, and scrolls it into view.
+priv fn CommandState.highlight_near(mut s: CommandState, commands: [Command], by: u64) {
+    let count = matching(commands, s.query).len()
+    if count == 0 { return }
+    s.highlighted = (s.highlighted + by) % count
+    let first = s.scroll.to_u64()
+    if s.highlighted < first {
+        s.scroll = s.highlighted.to_f32()
+    } else if s.highlighted >= first + VISIBLE_ROWS {
+        s.scroll = (s.highlighted + 1 - VISIBLE_ROWS).to_f32()
+    }
+}
+
+priv fn hidden_rows(count: u64) -> u64 { if count > VISIBLE_ROWS { count - VISIBLE_ROWS } else { 0 } }
+
+/// The indices of `commands` whose label or hint has every word of `query`, ignoring ASCII case.
+pub fn matching(commands: [Command], query: str) -> Vec<u64> {
+    let words = query.split(" ")
+    let found: Vec<u64> = []
+    for i in 0..commands.len() {
+        let has_all = true
+        for word in words {
+            if !has_word(commands[i].label, word) && !has_word(commands[i].hint, word) { has_all = false }
+        }
+        if has_all { found.push(i) }
+    }
+    found
+}
+
+priv fn has_word(text: str, word: str) -> bool {
+    if word.len() > text.len() { return false }
+    for start in 0..text.len() - word.len() + 1 {
+        let i: u64 = 0
+        while i < word.len() && lower(text.byte(start + i)) == lower(word.byte(i)) { i += 1 }
+        if i == word.len() { return true }
+    }
+    false
+}
+
+priv fn lower(byte: u8) -> u8 { if byte >= 'A' && byte <= 'Z' { byte + 32 } else { byte } }
+
+priv fn search_field(menu: ui.Id) -> ui.Id { menu.child("top").child("panel").child("search").child("field") }
+
+/// The name of the key that `command_shortcut` listens for with K: ⌘ on a Mac, else Ctrl.
+pub fn command_key() -> str { if std.os.target_os() == 1 { "⌘" } else { "Ctrl" } }
+
+/// Opens the menu on ⌘K on a Mac, or Ctrl+K elsewhere. Call it in the window's root container.
+pub fn command_shortcut<Msg>(mut v: ui.View<Msg>, move open: Msg) {
+    let is_mac = std.os.target_os() == 1
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: is_mac, ctrl: !is_mac }, move open)
+}
+
+priv const COMMAND_PANEL: Class = css("w-[560px] rounded-xl border bg-popover shadow-lg overflow-hidden")
+priv const COMMAND_SEARCH: Class = css("w-full h-12 px-4 gap-2 items-center")
+priv const COMMAND_FIELD: Class = css("text-sm")
+priv const COMMAND_LIST: Class = css("w-full p-1.5")
+priv const COMMAND_ROW: Class = css("w-full h-9 px-2.5 gap-2.5 items-center rounded-md")
+priv const COMMAND_ROW_ACTIVE: Class = COMMAND_ROW.with("bg-accent")
+priv const COMMAND_LABEL: Class = css("text-[13px] text-popover-foreground")
+priv const COMMAND_HINT: Class = css("text-xs text-muted-foreground")
+priv const COMMAND_EMPTY: Class = css("w-full h-16 items-center justify-center")
+
+/// The menu, centered near the top of the window. Draw it last, in a stack that fills the window,
+/// while `state.is_open`. Up and Down move, Enter runs, and Escape or a click outside closes.
+pub fn command_menu<Msg: std.Clone>(
+    mut v: ui.View<Msg>, t: Theme, key: str, state: CommandState, commands: [Command],
+    send: (move CommandEvent) -> Msg,
+) {
+    let top = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 112.0, right: 16.0, bottom: 16.0 } })
+    let panel_style = ui.Style { overlay: true, ..COMMAND_PANEL.style(t) }
+    let panel = COMMAND_PANEL.frame_with(mut v, panel_style)
+    let layer = modal_box(mut v)
+    v.stack(key, layer) { mut v =>
+        backdrop(mut v, t, send(.Close))
+        v.col("top", ui.Box { style: top, h: .Fill, align: .Center }) { mut v =>
+            v.col("panel", panel) { mut v =>
+                v.describe_dialog()
+                draw_search(mut v, t, state, send)
+                separator(mut v, t, "line")
+                draw_matches(mut v, t, state, commands, send)
+            }
+        }
+    }
+}
+
+priv fn draw_search<Msg>(mut v: ui.View<Msg>, t: Theme, state: CommandState, send: (move CommandEvent) -> Msg) {
+    let frame = COMMAND_SEARCH.frame(mut v, t)
+    let field_style = v.style(ui.Style {
+        color: .Some(field_ink(t, state.query))
+        caret_ink: .Some(t.foreground)
+        pad: ui.Insets.xy(0.0, 6.0)
+        ..COMMAND_FIELD.style(t)
+    })
+    v.row("search", frame) { mut v =>
+        icon(mut v, "icon", .Search, 16.0, t.muted_foreground)
+        v.field("field", "Search commands", state.query, ui.FieldSpec { h: .Fixed { pt: 32.0 }, style: field_style }) { move query =>
+            send(.Search(move query))
+        }
+        v.describe_label("Search commands")
+        v.on_key(.Down, ui.Mods {}, send(.Next))
+        v.on_key(.Up, ui.Mods {}, send(.Previous))
+        v.on_key(.Enter, ui.Mods {}, send(.Run))
+    }
+}
+
+priv fn draw_matches<Msg>(
+    mut v: ui.View<Msg>, t: Theme, state: CommandState, commands: [Command], send: (move CommandEvent) -> Msg,
+) {
+    let matches = matching(commands, state.query)
+    if matches.is_empty() {
+        let empty = COMMAND_EMPTY.frame(mut v, t)
+        v.row("empty", empty) { mut v => text(mut v, t, "label", "No matches", COMMAND_HINT) }
+        v.describe_live_polite()
+        return
+    }
+    let list = COMMAND_LIST.frame(mut v, t)
+    let row = COMMAND_ROW.frame(mut v, t)
+    let active_row = COMMAND_ROW_ACTIVE.frame(mut v, t)
+    let first = state.scroll.to_u64()
+    let end = if matches.len() - first > VISIBLE_ROWS { first + VISIBLE_ROWS } else { matches.len() }
+    v.col("list", list) { mut v =>
+        for i in first..end {
+            let command = commands[matches[i]]
+            let is_active = i == state.highlighted
+            v.row_ix(i, if is_active { active_row } else { row }) { mut v =>
+                v.on_click(send(.Pick(i)))
+                v.describe_label(command.label)
+                v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, command.hint)
+                if command.icon is .Some(name) { icon(mut v, "icon", name, 16.0, t.muted_foreground) }
+                text(mut v, t, "label", command.label, COMMAND_LABEL)
+                v.decorative()
+                v.space()
+                if !command.hint.is_empty() {
+                    text(mut v, t, "hint", command.hint, COMMAND_HINT)
+                    v.decorative()
+                }
+            }
+            if !is_active {
+                v.on_input_masked(ui.InputMask.of(.Move)) { move event =>
+                    if event.kind is .Move { .Send(send(.Point(i))) } else { .Pass }
+                }
+            }
+        }
+    }
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
+        match event.kind {
+            .Wheel { dy, .. } => .Send(send(.Scroll(dy)))
+            _ => .Pass
+        }
+    }
+}

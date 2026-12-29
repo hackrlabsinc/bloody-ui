@@ -131,3 +131,62 @@ test "arrow keys change a closed select that has focus" {
     scene.input_with(mut s, .Key { key: .Down }, draw, on)
     assert s.select == 2
 }
+
+fn press(mut scene: ui.Scene<Msg>, mut s: State, key: ui.KeyIn) {
+    scene.input_with(mut s, .Key { key }, draw, on)
+    step(mut scene, s)
+}
+
+fn open_menu(mut s: State) -> ui.Scene<Msg> {
+    let scene = open_page(mut s, .Button)
+    scene.input_with(mut s, .Key { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: std.os.target_os() == 1, ctrl: std.os.target_os() != 1 } }, draw, on)
+    step(mut scene, s)
+    move scene
+}
+
+test "the shortcut opens the menu, and typing and enter open a page" {
+    let s = State {}
+    let scene = open_menu(mut s)
+    assert s.command.is_open
+    scene.input_with(mut s, .Commit { text: "tAbl" }, draw, on)
+    step(mut scene, s)
+    assert s.command.query == "tAbl"
+    press(mut scene, mut s, .Enter)
+    assert s.page == .Table
+    assert !s.command.is_open
+}
+
+test "arrow keys wrap and scroll the highlight into view" {
+    let s = State {}
+    let scene = open_menu(mut s)
+    let last = commands().len() - 1
+    press(mut scene, mut s, .Up)
+    assert s.command.highlighted == last
+    let row = ui.key("root").child("command").child("top").child("panel").child("list").index(last)
+    assert scene.rect_of(row) is .Some(_)
+    press(mut scene, mut s, .Down)
+    assert s.command.highlighted == 0
+    assert scene.rect_of(row) is .None
+}
+
+test "a clicked command runs, and escape closes the menu" {
+    let s = State {}
+    let scene = open_menu(mut s)
+    click(mut scene, mut s, ui.key("root").child("command").child("top").child("panel").child("list").index(2))
+    assert s.page == .Icons
+    assert !s.command.is_open
+
+    let again = open_menu(mut s)
+    press(mut again, mut s, .Escape)
+    assert !s.command.is_open
+}
+
+test "the wheel scrolls the menu within its ends" {
+    let s = State {}
+    let scene = open_menu(mut s)
+    scene.input_with(mut s, .Wheel { x: 560.0, y: 300.0, dy: 72.0 }, draw, on)
+    assert s.command.scroll == 2.0
+    step(mut scene, s)
+    scene.input_with(mut s, .Wheel { x: 560.0, y: 300.0, dy: -500.0 }, draw, on)
+    assert s.command.scroll == 0.0
+}

@@ -44,6 +44,24 @@ pub fn sidebar<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, body: (mut ui.View<
     v.decorative()
 }
 
+priv const SIDEBAR_SEARCH: Class = css("w-full h-8 px-2 gap-2 items-center rounded-md border bg-background hover:bg-accent")
+priv const SIDEBAR_SEARCH_LABEL: Class = css("text-[13px] text-muted-foreground")
+
+/// A search box for the sidebar that opens a `command_menu`, labeled with its shortcut.
+pub fn sidebar_search<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, move open: Msg) {
+    let frame = SIDEBAR_SEARCH.frame(mut v, t)
+    v.row(key, frame) { mut v =>
+        v.on_click(move open)
+        v.describe_label(label)
+        icon(mut v, "icon", .Search, 14.0, t.muted_foreground)
+        text(mut v, t, "label", label, SIDEBAR_SEARCH_LABEL)
+        v.decorative()
+        v.space()
+        text(mut v, t, "shortcut", "${command_key()} K", SIDEBAR_HEADING_LABEL)
+        v.decorative()
+    }
+}
+
 /// A titled group of `sidebar_item`s.
 pub fn sidebar_group<Msg>(mut v: ui.View<Msg>, t: Theme, title: str, body: (mut ui.View<Msg>) -> ()) {
     let frame = SIDEBAR_GROUP.frame(mut v, t)

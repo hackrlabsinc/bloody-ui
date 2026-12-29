@@ -1,0 +1,18 @@
+namespace bloodyui
+
+fn found(query: str) -> Vec<u64> {
+    let commands: [Command; 3] = [
+        Command { label: "New issue", hint: "Issues" }
+        Command { label: "Radio group", hint: "Inputs" }
+        Command { label: "Switch theme" }
+    ]
+    matching(commands, query)
+}
+
+test "an empty search finds every command" { assert found("").len() == 3 }
+
+test "every word has to match the label or the hint, in any case" {
+    assert found("ISSUE").len() == 1
+    assert found("inputs radio")[0] == 1
+    assert found("radio theme").is_empty()
+}

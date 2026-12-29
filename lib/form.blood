@@ -14,13 +14,16 @@ pub struct Field {
     pub error: str = ""
 }
 
+/// The text color for a field. `ui` draws the placeholder in it too, so an empty field is muted.
+fn field_ink(t: Theme, value: str) -> ui.Color { if value.is_empty() { t.muted_foreground } else { t.foreground } }
+
 /// A single-line text field under its label. `send` gets the text after each edit.
 pub fn input<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, field: Field, send: (move str) -> Msg) {
     let frame = FIELD.frame(mut v, t)
     let has_error = !field.error.is_empty()
     let base = INPUT.style(t)
     let style = v.style(ui.Style {
-        color: .Some(t.foreground)
+        color: .Some(field_ink(t, field.value))
         caret_ink: .Some(t.foreground)
         border: if has_error { .Some(t.destructive_text) } else { base.border }
         pad: ui.Insets.xy(10.0, 7.0)

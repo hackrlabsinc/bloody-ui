@@ -25,6 +25,7 @@ pub enum Page {
     Toast
     Sidebar
     Tabs
+    Command
     Dialog
     Tooltip
 }
@@ -41,7 +42,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Kbd, .Separator, .Table] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
-        PageGroup { title: "Overlays", pages: [.Dialog, .Tooltip] }
+        PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
 
@@ -69,6 +70,7 @@ pub fn Page.title(page: Page) -> str {
         .Toast => "Toast"
         .Sidebar => "Sidebar"
         .Tabs => "Tabs"
+        .Command => "Command menu"
         .Dialog => "Dialog"
         .Tooltip => "Tooltip"
     }
