@@ -37,6 +37,9 @@ export class WebGlRenderer extends Renderer {
     super(canvas, text)
     this.gl = gl
     this.data = {}
+    // WebGL only gives the context back if someone asks for that.
+    canvas.addEventListener('webglcontextlost', (event) => event.preventDefault(), { once: true })
+    this.lost = new Promise((resolve) => canvas.addEventListener('webglcontextrestored', resolve, { once: true }))
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     gl.disable(gl.DITHER)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -50,6 +53,10 @@ export class WebGlRenderer extends Renderer {
     this.atlas = this.texture('atlas', gl.NEAREST)
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, ATLAS_SIZE, ATLAS_SIZE)
     this.makePrograms()
+  }
+
+  replace() {
+    return new WebGlRenderer(this.canvas, this.text, this.gl)
   }
 
   /** Makes a texture and leaves it bound to the unit called `unit`. */

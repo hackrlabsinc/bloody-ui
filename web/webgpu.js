@@ -8,11 +8,15 @@ const OVER = {
   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
 }
 
+async function requestDevice() {
+  const adapter = await navigator.gpu?.requestAdapter().catch(() => null)
+  return (await adapter?.requestDevice().catch(() => null)) ?? null
+}
+
 export class WebGpuRenderer extends Renderer {
   /** Resolves to a renderer for `canvas`, or to `null` where the browser has no WebGPU. */
   static async create(canvas, text, base) {
-    const adapter = await navigator.gpu?.requestAdapter().catch(() => null)
-    const device = await adapter?.requestDevice().catch(() => null)
+    const device = await requestDevice()
     if (!device) return null
     const shaders = await Promise.all(
       ['buffers.wgsl', 'ui.wgsl', 'blur.wgsl'].map(async (name) => {
@@ -27,6 +31,8 @@ export class WebGpuRenderer extends Renderer {
   constructor(canvas, text, device, code) {
     super(canvas, text)
     this.device = device
+    this.code = code
+    this.lost = device.lost
     this.context = canvas.getContext('webgpu')
     this.format = navigator.gpu.getPreferredCanvasFormat()
     this.target = `${this.format}-srgb`
@@ -42,6 +48,11 @@ export class WebGpuRenderer extends Renderer {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
     this.makePipelines(device.createShaderModule({ code }))
+  }
+
+  async replace() {
+    const device = await requestDevice()
+    return device && new WebGpuRenderer(this.canvas, this.text, device, this.code)
   }
 
   buffer(size, usage) {

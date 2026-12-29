@@ -4,6 +4,9 @@ namespace gallery
 /// How many events one call handles. The browser merges moves, so the rest rarely has to wait.
 priv const MAX_EVENTS: u64 = 64
 
+/// A page narrower than this starts with only the icons of the sidebar.
+priv const NARROW: f32 = 800.0
+
 struct WebApp {
     state: State
     window: ui.Window
@@ -19,6 +22,7 @@ fn open_on_web(width: f32, height: f32, is_dark: bool, now_ns: i64) -> u64 {
         let window = ui.Window.open(width, height, "BloodyUI", if is_dark { .Dark } else { .Light }, ui.SurfaceMode.Standard {})
         if !window.is_open() { return 0 }
         let state = State { is_dark }
+        if width < NARROW { state.nav.mode = .Icons }
         state.inputs.start_on(std.time.utc(std.time.Timestamp { ns: now_ns }).date)
         std.hot.box_new<WebApp>(WebApp { state: move state, window: move window, scene: ui.Scene.new<Msg>(width, height), turns: bloodyui.Loop.new() })
     }

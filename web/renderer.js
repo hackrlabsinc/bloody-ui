@@ -31,7 +31,8 @@ export async function createRenderer(canvas, text, base) {
 
 /**
  * A subclass has `store(name, source, offset, size)`, which copies instances to the GPU,
- * `render(size, plan)`, which draws them, and `setImage` and `dropImage`.
+ * `render(size, plan)`, which draws them, and `setImage` and `dropImage`. Its promise `lost` resolves
+ * when the system took the GPU away. `replace()` then resolves to a renderer without images, or `null`.
  */
 export class Renderer {
   constructor(canvas, text) {

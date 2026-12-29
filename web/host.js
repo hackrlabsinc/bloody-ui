@@ -61,10 +61,11 @@ const TOUCH_SLOP = 8
  * Starts an app in `root` and resolves to it, or to `null` where the browser has neither WebGPU nor WebGL2.
  *
  * `wasm` is the URL of its module, whose exports are called `<name>_open` and `<name>_turn`. `fonts`
- * names the families it draws with, which the page has to declare.
+ * names the families it draws with, which the page has to declare. In an element narrower than
+ * `minWidth`, the app is drawn smaller rather than narrower than that.
  */
-export async function start(root, { wasm, name, fonts, isDark = true, onError = console.error }) {
-  const app = new App(root, name, onError)
+export async function start(root, { wasm, name, fonts, isDark = true, minWidth = 0, onError = console.error }) {
+  const app = new App(root, name, minWidth, onError)
   const faces = ['400', '500', '600', '700'].map((weight) => `${weight} 16px "${fonts.sans}"`)
   const [renderer, { instance }] = await Promise.all([
     createRenderer(app.canvas, (app.text = new Text(fonts)), import.meta.url),
@@ -77,9 +78,11 @@ export async function start(root, { wasm, name, fonts, isDark = true, onError = 
 }
 
 class App {
-  constructor(root, name, onError) {
+  constructor(root, name, minWidth, onError) {
     this.root = root
     this.name = name
+    this.minWidth = minWidth
+    this.zoom = 1
     this.onError = onError
     this.events = []
     this.commits = []
@@ -100,7 +103,7 @@ class App {
     this.input.spellcheck = false
     this.input.tabIndex = -1
     this.mirror = document.createElement('div')
-    Object.assign(this.canvas.style, { display: 'block', width: '100%', height: '100%', touchAction: 'none' })
+    Object.assign(this.canvas.style, { display: 'block', width: '100%', height: '100%', touchAction: 'pinch-zoom' })
     const hidden = { position: 'absolute', opacity: '0', pointerEvents: 'none', overflow: 'hidden' }
     Object.assign(this.input.style, hidden, { width: '1px', height: '1em', padding: '0', border: '0', resize: 'none', font: '16px sans-serif' })
     Object.assign(this.mirror.style, hidden, { inset: '0' })
@@ -113,7 +116,7 @@ class App {
   }
 
   open(renderer, exports, isDark) {
-    this.renderer = renderer
+    this.adopt(renderer)
     this.exports = exports
     exports.__wasm_call_ctors?.()
     this.fit()
@@ -123,6 +126,23 @@ class App {
     this.listen()
     this.push({ kind: RESIZE, a: this.width * 16, b: this.height * 16 })
     this.turn()
+  }
+
+  /** Draws with `renderer`, and with a new one whenever the system takes the GPU away from it. */
+  adopt(renderer) {
+    this.renderer = renderer
+    renderer.lost.then(async () => {
+      const next = await renderer.replace()
+      if (!next) return
+      this.text.reset()
+      this.adopt(next)
+      this.redraw()
+    }, this.onError)
+  }
+
+  /** Draws the last frame again. */
+  redraw() {
+    if (this.frame) this.renderer.draw(this.memory, this.frame, this.width, this.height)
   }
 
   /** The views of the wasm memory, which move when it grows. */
@@ -178,7 +198,10 @@ class App {
       blood_ui_set_ime_cursor: (_, pointer) => {
         const [x, y, , height] = this.memory.floats.subarray(pointer / 4, pointer / 4 + 4)
         this.isTyping = this.memory.ints[pointer / 4 + 6] !== 0
-        if (this.isTyping) Object.assign(this.input.style, { left: `${x}px`, top: `${y}px`, height: `${height}px` })
+        if (this.isTyping) {
+          const [left, top, tall] = [x, y, height].map((points) => `${points * this.zoom}px`)
+          Object.assign(this.input.style, { left, top, height: tall })
+        }
         return 1n
       },
       blood_ui_set_cursor: (_, kind) => {
@@ -271,19 +294,20 @@ class App {
   followFocus() {
     if (!this.root.contains(document.activeElement)) return
     const target = this.isTyping ? this.input : (this.accessibility.focusedElement() ?? this.root)
-    if (document.activeElement !== target) target.focus({ preventScroll: true })
+    if (document.activeElement !== target) target.focus({ preventScroll: true, focusVisible: false })
   }
 
   /** Matches the canvas to the size of its element. Returns whether that cleared it. */
   fit() {
-    const { width, height } = this.root.getBoundingClientRect()
-    const scale = window.devicePixelRatio
-    const [pixelWidth, pixelHeight] = [Math.round(width * scale), Math.round(height * scale)]
+    const box = this.root.getBoundingClientRect()
+    const [pixelWidth, pixelHeight] = [box.width, box.height].map((size) => Math.round(size * window.devicePixelRatio))
     if (this.canvas.width === pixelWidth && this.canvas.height === pixelHeight) return false
-    Object.assign(this, { width, height })
+    this.zoom = Math.min(1, box.width / this.minWidth || 1)
+    this.width = box.width / this.zoom
+    this.height = box.height / this.zoom
     this.canvas.width = pixelWidth
     this.canvas.height = pixelHeight
-    this.text.setScale(scale)
+    this.text.setScale(window.devicePixelRatio * this.zoom)
     return true
   }
 
@@ -294,7 +318,7 @@ class App {
       const before = this.frames
       this.now({ kind: RESIZE, a: this.width * 16, b: this.height * 16 })
       // The app has nothing new to draw when only the scale changed.
-      if (this.frames === before && this.frame) this.renderer.draw(this.memory, this.frame, this.width, this.height)
+      if (this.frames === before) this.redraw()
     }
     new ResizeObserver(fit).observe(root)
     const watchScale = () => {
@@ -392,13 +416,14 @@ class App {
 
   place(event) {
     const box = this.canvas.getBoundingClientRect()
-    return { a: (event.clientX - box.left) * 16, b: (event.clientY - box.top) * 16, mods: modifiers(event) }
+    const unit = 16 / this.zoom
+    return { a: (event.clientX - box.left) * unit, b: (event.clientY - box.top) * unit, mods: modifiers(event) }
   }
 
   pointerPressed(event) {
     this.canvas.setPointerCapture(event.pointerId)
     this.lastKey = ''
-    if (!this.root.contains(document.activeElement)) this.root.focus({ preventScroll: true })
+    if (!this.root.contains(document.activeElement)) this.root.focus({ preventScroll: true, focusVisible: false })
     // Keeps the focus where the app wants it.
     event.preventDefault()
     this.stopGlide()
@@ -431,7 +456,7 @@ class App {
         return
       }
     }
-    this.push({ kind: SCROLL, mods: PRECISE, b: dy * 16 })
+    this.scroll(dy)
     touch.speed = 0.7 * (dy / Math.max(event.timeStamp - touch.time, 1)) + 0.3 * touch.speed
     Object.assign(touch, { x: event.clientX, y: event.clientY, time: event.timeStamp })
   }
@@ -462,10 +487,17 @@ class App {
       last = time
       speed *= 0.998 ** passed
       if (Math.abs(speed) < 0.02) return
-      this.push({ kind: SCROLL, mods: PRECISE, b: speed * passed * 16 })
+      this.scroll(speed * passed)
       this.gliding = requestAnimationFrame(step)
     }
     this.gliding = requestAnimationFrame(step)
+  }
+
+  /** Scrolls by a finger's movement. What the app has no use for scrolls the page. */
+  scroll(by) {
+    const before = this.frames
+    this.now({ kind: SCROLL, mods: PRECISE, b: (by / this.zoom) * 16 })
+    if (this.frames === before) window.scrollBy(0, -by)
   }
 
   stopGlide() {
@@ -476,7 +508,7 @@ class App {
     // Pinching zooms the page.
     if (event.ctrlKey) return
     this.stopGlide()
-    const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? this.height : 1
+    const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? this.height : 1 / this.zoom
     const [dx, dy] = event.shiftKey && event.deltaX === 0 ? [event.deltaY, 0] : [event.deltaX, event.deltaY]
     const before = this.frames
     this.push({ kind: MOVE, ...this.place(event) })

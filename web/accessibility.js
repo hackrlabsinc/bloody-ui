@@ -79,7 +79,7 @@ export class Accessibility {
     this.isMoving = true
     change()
     if (this.fallback.contains(focused) || !focused.isConnected) {
-      if (document.activeElement !== focused) (focused.isConnected ? focused : this.fallback).focus({ preventScroll: true })
+      if (document.activeElement !== focused) (focused.isConnected ? focused : this.fallback).focus({ preventScroll: true, focusVisible: false })
     }
     this.isMoving = false
   }
