@@ -253,10 +253,10 @@ priv const PRESET_ACTIVE: Class = PRESET.with("bg-popover-accent")
 pub fn date_range_input<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: DateRangeState, send: (DateRangeEvent) -> Msg,
 ) {
-    let trigger = RANGE_TRIGGER.frame(mut v, t)
     let shown = if s.range is .Some((start, end)) { format_range(start, end) } else { "" }
     let plain = Field { label: field.label.clone(), description: field.description.clone(), error: field.error.clone() }
     field_frame(mut v, t, key, plain, ControlRoom {}) { mut v =>
+        let trigger = RANGE_TRIGGER.focus_frame(mut v, t, v.scope_id().child("trigger"))
         v.row("trigger", trigger) { mut v =>
             v.on_click(send(.Toggle))
             v.describe_label(field.label)
@@ -271,8 +271,6 @@ pub fn date_range_input<Msg: std.Storable>(
 
 priv fn draw_range_menu<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: DateRangeState, send: (DateRangeEvent) -> Msg) {
     let presets = PRESETS.frame(mut v, t)
-    let row = PRESET.frame(mut v, t)
-    let active_row = PRESET_ACTIVE.frame(mut v, t)
     let range = if s.picked is .Some(first) { Option.Some(in_order(first, s.pointed)) } else { s.range }
     let look = CalendarLook { month: s.month, today: s.today, range, options: s.options, follows_pointer: s.picked is .Some(_) }
     field_menu(mut v, t, RANGE_MENU) { mut v =>
@@ -281,7 +279,8 @@ priv fn draw_range_menu<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: Dat
                 for i in 0..DATE_PRESETS.len() {
                     let preset = DATE_PRESETS[i]
                     let is_active = s.picked is .None && s.range == .Some(preset.range(s.today))
-                    v.row_ix(i, if is_active { active_row } else { row }) { mut v =>
+                    let row = (if is_active { PRESET_ACTIVE } else { PRESET }).focus_frame(mut v, t, v.scope_id().index(i))
+                    v.row_ix(i, row) { mut v =>
                         v.on_click(send(.Preset(preset)))
                         v.describe_label(preset.label())
                         text(mut v, t, "label", preset.label(), DAY_LABEL)

@@ -140,9 +140,9 @@ pub fn tags_input<Msg: std.Storable>(
 
 priv fn draw_tag<Msg>(mut v: ui.View<Msg>, t: Theme, tag: str, move remove: Msg) {
     let frame = TAG_CHIP.frame(mut v, t)
-    let button = TAG_BUTTON.frame(mut v, t)
     v.row("tag-${tag}", frame) { mut v =>
         text(mut v, t, "label", tag, TAG_LABEL)
+        let button = TAG_BUTTON.focus_frame(mut v, t, v.scope_id().child("remove"))
         v.row("remove", button) { mut v =>
             v.on_click(move remove)
             v.describe_label("Remove ${tag}")

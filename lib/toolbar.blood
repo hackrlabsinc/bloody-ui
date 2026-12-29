@@ -58,7 +58,8 @@ pub fn segmented<Msg>(
             for i in 0..segments.len() {
                 let is_active = i == active
                 let is_hovered = v.hover_within(v.scope_id().index(i)) && !options.is_disabled
-                v.row_ix(i, plain) { mut v => draw_segment(mut v, segments[i], options.size, if is_active || is_hovered { t.foreground } else { t.muted_foreground }) }
+                let look = v.style(ui.Style { radius: SEGMENT_RADIUS, focus_for: v.scope_id().index(i) })
+                v.row_ix(i, ui.Box { style: look, ..plain }) { mut v => draw_segment(mut v, segments[i], options.size, if is_active || is_hovered { t.foreground } else { t.muted_foreground }) }
                 if options.is_disabled { v.describe(ui.DISABLED, "") } else {
                     v.on_click(pick(i))
                     if i > 0 { v.on_key(.Left, ui.Mods {}, pick(i - 1)) }
@@ -107,7 +108,7 @@ pub fn toolbar_button<Msg: std.Storable>(
     v.stack(key, ui.Box { w: bounds, h: bounds }) { mut v =>
         let is_hovered = v.hover_within(v.scope_id()) && !options.is_disabled
         let look = v.style(ui.Style {
-            bg: .Some(if options.is_pressed { t.accent } else { ui.Color.clear() }), radius: 6.0
+            bg: .Some(if options.is_pressed { t.accent } else { ui.Color.clear() }), radius: 6.0, focus_for: v.scope_id().child("button")
             hover_bg: if options.is_disabled { .None } else { .Some(t.accent) }, pressed_bg: if options.is_disabled { .None } else { .Some(t.input) }
         })
         let color = if options.is_disabled { t.muted_foreground.scale_alpha(0.5) } else if options.is_pressed || is_hovered { t.foreground } else { t.muted_foreground }

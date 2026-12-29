@@ -91,7 +91,7 @@ pub fn color_wheel<Msg: std.Storable>(
     let side = ui.Sizing.Fixed { pt: options.size }
     let wheel = v.scope_id().child(key)
     let held: Option<WheelDrag> = if s.drag is .Some(drag) && drag.wheel == wheel { s.drag } else { .None }
-    let off = v.style(ui.Style { opacity: if options.is_disabled { 0.4 } else { 1.0 }, group_opacity: options.is_disabled })
+    let off = v.style(ui.Style { opacity: if options.is_disabled { 0.4 } else { 1.0 }, group_opacity: options.is_disabled, radius: options.size * 0.5, focus_for: wheel })
     v.stack(key, ui.Box { style: off, w: side, h: side }) { mut v =>
         draw_wheel_colors(mut v, t, options)
         draw_wheel_handle(mut v, t, hue, saturation, options, held is .Some(_))

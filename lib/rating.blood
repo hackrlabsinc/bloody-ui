@@ -28,7 +28,12 @@ pub fn rating<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, stars: u
             // Not see-through, as the lines and areas of a star are over each other.
             let ink = if options.is_disabled { ui.Color.mix_srgb(t.background, t.foreground, if is_filled { 0.35 } else { 0.2 }) }
                 else if !is_filled { t.muted_foreground.scale_alpha(0.55) } else if previewed is .Some(_) && previewed != .Some(stars) { t.muted_foreground } else { t.foreground }
-            v.row_ix(i, ui.Box { w: cell, h: cell, align: .Center, justify: .Center }) { mut v => draw_star(mut v, options.size, ink, is_filled) }
+            let look = v.style(ui.Style { radius: 3.0, focus_for: v.scope_id().index(i) })
+            v.row_ix(i, ui.Box { w: cell, h: cell, align: .Center, justify: .Center }) { mut v =>
+                // Its ring stays clear of the stars next to it.
+                let inner = ui.Sizing.Fixed { pt: options.size - 2.0 }
+                v.row("middle", ui.Box { style: look, w: inner, h: inner, align: .Center, justify: .Center }) { mut v => draw_star(mut v, options.size, ink, is_filled) }
+            }
             v.describe_label(if i == 0 { "1 star" } else { "${i + 1} stars" })
             let states = if i + 1 == stars { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
             if options.is_disabled { v.describe(states | ui.DISABLED, ""); continue }
@@ -84,9 +89,11 @@ pub fn color_dots<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, mark
         for i in 0..marks.len() {
             let is_active = active == .Some(i)
             let is_hovered = v.hover_within(v.scope_id().index(i))
+            let focus = v.style(ui.Style { radius: 8.0, focus_for: v.scope_id().index(i) })
             let ring = v.style(ui.Style { radius: 10.0, border_w: 1.5, border: .Some(if is_active { t.foreground } else if is_hovered { t.input } else { ui.Color.clear() }) })
             v.row_ix(i, ui.Box { style: ring, w: side, h: side, align: .Center, justify: .Center }) { mut v =>
-                color_dot(mut v, t, "dot", marks[i].label, marks[i].color, 12.0)
+                let inner = ui.Sizing.Fixed { pt: 16.0 }
+                v.row("middle", ui.Box { style: focus, w: inner, h: inner, align: .Center, justify: .Center }) { mut v => color_dot(mut v, t, "dot", marks[i].label, marks[i].color, 12.0) }
                 v.decorative()
             }
             v.on_click(pick(if is_active { .None } else { .Some(i) }))

@@ -15,7 +15,7 @@ pub fn collapsible<Msg>(
     mut v: ui.View<Msg>, t: Theme, key: str, title: str, is_open: bool, move toggle: Msg, body: (mut ui.View<Msg>) -> (),
 ) {
     let frame = COLLAPSIBLE.frame(mut v, t)
-    let row = COLLAPSIBLE_TITLE.frame(mut v, t)
+    let row = COLLAPSIBLE_TITLE.focus_frame(mut v, t, v.scope_id().child(key).child("title"))
     v.col(key, frame) { mut v =>
         let is_hovered = v.hover_within(v.scope_id().child("title"))
         v.row("title", row) { mut v =>

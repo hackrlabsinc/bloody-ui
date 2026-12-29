@@ -187,8 +187,8 @@ pub fn phone_input<Msg: std.Storable>(
 priv fn draw_country_button<Msg>(mut v: ui.View<Msg>, t: Theme, country: Country, is_open: bool, move toggle: Msg) {
     let inset = v.style(ui.Style { pad: ui.Insets.all(1.0) })
     let style = ui.Style { radii: .Some(ui.CornerRadii { tl: 5.0, bl: 5.0 }), ..COUNTRY_BUTTON.style(t) }
-    let button = COUNTRY_BUTTON.frame_with(mut v, style)
     v.row("country", ui.Box { style: inset, w: .Hug, h: .Fill }) { mut v =>
+        let button = COUNTRY_BUTTON.frame_with(mut v, style.with_focus_for(v.scope_id().child("button")))
         v.row("button", button) { mut v =>
             v.on_click(move toggle)
             v.describe_label("Country")

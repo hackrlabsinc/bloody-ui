@@ -390,6 +390,7 @@ pub fn photo_grid<Msg: std.Storable>(
         if s.stretch is .Some(box) { draw_stretch(mut v, t, l, box, top) }
         if s.is_dragging { v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
         if !l.is_strip { draw_grid_thumb(mut v, t, l, s, top, send) }
+        inner_focus_ring(mut v, 4.0)
     }
     v.describe_label(options.label)
     // Makes it focusable.

@@ -425,13 +425,12 @@ pub fn menu_bar_menu<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, t: Them
 priv fn draw_bar_titles<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, menus: [Menu<Msg>], titles: [(f32, f32); 16], shown: Option<u64>, send: (MenuBarEvent) -> Msg,
 ) {
-    let plain = v.style(ui.Style { radius: 5.0, hover_bg: .Some(t.accent) })
-    let lit = v.style(ui.Style { radius: 5.0, bg: .Some(t.accent) })
     v.row("titles", ui.Box { w: .Hug, h: .Fill }) { mut v =>
         for i in 0..menus.len() {
             if i == 16 { break }
             let is_shown = shown == .Some(i)
-            v.row_ix(i, ui.Box { style: if is_shown { lit } else { plain }, w: .Fixed { pt: titles[i].1 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let look = v.style(ui.Style { radius: 5.0, bg: if is_shown { .Some(t.accent) } else { .None }, hover_bg: .Some(t.accent), focus_for: v.scope_id().index(i) })
+            v.row_ix(i, ui.Box { style: look, w: .Fixed { pt: titles[i].1 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 text(mut v, t, "title", menus[i].title, BAR_TITLE)
                 v.decorative()
             }

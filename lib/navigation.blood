@@ -4,6 +4,7 @@ namespace bloodyui
 priv const TABS: Class = css("w-fit rounded-lg bg-muted")
 priv const TAB_ROW: Class = css("w-fit p-[3px] gap-0.5")
 priv const TAB: Class = css("w-fit h-[26px] px-3 items-center")
+priv const TAB_FOCUS: Class = TAB.with("rounded-md")
 const TAB_HIGHLIGHT: Class = TAB.with("rounded-md bg-background shadow-sm")
 const TAB_LABEL: Class = css("text-[13px] font-medium text-muted-foreground")
 priv const TAB_LABEL_ACTIVE: Class = TAB_LABEL.with("text-foreground")
@@ -40,6 +41,7 @@ pub fn tabs<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, labels: [str], active:
         v.row("tabs", row) { mut v =>
             for i in 0..labels.len() {
                 let is_active = i == active
+                let tab = TAB_FOCUS.focus_frame(mut v, t, v.scope_id().index(i))
                 v.row_ix(i, tab) { mut v =>
                     v.on_click(pick(i))
                     v.describe_label(labels[i])

@@ -81,7 +81,7 @@ priv fn draw_track<Msg>(mut v: ui.View<Msg>, t: Theme, share: f32, is_hovered: b
     let rail = v.style(ui.Style { bg: .Some(t.input), radius: TRACK_HEIGHT * 0.5 })
     let fill = v.style(ui.Style { bg: .Some(t.primary), radius: TRACK_HEIGHT * 0.5 })
     let thumb = v.style(ui.Style {
-        bg: .Some(t.background), border: .Some(if is_hovered { t.primary } else { t.ring }), border_w: 1.5, radius: THUMB_SIZE * 0.5
+        bg: .Some(t.background), border: .Some(if is_hovered { t.primary } else { t.ring }), border_w: 1.5, radius: THUMB_SIZE * 0.5, focus_for: v.scope_id()
     })
     let ends: [ui.GridTrack; 2] = [ui.GridTrack.Fr { n: share }, ui.GridTrack.Fr { n: 1.0 - share }]
     let around: [ui.GridTrack; 3] = [ui.GridTrack.Fr { n: share }, ui.GridTrack.Fixed { pt: THUMB_SIZE }, ui.GridTrack.Fr { n: 1.0 - share }]

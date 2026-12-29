@@ -122,10 +122,10 @@ pub fn code_block<Msg: std.Storable>(
 ) {
     let frame = CODE_BLOCK.frame(mut v, t)
     let header = CODE_HEADER.frame(mut v, t)
-    let row = CODE_TITLE_ROW.frame(mut v, t)
     v.col(key, frame) { mut v =>
         v.row("header", header) { mut v =>
             let is_hovered = v.hover_within(v.scope_id().child("title"))
+            let row = CODE_TITLE_ROW.focus_frame(mut v, t, v.scope_id().child("title"))
             v.row("title", row) { mut v =>
                 v.on_click(send(.Toggle))
                 v.describe_label(title)

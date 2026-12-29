@@ -14,7 +14,7 @@ priv const SIDEBAR_SEARCH_LABEL: Class = css("text-[13px] text-muted-foreground"
 
 /// A search box for the sidebar that opens a `command_menu`, labeled with its shortcut.
 pub fn sidebar_search<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, look: SidebarLook, key: str, label: str, move open: Msg) {
-    let row_style = ui.Style { clip_children: true, inherit_hover: true, ..SIDEBAR_SEARCH.style(t) }
+    let row_style = ui.Style { clip_children: true, inherit_hover: true, focus_for: v.scope_id().child(key), ..SIDEBAR_SEARCH.style(t) }
     let frame = SIDEBAR_SEARCH.frame_with(mut v, row_style)
     let faded = v.style(ui.Style { opacity: look.labels })
     let is_named = look.labels == 0.0 && v.hover_within(v.scope_id().child(key))
@@ -410,7 +410,7 @@ pub fn sidebar_item<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, look: SidebarLook, name: Icon, label: str, is_active: bool, move msg: Msg,
 ) {
     let class = if is_active { SIDEBAR_ITEM_ACTIVE } else { SIDEBAR_ITEM }
-    let row_style = ui.Style { clip_children: true, inherit_hover: true, ..class.style(t) }
+    let row_style = ui.Style { clip_children: true, inherit_hover: true, focus_for: v.scope_id().child(label), ..class.style(t) }
     let frame = class.frame_with(mut v, row_style)
     let faded = v.style(ui.Style { opacity: look.labels })
     let ink = if is_active { t.foreground } else { t.muted_foreground }

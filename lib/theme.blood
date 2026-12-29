@@ -232,6 +232,20 @@ pub fn Class.frame_with<Msg>(c: Class, mut v: ui.View<Msg>, style: ui.Style) -> 
     }
 }
 
+/// Like `frame`, for the control `id`, with a ring around it while it has keyboard focus.
+fn Class.focus_frame<Msg>(c: Class, mut v: ui.View<Msg>, t: Theme, id: ui.Id) -> ui.Box {
+    c.frame_with(mut v, c.style(t).with_focus_for(id))
+}
+
+/// The ring for keyboard focus, just inside the open stack, for a list or area that fills its parent.
+fn inner_focus_ring<Msg>(mut v: ui.View<Msg>, radius: f32) {
+    let id = v.scope_id()
+    let around = v.style(ui.Style { pad: ui.Insets.all(5.0) })
+    let ring = v.style(ui.Style { radius, focus_for: id })
+    v.col("focus-ring", ui.Box { style: around, h: .Fill }) { mut v => v.rect("ring", ui.Box { style: ring, h: .Fill }) }
+    v.decorative()
+}
+
 /// Draws `value` styled with `c`. Use `w-full` to wrap it to the parent's width.
 pub fn text<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, value: str, c: Class) {
     let style = v.style(c.style(t))

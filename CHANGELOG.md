@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- A ring shows which control has keyboard focus. It appears for keys, not for clicks.
 - `ViewerOptions.ignores_wheel`, for an `image_viewer` in a panel that scrolls. The wheel scrolls the panel, and zooms only with Ctrl or ⌘.
 
 ### Fixed

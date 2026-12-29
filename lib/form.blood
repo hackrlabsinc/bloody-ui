@@ -13,6 +13,7 @@ priv fn indicator<Msg>(mut v: ui.View<Msg>, t: Theme, c: Class, amount: f32, bor
     let style = ui.Style {
         bg: .Some(ui.Color.mix_srgb(empty, t.primary, amount))
         border: .Some(ui.Color.mix_srgb(border, t.primary, amount))
+        focus_for: v.scope_id()
         ..c.style(t)
     }
     c.frame_with(mut v, style)
@@ -151,6 +152,7 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_on: b
             corners: .Capsule
             pad: ui.Insets.all(2.0)
             bg: .Some(ui.Color.mix_srgb(t.input, t.primary, amount))
+            focus_for: v.scope_id()
         })
         let thumb = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.mix_srgb(thumb_off, t.primary_foreground, amount)) })
         v.row("track", ui.Box { style: track, w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 18.0 }, align: .Center }) { mut v =>
@@ -175,10 +177,9 @@ pub fn select<Msg>(
     mut v: ui.View<Msg>, t: Theme, key: str, label: str, options: [str], selected: u64, is_open: bool,
     move toggle: Msg, pick: (u64) -> Msg,
 ) {
-    let trigger = SELECT_TRIGGER.frame(mut v, t)
+    let trigger = SELECT_TRIGGER.focus_frame(mut v, t, v.scope_id().child(key).child("trigger"))
     let menu_style = ui.Style { overlay: true, blocks_input: false, ..SELECT_MENU.style(t) }
     let menu = SELECT_MENU.frame_with(mut v, menu_style)
-    let option = SELECT_OPTION.frame(mut v, t)
     v.stack(key, ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
         v.row("trigger", trigger) { mut v =>
             v.on_click(move toggle)
@@ -205,6 +206,7 @@ pub fn select<Msg>(
                 if !opens_up { v.spacer("offset", .Fill, .Fixed { pt: 32.0 }) }
                 v.col("menu", menu) { mut v =>
                     for i in 0..options.len() {
+                        let option = SELECT_OPTION.focus_frame(mut v, t, v.scope_id().index(i))
                         v.row_ix(i, option) { mut v =>
                             v.on_click(pick(i))
                             v.describe_label(options[i])

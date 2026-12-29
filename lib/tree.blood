@@ -265,6 +265,7 @@ pub fn tree<Msg: std.Storable>(
         draw_tree_rows(mut v, t, items, shown, options, s, top, room.h, send)
         draw_tree_drag(mut v, t, items, s, rect)
         draw_tree_thumb(mut v, t, room.h, positive(total - room.h), s, top, send)
+        inner_focus_ring(mut v, 4.0)
     }
     v.describe_label(options.label)
     let chosen: Option<u64> = if s.selected is .Some(id) { index_of(items, id) } else { .None }

@@ -584,7 +584,7 @@ priv fn draw_file_path<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, parts: 
                 if i > first { icon(mut v, "then-${i}", .ChevronRight, 14.0, t.muted_foreground.scale_alpha(0.7)) }
                 let is_last = i + 1 == parts.len()
                 let is_hovered = v.hover_within(v.scope_id().index(i))
-                let look = v.style(ui.Style { radius: 4.0, pad: ui.Insets.xy(6.0, 0.0), hover_bg: .Some(t.accent) })
+                let look = v.style(ui.Style { radius: 4.0, pad: ui.Insets.xy(6.0, 0.0), hover_bg: .Some(t.accent), focus_for: v.scope_id().index(i) })
                 let ink = v.style(ui.Style { font, color: .Some(if is_last || is_hovered { t.foreground } else { t.muted_foreground }) })
                 v.row_ix(i, ui.Box { style: look, w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
                     v.text("label", label, ink)
@@ -603,11 +603,14 @@ priv fn draw_file_places<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, o: Fi
         for i in 0..o.places.len() {
             let is_here = o.places[i].path == s.path
             let look = v.style(ui.Style { bg: .Some(if is_here { t.accent } else { ui.Color.clear() }), hover_bg: .Some(t.accent.scale_alpha(if is_here { 1.0 } else { 0.6 })), radius: 6.0 })
-            v.row_ix(i, ui.Box { style: look, h: .Fixed { pt: FILE_ROW }, pad: ui.Insets.xy(8.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
-                icon(mut v, "icon", o.places[i].icon, 15.0, if is_here { t.foreground } else { t.muted_foreground })
+            v.stack_ix(i, ui.Box { style: look, h: .Fixed { pt: FILE_ROW } }) { mut v =>
                 let is_over = v.hover_within(v.scope_id())
-                v.row("label", ui.Box {}) { mut v => fading_text(mut v, t, "text", o.places[i].label, if is_here { FILE_TEXT_ACTIVE } else { FILE_TEXT }, is_over) }
-                v.decorative()
+                v.row("content", ui.Box { h: .Fill, pad: ui.Insets.xy(8.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
+                    icon(mut v, "icon", o.places[i].icon, 15.0, if is_here { t.foreground } else { t.muted_foreground })
+                    v.row("label", ui.Box {}) { mut v => fading_text(mut v, t, "text", o.places[i].label, if is_here { FILE_TEXT_ACTIVE } else { FILE_TEXT }, is_over) }
+                    v.decorative()
+                }
+                inner_focus_ring(mut v, 2.0)
             }
             v.on_click(send(.Go(o.places[i].path.clone())))
             v.describe_label(o.places[i].label)
@@ -624,7 +627,8 @@ priv fn draw_file_header<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: Fi
             let is_sorted = s.sort == sort
             let is_hovered = v.hover_within(v.scope_id().child(label))
             let ink = v.style(ui.Style { font: FILE_QUIET.style(t).font, color: .Some(if is_sorted || is_hovered { t.foreground } else { t.muted_foreground }) })
-            v.row(label, ui.Box { w: width, h: .Fill, gap: 4.0, align: .Center, justify: if sort == .Size { .End } else { .Start } }) { mut v =>
+            let look = v.style(ui.Style { radius: 3.0, focus_for: v.scope_id().child(label) })
+            v.row(label, ui.Box { style: look, w: width, h: .Fixed { pt: 20.0 }, gap: 4.0, align: .Center, justify: if sort == .Size { .End } else { .Start } }) { mut v =>
                 v.text("label", label, ink)
                 v.decorative()
                 if is_sorted { icon(mut v, "order", if s.is_descending { .ChevronDown } else { .ChevronUp }, 12.0, t.muted_foreground) }
@@ -690,6 +694,7 @@ priv fn draw_file_list<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: File
         let view = s.place(ui.Size { w: rect.w, h: rect.h })
         if s.rows.len() == 0 { draw_no_files(mut v, t, s, o) } else if rect.w > 0.0 { draw_file_rows(mut v, t, s, view) }
         draw_file_thumb(mut v, t, s, view, send)
+        inner_focus_ring(mut v, 4.0)
     }
     v.describe_label("Files")
     v.describe(0, if s.selection.count > 1 { "${s.selection.count} selected" } else if s.active is .Some(entry) { s.entries[entry].name.clone() } else { "" })

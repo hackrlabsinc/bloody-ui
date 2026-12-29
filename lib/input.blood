@@ -137,7 +137,7 @@ priv const FIELD_CONTROL: Class = css("w-[24px] h-[24px] items-center justify-ce
 
 /// A small button for `field_controls`.
 fn field_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, name: Icon, move msg: Msg) {
-    let frame = FIELD_CONTROL.frame(mut v, t)
+    let frame = FIELD_CONTROL.focus_frame(mut v, t, v.scope_id().child(key))
     let is_hovered = v.hover_within(v.scope_id().child(key))
     v.row(key, frame) { mut v =>
         v.on_click(move msg)
@@ -479,7 +479,7 @@ fn draw_divider<Msg>(mut v: ui.View<Msg>, t: Theme, key: str) {
 priv fn draw_step<Msg>(mut v: ui.View<Msg>, t: Theme, b: StepButton, move msg: Msg) {
     // Just inside the corners of the field.
     let radii = if b.is_first { ui.CornerRadii { tl: 5.0, bl: 5.0 } } else { ui.CornerRadii { tr: 5.0, br: 5.0 } }
-    let base = ui.Style { radii: .Some(radii), ..STEP_BUTTON.style(t) }
+    let base = ui.Style { radii: .Some(radii), focus_for: v.scope_id().child(b.label), ..STEP_BUTTON.style(t) }
     let style = if b.is_enabled { base } else { ui.Style { opacity: DISABLED_OPACITY, hover_bg: .None, pressed_bg: .None, ..base } }
     let frame = STEP_BUTTON.frame_with(mut v, style)
     let is_hovered = b.is_enabled && v.hover_within(v.scope_id().child(b.label))

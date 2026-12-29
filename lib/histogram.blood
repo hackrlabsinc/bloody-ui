@@ -199,10 +199,15 @@ priv fn draw_clip_button<Msg: std.Storable>(
     let side = ui.Sizing.Fixed { pt: 22.0 }
     let is_over = v.hover_within(v.scope_id().child(key))
     let frame = v.style(ui.Style { bg: .Some(if is_on { t.accent } else { ui.Color.clear() }), border: .Some(if is_on { t.ring } else { ui.Color.clear() }), border_w: 1.0, radius: 4.0 })
+    // Smaller than the button, as the histogram would cut its ring off.
+    let middle = v.style(ui.Style { radius: 2.0, focus_for: v.scope_id().child(key) })
     let ink = clipped ?? (if is_on || is_over { t.muted_foreground } else { t.input })
     v.row(key, ui.Box { w: side, h: side, pad: ui.Insets.all(2.0) }) { mut v =>
         v.row("frame", ui.Box { style: frame, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            triangle_mark(mut v, "mark", ui.Size { w: 10.0, h: 8.0 }, scale, ink)
+            let around = ui.Sizing.Fixed { pt: 14.0 }
+            v.row("middle", ui.Box { style: middle, w: around, h: around, align: .Center, justify: .Center }) { mut v =>
+                triangle_mark(mut v, "mark", ui.Size { w: 10.0, h: 8.0 }, scale, ink)
+            }
         }
         v.decorative()
     }

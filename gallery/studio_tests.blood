@@ -472,3 +472,26 @@ test "the wheel over an image viewer that ignores it scrolls the panel around it
         assert (scene.scroll_of(ui.key("panel")) > 0.0) == ignores_wheel
     }
 }
+
+/// Whether a ring shows for keyboard focus.
+fn has_focus_ring(scene: ui.Scene<Msg>) -> bool { scene.slab.shown.focus_anchor != ui.NO_NODE }
+
+test "controls have a ring while they have keyboard focus" {
+    let controls: [(Page, ui.Id)] = [
+        (.Histogram, on_page(.Histogram, ["Tones", "preview", "panel", "tones", "corners", "highlights"])), (.CurveEditor, on_page(.CurveEditor, ["Points", "preview", "curve", "curve"]))
+        (.ColorWheel, on_page(.ColorWheel, ["Hue and saturation", "preview", "row", "Shadows"])), (.ColorPicker, on_page(.ColorPicker, ["Swatch", "preview", "row", "ink", "color"]))
+        (.Rating, on_page(.Rating, ["Stars", "preview", "stars"]).index(1)), (.Rating, on_page(.Rating, ["Color labels", "preview", "marks"]).index(1))
+        (.Menu, on_page(.Menu, ["Menu bar", "preview", "bar", "titles"]).index(1)), (.Menu, on_page(.Menu, ["From a button", "preview", "button", "button"]))
+        (.FileBrowser, on_page(.FileBrowser, ["frame", "files", "body", "main", "list"])), (.FileBrowser, on_page(.FileBrowser, ["frame", "files", "body", "places"]).index(0))
+        (.FileBrowser, on_page(.FileBrowser, ["frame", "files", "bar", "up", "button"])), (.SliderRow, row_part(0, "label")), (.SliderRow, row_part(0, "track"))
+    ]
+    for (page, control) in controls {
+        let s = State {}
+        let scene = open_page(mut s, page)
+        bloodyui.measure_rects(mut scene)
+        step(mut scene, s)
+        assert !has_focus_ring(scene)
+        focus(mut scene, mut s, control)
+        assert has_focus_ring(scene)
+    }
+}

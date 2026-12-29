@@ -76,7 +76,7 @@ priv fn draw_button<Msg>(
     mut v: ui.View<Msg>, t: Theme, key: str, label: str, class: Class, icon_size: f32,
     options: ButtonOptions, shows_label: bool, move msg: Msg,
 ) {
-    let base = class.style(t)
+    let base = class.style(t).with_focus_for(v.scope_id().child(key))
     let ink = base.color ?? t.foreground
     let style = if options.is_disabled {
         ui.Style { opacity: 0.45, hover_bg: .None, pressed_bg: .None, ..base }

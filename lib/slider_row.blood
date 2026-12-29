@@ -207,13 +207,17 @@ pub fn slider_row<Msg: std.Storable>(
         let row = v.scope_id()
         let held = s.drag_in(row)
         let is_lit = !options.is_disabled && (held is .Some(_) || v.hover_within(row))
-        let label_box = Class { width: .Points(options.label_width), ..ROW_LABEL_BOX.clone() }.frame(mut v, t)
+        let label_box = Class { width: .Points(options.label_width), ..ROW_LABEL_BOX.clone() }.focus_frame(mut v, t, row.child("label"))
         v.row("label", label_box) { mut v =>
             text(mut v, t, "text", label, if is_lit { ROW_LABEL_LIT } else { ROW_LABEL })
             v.decorative()
             if !options.is_disabled { scrub_marker(mut v, held is .Some(_)) }
         }
-        if !options.is_disabled { scrub(mut v, row, value, options, held, false, send) }
+        if !options.is_disabled {
+            scrub(mut v, row, value, options, held, false, send)
+            // Whatever can be dragged can be focused too.
+            slider_keys(mut v, value, options, send)
+        }
         v.stack("track", ui.Box { h: .Fixed { pt: LINE_HEIGHT } }) { mut v =>
             if !options.is_disabled {
                 // Makes it focusable, and is what a screen reader does to it.
@@ -323,7 +327,7 @@ priv fn draw_row_number<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, label: str, value: f32, options: SliderRowOptions, held: Option<RowDrag>, row: ui.Id,
     send: (move SliderRowEvent) -> Msg,
 ) {
-    let base = ROW_VALUE.style(t)
+    let base = ROW_VALUE.style(t).with_focus_for(v.scope_id().child("number"))
     let style = if options.is_disabled { ui.Style { hover_bg: .None, ..base } } else { base }
     let frame = ROW_VALUE.frame_with(mut v, style)
     let ink = v.style(ui.Style { font: number_font(11.0), color: .Some(if held is .Some(_) { t.foreground } else { t.foreground.scale_alpha(0.9) }) })
@@ -388,7 +392,7 @@ priv fn draw_row_track<Msg>(mut v: ui.View<Msg>, t: Theme, value: f32, options: 
     }
     let thumb = v.style(ui.Style {
         bg: .Some(if options.is_disabled { t.muted_foreground } else if is_lit { t.foreground } else { t.background }), border: .Some(if is_lit { t.foreground } else { t.muted_foreground })
-        border_w: 1.5, radius: ROW_THUMB * 0.5
+        border_w: 1.5, radius: ROW_THUMB * 0.5, focus_for: v.scope_id()
     })
     let around: [ui.GridTrack; 3] = [.Fr { n: share }, .Fixed { pt: ROW_THUMB }, .Fr { n: 1.0 - share }]
     v.grid("at", ui.Box { pad: ui.Insets.xy(0.0, (LINE_HEIGHT - ROW_THUMB) * 0.5) }, around) { mut v =>

@@ -225,7 +225,7 @@ pub fn curve_editor<Msg: std.Storable>(
 ) {
     let side = ui.Sizing.Fixed { pt: options.size }
     v.col(key, ui.Box { w: side, h: .Hug }) { mut v =>
-        let frame = v.style(ui.Style { bg: .Some(t.background), radius: 6.0, border: .Some(t.border), border_w: 1.0, clip_children: true })
+        let frame = v.style(ui.Style { bg: .Some(t.background), radius: 6.0, border: .Some(t.border), border_w: 1.0, clip_children: true, focus_for: v.scope_id().child("curve") })
         v.stack("curve", ui.Box { w: side, h: side }) { mut v =>
             v.stack("plot", ui.Box { style: frame, w: side, h: side }) { mut v =>
                 draw_curve_back(mut v, t, options)

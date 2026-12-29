@@ -295,6 +295,7 @@ pub fn image_viewer<Msg: std.Storable>(
             v.describe_label(options.label)
             // Makes it focusable.
             v.on_click(send(.Focus))
+            inner_focus_ring(mut v, 4.0)
             if s.grip is .Some(_) { v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
             else if can_move && (!options.has_tool || s.is_space_held) { v.rect(GRAB_MARKER, ui.Box { h: .Fill }) }
         }

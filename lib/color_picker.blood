@@ -169,7 +169,7 @@ pub fn color_swatch<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, 
         let rect = measured_rect(mut v)
         let is_hovered = v.hover_within(v.scope_id()) && !options.is_disabled
         let look = v.style(ui.Style {
-            bg: .Some(ui.Color.from_rgb(rgb, 1.0)), radius: 6.0, border_w: 1.0, border: .Some(t.foreground.with_alpha(if is_hovered { 0.4 } else { 0.15 }))
+            bg: .Some(ui.Color.from_rgb(rgb, 1.0)), radius: 6.0, focus_for: v.scope_id().child("color"), border_w: 1.0, border: .Some(t.foreground.with_alpha(if is_hovered { 0.4 } else { 0.15 }))
             opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }
         })
         v.rect("color", ui.Box { style: look, h: .Fill })
@@ -212,7 +212,7 @@ pub fn color_picker<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, 
 
 priv fn draw_picker_field<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: ColorPickerState, send: (move ColorPickerEvent) -> Msg) {
     let size = PICKER_FIELD
-    let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(t.muted) })
+    let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(t.muted), focus_for: v.scope_id().child("field") })
     v.stack("field", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
         v.stack("clip", ui.Box { style: frame, h: .Fill }) { mut v =>
             v.canvas_static("colors", size) { mut c =>
@@ -251,7 +251,7 @@ priv fn draw_picker_field<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: C
 
 priv fn draw_picker_strip<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: ColorPickerState, send: (move ColorPickerEvent) -> Msg) {
     let size = ui.Size { w: PICKER_FIELD.w, h: PICKER_STRIP }
-    let frame = v.style(ui.Style { radius: PICKER_STRIP * 0.5, clip_children: true, bg: .Some(t.muted) })
+    let frame = v.style(ui.Style { radius: PICKER_STRIP * 0.5, clip_children: true, bg: .Some(t.muted), focus_for: v.scope_id().child("light") })
     v.stack("light", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
         v.stack("clip", ui.Box { style: frame, h: .Fill }) { mut v =>
             v.canvas_static("colors", size) { mut c =>

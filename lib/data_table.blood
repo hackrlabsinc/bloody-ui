@@ -234,6 +234,7 @@ priv fn draw_filter_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: 
         radius: 4.0
         bg: if is_on { .Some(t.accent) } else { .None }
         hover_bg: .Some(t.input)
+        focus_for: v.scope_id().child("filter")
     })
     v.row("filter", ui.Box { style, w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
         v.on_click(send(.OpenMenu(.Filter(column))))
@@ -384,7 +385,8 @@ priv fn draw_tools<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableSta
     }
     if s.options.detail_height > 0.0 {
         let is_open = s.is_expanded[row]
-        v.row("expand", ui.Box { w: .Fixed { pt: TOOL_WIDTH }, h: .Fill, align: .Center }) { mut v =>
+        let look = v.style(ui.Style { radius: 4.0, focus_for: v.scope_id().child("expand") })
+        v.row("expand", ui.Box { style: look, w: .Fixed { pt: TOOL_WIDTH }, h: .Fill, align: .Center }) { mut v =>
             v.on_click(send(.Expand(row)))
             v.describe_label(if is_open { "Collapse row" } else { "Expand row" })
             v.describe(if is_open { ui.EXPANDED } else { 0 }, "")
@@ -621,7 +623,7 @@ priv fn draw_menu<Msg: std.Storable>(
 
 /// A line in a menu that is on or off.
 priv fn draw_menu_choice<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, index: u64, label: str, is_on: bool, move msg: Msg) {
-    let item = MENU_ITEM.frame(mut v, t)
+    let item = MENU_ITEM.focus_frame(mut v, t, v.scope_id().index(index))
     v.row_ix(index, item) { mut v =>
         v.on_click(move msg)
         v.describe_label(label)
