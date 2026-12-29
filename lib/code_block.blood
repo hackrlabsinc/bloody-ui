@@ -49,8 +49,8 @@ pub fn copy_button<Msg>(
     }
 }
 
-/// Copies `value` when `s` gets a `.Copy`, for a button or anything else of your own. The app has to
-/// run with `run`.
+/// Copies `value` when `s` gets a `.Copy`, for a button or anything else of your own. Put it in a
+/// stack, since a row or column would add a gap for it. The app has to run with `run`.
 pub fn copy_marker<Msg>(mut v: ui.View<Msg>, value: str, s: CopyState) {
     if !s.is_done { return }
     v.spacer(COPY_MARKERS[s.copies % 2], .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })

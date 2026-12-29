@@ -94,7 +94,10 @@ fn draw_icons(s: IconSearch, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let empty = ICON_EMPTY.frame(mut v, t)
     let all = bloodyui.grouped(bloodyui.ICONS.len())
     v.col("icons", ui.Box { gap: 16.0 }) { mut v =>
-        bloodyui.text(mut v, t, "source", "All icons come from Lucide ${bloodyui.LUCIDE_VERSION}, lucide.dev", BODY_MUTED)
+        v.stack("source", ui.Box { h: .Hug }) { mut v =>
+            bloodyui.text(mut v, t, "label", "All icons come from Lucide ${bloodyui.LUCIDE_VERSION}, lucide.dev", BODY_MUTED)
+            bloodyui.copy_marker(mut v, s.code(s.picked), s.copy)
+        }
         v.row("tools", tools) { mut v =>
             let field = bloodyui.Field { value: s.query.clone(), placeholder: "Search ${all} icons" }
             bloodyui.search_input(mut v, t, "search", field, { move query => .Icons(.Search(move query)) })
@@ -112,7 +115,6 @@ fn draw_icons(s: IconSearch, mut v: ui.View<Msg>, t: bloodyui.Theme) {
                 )
             }
         }
-        bloodyui.copy_marker(mut v, s.code(s.picked), s.copy)
     }
 }
 

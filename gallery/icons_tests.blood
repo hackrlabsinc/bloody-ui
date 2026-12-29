@@ -28,8 +28,14 @@ test "a click on an icon copies its code or its name" {
     scene.invalidate()
     step(mut scene, s)
     let tile = on_page(.Icons, ["icons", "card", "grid", "above", "strip"]).index(0).index(0).child("tile")
+    let before = scene.rect_of(page_column(.Icons))
+    let icons_before = scene.rect_of(on_page(.Icons, ["icons"]))
     scene.input_with(mut s, .Activate { id: tile }, draw, on)
+    step(mut scene, s)
     assert s.icons.copy.is_copied()
+    // Nothing on the page moves.
+    assert scene.rect_of(page_column(.Icons)) == before
+    assert scene.rect_of(on_page(.Icons, ["icons"])) == icons_before
     assert s.icons.code(s.icons.picked) == "bloodyui.icon(mut v, \"bell\", .Bell, 16.0, t.foreground)"
     s.icons.format = 1
     assert s.icons.code(s.icons.picked) == ".Bell"

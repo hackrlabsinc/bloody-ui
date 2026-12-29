@@ -11,6 +11,8 @@ priv const STRIPS: [str; 16] = ["l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", 
 priv const EDGE_STRIPS: u64 = 8
 priv const STRIP_WIDTH: f32 = 2.0
 priv const FADE_WIDTH: f32 = 16.0
+/// Room above and below a line, as letters such as g can reach out of its box.
+priv const OVERHANG: f32 = 3.0
 
 /// One line of text that takes the width it needs. When there is less room, the edge that cuts it
 /// off fades out. While `is_revealing`, such as when the pointer is over it, the text moves from
@@ -193,7 +195,10 @@ fn FadingTexts.place<Msg>(f: FadingTexts, mut scene: ui.Scene<Msg>) {
                 let start = area.w - x - STRIP_WIDTH
                 (start, STRIP_WIDTH, if right_fade > 0.0 && start >= left_fade { strip_opacity(x, hidden_right) } else { 0.0 })
             }
-            let clip = overlap(ui.Rect { x: area.x + x, y: area.y, w, h: area.h }, outer)
+            // Text is also cut to its own box. A line stays in the middle of a taller one.
+            let node = text.row + 1 + i
+            scene.slab.shown.presented[node] = ui.Rect { y: area.y - OVERHANG, h: area.h + 2.0 * OVERHANG, ..scene.slab.shown.presented[node] }
+            let clip = overlap(ui.Rect { x: area.x + x, y: area.y - OVERHANG, w, h: area.h + 2.0 * OVERHANG }, outer)
             let is_visible = clip.w > 0.0 && clip.h > 0.0
             scene.slab.shown.alpha[text.row + 1 + i] = if is_visible { alpha * opacity } else { 0.0 }
             if is_visible { scene.slab.shown.clip[text.row + 1 + i] = clip }
