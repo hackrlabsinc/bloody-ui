@@ -193,13 +193,6 @@ Run `nix develop`, or `direnv allow` if you use direnv. The shell has Blood, Cla
 
 On Linux, opening a window needs a Vulkan driver.
 
-In a butter checkout, Nix needs butter's Git index. Put this in `.butter.override.toml` before you run Nix:
-
-```toml
-[git]
-index = true
-```
-
 ## Develop without Nix
 
 Install Blood 0.0.26 and the [native dependencies of `ui`](https://github.com/anomalyco/blood/blob/v0.0.26/pkg/ui/README.md#add-it-to-a-project).
