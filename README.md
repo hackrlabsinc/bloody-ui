@@ -31,7 +31,7 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 
 - a hand over controls and an I-beam over text fields
 - text selection by dragging, Shift-click, double-click and triple-click
-- a scrollbar you can drag, in every `scroll_area`
+- a scrollbar you can drag, in every `scroll_area`. It shows while the pointer is over the area, brightens as the pointer gets closer and never moves the content
 
 ## Menus and overlays
 
@@ -78,6 +78,7 @@ Install Blood 0.0.26 and the [native dependencies of `ui`](https://github.com/an
 blood check
 blood test
 blood lint
+blood bench gallery
 blood run gallery.main
 ```
 

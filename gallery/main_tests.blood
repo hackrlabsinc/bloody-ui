@@ -249,22 +249,93 @@ test "a drag that starts outside a field selects nothing" {
     assert !drag.is_down
 }
 
+const NAV_VIEW: [str; 5] = ["root", "layout", "sidebar", "nav", "scroll"]
+
+fn nav_view() -> ui.Id {
+    let id = ui.key(NAV_VIEW[0])
+    for key in NAV_VIEW[1..NAV_VIEW.len()] { id = id.child(key) }
+    id
+}
+
+fn open_with_bars(mut s: State) -> (ui.Scene<Msg>, bloodyui.ScrollBars) {
+    let scene = open_page(mut s, .Button)
+    let bars = bloodyui.ScrollBars {}
+    bars.collect(scene)
+    (move scene, move bars)
+}
+
 test "dragging the scrollbar scrolls the sidebar" {
     let s = State {}
-    let scene = open_page(mut s, .Button)
-    let nav = ui.key("root").child("layout").child("sidebar").child("nav").child("scroll")
+    let (scene, bars) = open_with_bars(mut s)
+    let nav = nav_view()
     let .Some(rect) = scene.rect_of(nav) else { assert false; return }
     let .Some(range) = scene.scroll_range_of(nav) else { assert false; return }
     assert range.most > 0.0
     let x = rect.x + rect.w - 5.0
-    let drag = bloodyui.ScrollDrag {}
-    drag.follow(mut scene, pointer(ui.engine.EV_DOWN, x, rect.y + 10.0, 0, SECOND))
-    assert drag.scroll == nav
-    drag.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y + 5000.0, 0, SECOND))
+    bars.follow(mut scene, pointer(ui.engine.EV_DOWN, x, rect.y + 10.0, 0, SECOND))
+    assert bars.dragged == nav
+    bars.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y + 5000.0, 0, SECOND))
     assert scene.scroll_of(nav) == range.most
-    drag.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y - 5000.0, 0, SECOND))
+    bars.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y - 5000.0, 0, SECOND))
     assert scene.scroll_of(nav) == 0.0
-    drag.follow(mut scene, pointer(ui.engine.EV_UP, x, rect.y, 0, SECOND))
-    drag.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y + 300.0, 0, SECOND))
+    bars.follow(mut scene, pointer(ui.engine.EV_UP, x, rect.y, 0, SECOND))
+    bars.follow(mut scene, pointer(ui.engine.EV_MOVE, x, rect.y + 300.0, 0, SECOND))
     assert scene.scroll_of(nav) == 0.0
+}
+
+/// The sidebar scrollbar's opacity once the pointer has rested at `x`, and whether it settled.
+fn settled_opacity(mut bars: bloodyui.ScrollBars, mut scene: ui.Scene<Msg>, mut s: State, x: f32) -> f32 {
+    scene.input_with(mut s, .Move { x, y: 400.0 }, draw, on)
+    for _ in 0..30 {
+        scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
+        bars.fade(mut scene)
+    }
+    assert !bars.is_fading
+    let nav = nav_view()
+    for bar in bars.bars { if bar.scroll == nav { return bar.opacity } }
+    assert false
+    0.0
+}
+
+test "a scrollbar hides away from its view and brightens as the pointer nears it" {
+    let s = State {}
+    let (scene, bars) = open_with_bars(mut s)
+    let far = settled_opacity(mut bars, mut scene, mut s, 20.0)
+    let near = settled_opacity(mut bars, mut scene, mut s, 180.0)
+    let on_bar = settled_opacity(mut bars, mut scene, mut s, 226.0)
+    assert far > 0.0
+    assert near > far
+    assert on_bar > near
+    assert settled_opacity(mut bars, mut scene, mut s, 700.0) == 0.0
+}
+
+test "a scrollbar never moves the content" {
+    let s = State {}
+    let scene = open_page(mut s, .Button)
+    let shell = ui.FakeShell {}
+    let row = nav_view().child("Foundations").child("Colors")
+    let overflowing = scene.rect_of(row)
+    assert scene.scroll_range_of(nav_view()) is .Some(short) && short.most > 0.0
+    scene.input_with(mut s, .Resize { width: 1120.0, height: 2000.0 }, draw, on)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert scene.scroll_range_of(nav_view()) is .Some(tall) && tall.most == 0.0
+    assert scene.rect_of(row) == overflowing
+}
+
+/// Everything `run` does for scrollbars on a frame that only repaints. Traps if it allocates.
+@budget(max_heap_allocs: 0)
+fn update_bars(mut bars: bloodyui.ScrollBars, mut scene: ui.Scene<Msg>) {
+    bars.fade(mut scene)
+    bars.place(mut scene)
+}
+
+test "scrollbars don't allocate on a repaint" {
+    let s = State {}
+    let (scene, bars) = open_with_bars(mut s)
+    for i in 0..60 {
+        scene.input_with(mut s, .Move { x: 100.0 + i.to_f32() * 4.0, y: 400.0 }, draw, on)
+        scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
+        update_bars(mut bars, mut scene)
+    }
+    assert bars.bars.len() == 2
 }
