@@ -1,0 +1,34 @@
+namespace bloodyui
+
+priv const MS: u64 = 1_000_000
+
+test "a revealing text goes to its end and back, and stops at both" {
+    let r = Reveal {}
+    assert !r.advance(true, 36.0, 1000 * MS, .Full)
+    assert !r.advance(true, 36.0, 1400 * MS, .Full) && r.offset == 0.0
+    // It covers 36 points in a second, after waiting for 450 ms.
+    assert r.advance(true, 36.0, 1950 * MS, .Full) && r.offset == 18.0
+    assert r.advance(true, 36.0, 2450 * MS, .Full) && r.offset == 36.0
+    assert !r.advance(true, 36.0, 3500 * MS, .Full) && r.offset == 36.0
+    assert r.advance(true, 36.0, 4050 * MS, .Full) && r.offset == 18.0
+    assert r.advance(true, 36.0, 4550 * MS, .Full) && r.offset == 0.0
+    assert !r.advance(true, 36.0, 5600 * MS, .Full)
+}
+
+test "a text goes back when it stops revealing, and stays put when it fits" {
+    let r = Reveal {}
+    let _ = r.advance(true, 36.0, 1000 * MS, .Full)
+    let _ = r.advance(true, 36.0, 1950 * MS, .Full)
+    let _ = r.advance(false, 36.0, 1960 * MS, .Full)
+    assert r.offset == 18.0
+    assert r.advance(false, 36.0, 2100 * MS, .Full) && r.offset < 18.0
+    assert r.advance(false, 36.0, 2300 * MS, .Full) && r.offset == 0.0
+    assert !r.advance(true, 0.0, 9000 * MS, .Full) && r.offset == 0.0
+}
+
+test "an edge fades out only when text is hidden beyond it" {
+    assert strip_opacity(0.0, 0.0) == 1.0
+    assert strip_opacity(0.0, 100.0) < 0.1
+    assert strip_opacity(14.0, 100.0) > 0.9
+    assert strip_opacity(0.0, 4.0) > strip_opacity(0.0, 100.0)
+}

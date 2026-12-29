@@ -1,0 +1,212 @@
+/// Text that fades out where it doesn't fit, and moves to show the rest. A view can't read how
+/// much room it got, so `run` places the fade and moves the text after layout, which only repaints.
+namespace bloodyui
+
+/// `run` finds fading texts by these keys, so nothing else may use them.
+priv const FADING_TEXT: str = "bloodyui-fading-text"
+priv const REVEALING_MARKER: str = "bloodyui-revealing"
+
+/// Each edge fades in strips, which are copies of the text clipped to `STRIP_WIDTH` points.
+priv const STRIPS: [str; 16] = ["l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7"]
+priv const EDGE_STRIPS: u64 = 8
+priv const STRIP_WIDTH: f32 = 2.0
+priv const FADE_WIDTH: f32 = 16.0
+
+/// One line of text that takes the width it needs. When there is less room, the edge that cuts it
+/// off fades out. While `is_revealing`, such as when the pointer is over it, the text moves from
+/// one end to the other and back, and stops at each end for a moment.
+pub fn fading_text<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, value: str, c: Class, is_revealing: bool) {
+    let look = c.style(t)
+    let width: ui.Sizing = .Fixed { pt: std.f32.ceil(v.measure_text(value, look.font)) }
+    let .Fixed { pt } = width else { return }
+    let style = v.style(look)
+    // Hidden until `run` places them.
+    let strip_style = v.style(ui.Style { opacity: 0.0, ..look })
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack(key, ui.Box { style: clip, max_w: pt, h: .Hug }) { mut v =>
+        v.text_box(FADING_TEXT, value, width, .Hug, style)
+        let _ = v.slide_text(0.0, 0.0, 0.0)
+        for strip in STRIPS {
+            v.text_box(strip, value, width, .Hug, strip_style)
+            let _ = v.slide_text(0.0, 0.0, 0.0)
+            v.decorative()
+        }
+        if is_revealing { v.spacer(REVEALING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
+    }
+}
+
+/// How long a text waits before it first moves, and at each end.
+priv const START_NS: u64 = 450_000_000
+priv const STOP_NS: u64 = 1_100_000_000
+/// How long it takes to go back when it is no longer revealing.
+priv const RETURN_NS: u64 = 280_000_000
+priv const POINTS_PER_SECOND: f32 = 36.0
+priv const SHORTEST_NS: u64 = 500_000_000
+
+/// Where a text that is `hidden` points too wide has moved to.
+@derive(Copy)
+struct Reveal {
+    is_on: bool = false
+    /// How far the text has moved to the left.
+    offset: f32 = 0.0
+    /// The current move, which ends at the end or the start of the text.
+    from: f32 = 0.0
+    is_to_end: bool = false
+    starts_ns: u64 = 0
+    ends_ns: u64 = 0
+}
+
+priv fn Reveal.move_to(mut r: Reveal, is_to_end: bool, hidden: f32, starts_ns: u64) {
+    let distance = std.f32.abs((if is_to_end { hidden } else { 0.0 }) - r.offset)
+    let slow = (distance / POINTS_PER_SECOND * 1_000_000_000.0).to_u64()
+    r.from = r.offset
+    r.is_to_end = is_to_end
+    r.starts_ns = starts_ns
+    r.ends_ns = starts_ns + (if !r.is_on { RETURN_NS } else if slow < SHORTEST_NS { SHORTEST_NS } else { slow })
+}
+
+/// Moves on to `now_ns`, or jumps from end to end with less motion. Returns whether the text needs to
+/// be drawn again.
+fn Reveal.advance(mut r: Reveal, is_on: bool, hidden: f32, now_ns: u64, pref: ui.MotionPref) -> bool {
+    let before = r.offset
+    if hidden < 0.5 {
+        // It fits. The first wait starts once it doesn't.
+        r = Reveal {}
+        return before != 0.0
+    }
+    if is_on != r.is_on {
+        r.is_on = is_on
+        r.move_to(is_on, hidden, if is_on { now_ns + START_NS } else { now_ns })
+    } else if is_on && now_ns >= r.ends_ns {
+        r.offset = if r.is_to_end { hidden } else { 0.0 }
+        r.move_to(!r.is_to_end, hidden, r.ends_ns + STOP_NS)
+    }
+    let to = if r.is_to_end { hidden } else { 0.0 }
+    let part = if now_ns <= r.starts_ns { 0.0 } else if now_ns >= r.ends_ns || !(pref is .Full) { 1.0 } else {
+        (now_ns - r.starts_ns).to_f32() / (r.ends_ns - r.starts_ns).to_f32()
+    }
+    let eased = part * part * (3.0 - 2.0 * part)
+    let offset = r.from + (to - r.from) * eased
+    r.offset = if offset > hidden { hidden } else { offset }
+    r.offset != before || part > 0.0 && part < 1.0
+}
+
+/// How opaque the strip that starts `distance` points from an edge is, with `hidden` points of text
+/// beyond that edge. The fade grows in with the first few hidden points.
+fn strip_opacity(distance: f32, hidden: f32) -> f32 {
+    let faded = 1.0 - (distance + STRIP_WIDTH * 0.5) / FADE_WIDTH
+    1.0 - faded * ui.clamp01(hidden / FADE_WIDTH)
+}
+
+/// A fading text in the last frame.
+@derive(Copy)
+priv struct FadingText {
+    id: ui.Id
+    /// The row of the box around it. The text and its strips follow.
+    row: u64
+    /// Where the text's entry in `Decl.slides` is. Those of its strips follow.
+    slide: u64
+    is_revealing: bool
+    reveal: Reveal = Reveal {}
+}
+
+/// Every fading text in the window, which `run` keeps between frames.
+struct FadingTexts {
+    texts: Vec<FadingText> = []
+    /// The previous list, kept so that a rebuild reuses its memory.
+    spare: Vec<FadingText> = []
+}
+
+/// Finds the texts again after the view was rebuilt, keeping where they have moved to.
+fn FadingTexts.collect<Msg>(mut f: FadingTexts, scene: ui.Scene<Msg>) {
+    let old = std.mem.replace(mut f.texts, std.mem.replace(mut f.spare, []))
+    f.texts.clear()
+    let decl = scene.slab.v.decl
+    let slide: u64 = 0
+    for i in 0..decl.id.len() {
+        let parent = decl.parent[i].to_u64()
+        if parent >= i || decl.id[i] != decl.id[parent].child(FADING_TEXT) { continue }
+        while slide < decl.slides.len() && decl.slides[slide].node.to_u64() < i { slide += 1 }
+        let next = i + STRIPS.len() + 1
+        let is_revealing = next < decl.id.len() && decl.id[next] == decl.id[parent].child(REVEALING_MARKER)
+        let text = FadingText { id: decl.id[i], row: parent, slide, is_revealing }
+        for previous in old { if previous.id == text.id { text.reveal = previous.reveal } }
+        f.texts.push(text)
+    }
+    f.spare = move old
+}
+
+/// The width of the text, and how much of it doesn't fit.
+priv fn FadingText.widths<Msg>(text: FadingText, scene: ui.Scene<Msg>) -> (f32, f32) {
+    let presented = scene.slab.shown.presented
+    if text.row + 1 >= presented.len() { return (0.0, 0.0) }
+    let width = presented[text.row + 1].w
+    (width, width - presented[text.row].w)
+}
+
+/// Moves every text on. Asks for a repaint only while one is moving.
+fn FadingTexts.advance<Msg>(mut f: FadingTexts, mut scene: ui.Scene<Msg>) {
+    for i in 0..f.texts.len() {
+        let text = f.texts[i]
+        let (_, hidden) = text.widths(scene)
+        let reveal = text.reveal
+        if reveal.advance(text.is_revealing, hidden, scene.now_ns, scene.motion.pref) {
+            scene.pending = scene.pending.join(.Paint)
+        }
+        f.texts[i].reveal = reveal
+    }
+}
+
+/// Whether a text will move, now or after it waited.
+fn FadingTexts.are_moving<Msg>(f: FadingTexts, scene: ui.Scene<Msg>) -> bool {
+    for text in f.texts {
+        let (_, hidden) = text.widths(scene)
+        if hidden >= 0.5 && (text.is_revealing || text.reveal.offset != 0.0) { return true }
+    }
+    false
+}
+
+/// Puts every text and its fades in place. Call it between a step and its encode.
+fn FadingTexts.place<Msg>(f: FadingTexts, mut scene: ui.Scene<Msg>) {
+    for text in f.texts {
+        let last = text.row + 1 + STRIPS.len()
+        if last >= scene.slab.shown.presented.len() || text.slide + STRIPS.len() >= scene.slab.v.decl.slides.len() { continue }
+        let area = scene.slab.shown.presented[text.row]
+        let outer = scene.slab.shown.clip[text.row]
+        let alpha = scene.slab.shown.alpha[text.row]
+        let (_, hidden) = text.widths(scene)
+        let offset = text.reveal.offset
+        let (hidden_left, hidden_right) = (offset, hidden - offset)
+        let is_cut = hidden >= 0.5
+        let left_fade: f32 = if is_cut && hidden_left > 0.0 { FADE_WIDTH } else { 0.0 }
+        let right_fade: f32 = if is_cut && hidden_right > 0.0 { FADE_WIDTH } else { 0.0 }
+        for i in 0..STRIPS.len() + 1 {
+            scene.slab.v.decl.slides[text.slide + i].dx = -offset
+            let (x, w, opacity): (f32, f32, f32) = if i == 0 {
+                (left_fade, area.w - left_fade - right_fade, 1.0)
+            } else if i <= EDGE_STRIPS {
+                let x = (i - 1).to_f32() * STRIP_WIDTH
+                (x, STRIP_WIDTH, if left_fade > 0.0 { strip_opacity(x, hidden_left) } else { 0.0 })
+            } else {
+                let x = (i - 1 - EDGE_STRIPS).to_f32() * STRIP_WIDTH
+                // In a very narrow text, the left fade comes first.
+                let start = area.w - x - STRIP_WIDTH
+                (start, STRIP_WIDTH, if right_fade > 0.0 && start >= left_fade { strip_opacity(x, hidden_right) } else { 0.0 })
+            }
+            let clip = overlap(ui.Rect { x: area.x + x, y: area.y, w, h: area.h }, outer)
+            let is_visible = clip.w > 0.0 && clip.h > 0.0
+            scene.slab.shown.alpha[text.row + 1 + i] = if is_visible { alpha * opacity } else { 0.0 }
+            if is_visible { scene.slab.shown.clip[text.row + 1 + i] = clip }
+        }
+    }
+}
+
+/// The part of `area` inside `clip`, where an empty `clip` doesn't cut anything.
+fn overlap(area: ui.Rect, clip: ui.Rect) -> ui.Rect {
+    if clip == ui.Rect.zero() { return area }
+    let left = if area.x > clip.x { area.x } else { clip.x }
+    let top = if area.y > clip.y { area.y } else { clip.y }
+    let right = if area.x + area.w < clip.x + clip.w { area.x + area.w } else { clip.x + clip.w }
+    let bottom = if area.y + area.h < clip.y + clip.h { area.y + area.h } else { clip.y + clip.h }
+    ui.Rect { x: left, y: top, w: positive(right - left), h: positive(bottom - top) }
+}

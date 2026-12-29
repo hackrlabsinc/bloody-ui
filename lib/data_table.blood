@@ -160,7 +160,7 @@ priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableSta
     let weight = s.columns[column].weight
     let is_held = s.drag is .Column { .. }
     let sorted = sort_of(s, column)
-    v.row_ix(column, ui.Box { gap: 4.0, ..box }) { mut v =>
+    v.row_ix(column, ui.Box { gap: 0.0, ..box }) { mut v =>
         if can_sort { v.on_click(send(.Sort(column))) }
         if s.options.can_move_columns {
             v.on_drag { event =>
@@ -186,20 +186,33 @@ priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableSta
 priv fn draw_title_content<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, s: TableState, column: u64, send: (move TableEvent) -> Msg,
 ) {
-    let title = s.columns[column].title
+    let is_hovered = v.hover_within(v.scope_id()) && s.drag is .None
     let sorted = sort_of(s, column)
-    // The title of a right-aligned column stays above the ends of its values.
+    // The title of a right-aligned column stays above the ends of its values, so it is mirrored.
     let is_right = s.columns[column].is_right
     let has_filter = !(s.columns[column].filter is .None)
+    let grip = if s.options.can_move_columns { progress_to(mut v, "grip", is_hovered) } else { 0.0 }
     if has_filter && is_right { draw_filter_button(mut v, t, s, column, send) }
-    text(mut v, t, "label", title, if sorted is .None { TABLE_TITLE } else { TITLE_ACTIVE })
-    v.decorative()
-    if sorted is .Some(is_descending) {
-        icon(mut v, if is_descending { "down" } else { "up" }, if is_descending { .ArrowDown } else { .ArrowUp }, 12.0, t.foreground)
+    if !is_right { draw_title_grip(mut v, t, grip, false) }
+    v.row("title", ui.Box { gap: 4.0, align: .Center, justify: if is_right { .End } else { .Start } }) { mut v =>
+        fading_text(mut v, t, "label", s.columns[column].title, if sorted is .None { TABLE_TITLE } else { TITLE_ACTIVE }, is_hovered)
+        if sorted is .Some(is_descending) {
+            icon(mut v, if is_descending { "down" } else { "up" }, if is_descending { .ArrowDown } else { .ArrowUp }, 12.0, t.foreground)
+        }
     }
-    if has_filter && !is_right {
-        v.space()
-        draw_filter_button(mut v, t, s, column, send)
+    if is_right { draw_title_grip(mut v, t, grip, true) }
+    if has_filter && !is_right { draw_filter_button(mut v, t, s, column, send) }
+}
+
+priv const TITLE_GRIP: f32 = 14.0
+
+/// A grip at the outer edge of a title, which it pushes inwards as `progress` goes from 0 to 1.
+priv fn draw_title_grip<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, progress: f32, is_right: bool) {
+    if progress <= 0.0 { return }
+    let style = v.style(ui.Style { clip_children: true, opacity: progress })
+    let width = (TITLE_GRIP + 4.0) * progress
+    v.row("grip", ui.Box { style, w: .Fixed { pt: width }, h: .Fill, align: .Center, justify: if is_right { .End } else { .Start } }) { mut v =>
+        v.row(GRAB_MARKER, ui.Box { h: .Fill, align: .Center }) { mut v => icon(mut v, "icon", .Grip, TITLE_GRIP, t.muted_foreground) }
     }
 }
 
@@ -462,8 +475,11 @@ priv fn draw_column_copy<Msg: std.Storable>(
     let box = ui.Box { style: padded, ..cell_box(s.columns[column].is_right) }
     floating(mut v, "copy", x, y) { mut v =>
         v.col("column", ui.Box { w: .Fixed { pt: width }, ..copy }) { mut v =>
-            v.row("title", ui.Box { h: .Fixed { pt: HEAD_HEIGHT }, ..box }) { mut v =>
-                text(mut v, t, "label", s.columns[column].title, TITLE_ACTIVE)
+            v.row("title", ui.Box { h: .Fixed { pt: HEAD_HEIGHT }, gap: 0.0, ..box }) { mut v =>
+                let is_right = s.columns[column].is_right
+                if !is_right { draw_title_grip(mut v, t, look.away, false) }
+                fading_text(mut v, t, "label", s.columns[column].title, TITLE_ACTIVE, false)
+                if is_right { draw_title_grip(mut v, t, look.away, true) }
             }
             separator(mut v, t, "line")
             let end = look.rows.first + look.rows.places.len()

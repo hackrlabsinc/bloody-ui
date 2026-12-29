@@ -13,7 +13,7 @@ fn new_invoice_table() -> bloodyui.TableState {
         bloodyui.TableColumn { title: "Customer", weight: 1.7, can_hide: false, filter: .Text }
         bloodyui.TableColumn { title: "Invoice", weight: 1.1, filter: .Text }
         bloodyui.TableColumn { title: "Status", weight: 1.1, filter: .Choices([status.clone() for status in STATUSES]) }
-        bloodyui.TableColumn { title: "Country", filter: .Choices([country.clone() for country in COUNTRIES]) }
+        bloodyui.TableColumn { title: "Billing country", filter: .Choices([country.clone() for country in COUNTRIES]) }
         bloodyui.TableColumn { title: "Amount", weight: 1.1, is_right: true, filter: .Range }
     ]
     let options = bloodyui.TableOptions {

@@ -651,3 +651,24 @@ test "the pointer is an open hand over a grip, and a closed one while dragging" 
     step(mut scene, s)
     assert bloodyui.cursor(scene) == .Default
 }
+
+test "a column title shows its grip only while the pointer is over it" {
+    let s = State {}
+    let scene = open_page(mut s, .DataTable)
+    let title = table_title(0)
+    let .Some(rect) = scene.rect_of(title) else { assert false; return }
+    let .Some(before) = scene.rect_of(title.child("title")) else { assert false; return }
+    let (x, y) = (rect.x + 6.0, rect.y + rect.h * 0.5)
+    assert scene.rect_of(title.child("grip")) is .None
+    scene.input_with(mut s, .Move { x, y }, draw, on)
+    for i in 0..60 {
+        scene.input_with(mut s, .Tick { now_ns: 1_000_000_000 + i * 16_000_000 }, draw, on)
+        step(mut scene, s)
+    }
+    let .Some(after) = scene.rect_of(title.child("title")) else { assert false; return }
+    assert after.x > before.x + 15.0
+    assert bloodyui.cursor(scene) == .Grab
+    scene.input_with(mut s, .Move { x: rect.x + 60.0, y }, draw, on)
+    step(mut scene, s)
+    assert bloodyui.cursor(scene) == .Pointer
+}

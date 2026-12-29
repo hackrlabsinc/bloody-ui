@@ -35,6 +35,7 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 - moving the window by dragging a `window_drag_area`, such as your app's header
 - the pulse on a `skeleton`
 - a grabbing hand over the grips of a data table, on Wayland and macOS
+- the fade at the edge of a `fading_text` that has too little room, and the movement that shows the rest of it
 
 `bloodyui.run` needs `bloodyui.NativeHost` next to `ui.WindowHost` in your `provide` block, and your `package.blood` needs `allow_ffi: true` on the `bloodyui` dependency. Dragging the window works on Wayland, macOS and Windows. On X11, use the window manager's title bar.
 
