@@ -40,19 +40,41 @@ pub fn input<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, field: Field, send: (
 
 priv const CHOICE: Class = css("w-fit h-7 gap-2 items-center rounded-md")
 priv const CHOICE_LABEL: Class = css("text-[13px]")
-priv const CHECK_OFF: Class = css("size-4 rounded-sm border border-ring bg-background items-center justify-center")
-priv const CHECK_ON: Class = css("size-4 rounded-sm bg-primary items-center justify-center")
+priv const CHECK_OFF: Class = css("size-4 rounded-sm border border-ring bg-background")
+priv const CHECK_RADIUS: f32 = 4.0
+priv const INDICATOR_SIZE: f32 = 16.0
+
+/// The filled part of a checkbox or radio button, which grows from the center as `amount` goes from
+/// 0 to 1.
+priv fn indicator_fill<Msg>(mut v: ui.View<Msg>, t: Theme, amount: f32, radius: f32) {
+    if amount <= 0.0 { return }
+    let size = INDICATOR_SIZE * (0.5 + 0.5 * amount)
+    let fill = v.style(ui.Style { radius, bg: .Some(t.primary), opacity: ui.clamp01(amount * 2.0) })
+    v.row("center", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.rect("fill", ui.Box { style: fill, w: .Fixed { pt: size }, h: .Fixed { pt: size } })
+    }
+}
+
+/// How far a change of state has come. Both ways take a quarter of a second or less.
+priv fn progress_to<Msg>(mut v: ui.View<Msg>, is_on: bool) -> f32 {
+    ui.clamp01(v.spring("on", if is_on { 1.0 } else { 0.0 }, motion.SNAP))
+}
 
 /// A checkbox. Clicking the box or its label sends `msg`.
 pub fn checkbox<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_checked: bool, move msg: Msg) {
     let frame = CHOICE.frame(mut v, t)
-    let mark = if is_checked { CHECK_ON.frame(mut v, t) } else { CHECK_OFF.frame(mut v, t) }
+    let box = CHECK_OFF.frame(mut v, t)
     v.row(key, frame) { mut v =>
         v.on_click(move msg)
         v.describe_label(label)
         v.describe_switch(is_checked)
-        v.row("box", mark) { mut v =>
-            if is_checked { icon(mut v, "check", .Check, 13.0, t.primary_foreground) }
+        let amount = progress_to(mut v, is_checked)
+        v.stack("box", box) { mut v =>
+            indicator_fill(mut v, t, amount, CHECK_RADIUS)
+            v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                // The mark starts once there is some fill to draw it on.
+                check_mark(mut v, "check", 13.0, t.primary_foreground, ui.clamp01((amount - 0.3) / 0.7))
+            }
         }
         text(mut v, t, "label", label, CHOICE_LABEL)
         v.decorative()
@@ -60,9 +82,8 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_che
 }
 
 priv const RADIO_GROUP: Class = css("w-full gap-1")
-priv const RADIO_OFF: Class = css("size-4 rounded-full border border-ring bg-background items-center justify-center")
-priv const RADIO_ON: Class = css("size-4 rounded-full bg-primary items-center justify-center")
-priv const RADIO_DOT: Class = css("size-1.5 rounded-full bg-primary-foreground")
+priv const RADIO_OFF: Class = css("size-4 rounded-full border border-ring bg-background")
+priv const RADIO_DOT_SIZE: f32 = 6.0
 
 /// One choice from `options`. `pick` gets the index of the clicked option.
 pub fn radio_group<Msg>(
@@ -70,9 +91,8 @@ pub fn radio_group<Msg>(
 ) {
     let group = RADIO_GROUP.frame(mut v, t)
     let frame = CHOICE.frame(mut v, t)
-    let on = RADIO_ON.frame(mut v, t)
-    let off = RADIO_OFF.frame(mut v, t)
-    let dot = RADIO_DOT.frame(mut v, t)
+    let circle = RADIO_OFF.frame(mut v, t)
+    let dot = v.style(ui.Style { corners: .Capsule, bg: .Some(t.primary_foreground) })
     v.col(key, group) { mut v =>
         for i in 0..options.len() {
             let is_selected = i == selected
@@ -80,8 +100,13 @@ pub fn radio_group<Msg>(
                 v.on_click(pick(i))
                 v.describe_label(options[i])
                 v.describe_radio(is_selected)
-                v.row("circle", if is_selected { on } else { off }) { mut v =>
-                    if is_selected { v.rect("dot", dot) }
+                let amount = progress_to(mut v, is_selected)
+                v.stack("circle", circle) { mut v =>
+                    indicator_fill(mut v, t, amount, INDICATOR_SIZE * 0.5)
+                    v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        let size: ui.Sizing = .Fixed { pt: RADIO_DOT_SIZE * amount }
+                        v.rect("dot", ui.Box { style: dot, w: size, h: size })
+                    }
                 }
                 text(mut v, t, "label", options[i], CHOICE_LABEL)
                 v.decorative()

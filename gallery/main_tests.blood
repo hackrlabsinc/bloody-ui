@@ -431,3 +431,40 @@ test "skeletons pulse without moving, and pages without them stay idle" {
     assert low < 0.51 && high > 0.99
     assert scene.slab.shown.presented[row] == rect
 }
+
+/// Clicks `path` and returns how wide `part` of it is on each of the next frames.
+fn widths_after_click(mut scene: ui.Scene<Msg>, mut s: State, control: ui.Id, part: ui.Id) -> Vec<f32> {
+    click(mut scene, mut s, control)
+    let widths: Vec<f32> = []
+    for _ in 0..40 {
+        scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
+        step(mut scene, s)
+        widths.push(if scene.rect_of(part) is .Some(rect) { rect.w } else { 0.0 })
+    }
+    move widths
+}
+
+test "a checkbox grows its fill when checked and shrinks it when cleared, then stays idle" {
+    let s = State { is_checked: false }
+    let scene = open_page(mut s, .Checkbox)
+    let checkbox = on_page(.Checkbox, ["Default", "preview", "checkbox"])
+    let fill = checkbox.child("box").child("center").child("fill")
+    assert scene.rect_of(fill) is .None
+    let growing = widths_after_click(mut scene, mut s, checkbox, fill)
+    assert s.is_checked
+    assert growing[0] < growing[3] && growing[3] < 16.0
+    assert growing[39] == 16.0
+    let shrinking = widths_after_click(mut scene, mut s, checkbox, fill)
+    assert shrinking[0] > shrinking[3] && shrinking[3] > 0.0
+    assert shrinking[39] == 0.0
+    assert !scene.wants_frame()
+}
+
+test "a radio button's dot grows when picked" {
+    let s = State {}
+    let scene = open_page(mut s, .RadioGroup)
+    let option = on_page(.RadioGroup, ["Default", "preview", "radio"]).index(2)
+    let growing = widths_after_click(mut scene, mut s, option, option.child("circle").child("mark").child("dot"))
+    assert growing[0] < growing[3] && growing[3] < 6.0
+    assert growing[39] == 6.0
+}
