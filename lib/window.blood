@@ -102,67 +102,112 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, draw: (S, mut ui.View<Msg>) -> (),
     on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
 ) needs { ui.WindowHost, NativeHost } {
+    let turns = Loop.new()
+    loop {
+        turns.draw_frame(mut window, mut scene, state, draw)
+        if !turns.handle_events(mut window, mut scene, mut state, draw, on) { return }
+    }
+}
+
+/// One window's event loop, for a host that has a loop of its own, such as a browser. Other
+/// apps call `run`.
+pub struct Loop {
+    /// Whether the last frame left an animation running.
+    pub is_active: bool = false
+    priv text_drag: TextDrag = TextDrag {}
+    priv scroll_bars: ScrollBars = ScrollBars {}
+    priv window_drag: WindowDrag = WindowDrag {}
+    priv skeletons: Skeletons = Skeletons {}
+    priv fading_texts: FadingTexts = FadingTexts {}
+    priv window_blur: WindowBlur = WindowBlur {}
+    priv copies: Copies = Copies {}
+    priv cursor: Cursor = .Default
+}
+
+pub fn Loop.new() -> Loop { Loop {} }
+
+/// Draws the next frame, if anything changed, and shows the pointer that goes with it.
+pub fn Loop.draw_frame<S, Msg: std.Clone + std.Storable>(
+    mut l: Loop, mut window: ui.Window, mut scene: ui.Scene<Msg>, state: S, draw: (S, mut ui.View<Msg>) -> (),
+) needs { ui.WindowHost, NativeHost } {
+    l.scroll_bars.fade(mut scene)
+    l.fading_texts.advance(mut scene)
+    if l.skeletons.are_moving(scene) { scene.pending = scene.pending.join(.Paint) }
+    let frame = scene.step_host_with_deferred(state, mut window, draw)
+    if !(frame is .Idle) {
+        if frame is .Rebuild { .. } {
+            l.scroll_bars.collect(scene)
+            l.skeletons.collect(scene)
+            l.fading_texts.collect(scene)
+            l.window_blur.collect(scene)
+            measure_expandables(mut scene)
+            measure_code(mut scene)
+            if l.copies.next(scene) is .Some(copied) { let _ = window.clipboard_write(copied) }
+        }
+        // Before the scrollbars, whose fades depend on it.
+        l.window_blur.place(mut window, mut scene)
+        l.scroll_bars.place(mut scene)
+        l.skeletons.animate(mut scene)
+        l.fading_texts.place(mut scene)
+        window.encode(scene, frame)
+        l.scroll_bars.restore(mut scene)
+    }
+    let active = scene.wants_frame() || l.scroll_bars.is_fading || l.skeletons.are_moving(scene) || l.fading_texts.are_moving(scene)
+    // One idle frame after an animation ends tells the host to stop its frame timer.
+    if !(frame is .Idle) || window.has_pending_submit() || l.is_active && !active {
+        blur_overlays(window)
+        let _ = window.present(mut scene, frame, active)
+    }
+    l.is_active = active
+    let next = cursor(scene)
+    show_cursor(mut window, l.cursor, next)
+    l.cursor = next
+}
+
+/// Handles one event, which the host got from `ui.Window.poll`. Returns false once the window should
+/// close. Call it for every event since the last frame, and then `draw_frame`.
+pub fn Loop.handle_event<S, Msg: std.Clone + std.Storable>(
+    mut l: Loop, mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, event: ui.engine.HostEvent, draw: (S, mut ui.View<Msg>) -> (),
+    on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
+) -> bool needs { ui.WindowHost, NativeHost } {
+    let before = field_selection(scene)
+    if !ui.engine.route_event_step_with(mut window, event, mut scene, mut state, draw, on) { return false }
+    l.follow(window, mut scene, mut state, before, event, draw, on)
+    true
+}
+
+/// Waits up to 16 ms for an event, then handles it and the ones behind it. Returns false once the
+/// window has closed. Unlike `handle_event`, it keeps drawing while the system resizes the window.
+priv fn Loop.handle_events<S, Msg: std.Clone + std.Storable>(
+    mut l: Loop, mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, draw: (S, mut ui.View<Msg>) -> (),
+    on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
+) -> bool needs { ui.WindowHost, NativeHost } {
     let no_event = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let event = std.buf.filled<ui.engine.HostEvent>(1, no_event)
-    let text_drag = TextDrag {}
-    let scroll_bars = ScrollBars {}
-    let window_drag = WindowDrag {}
-    let skeletons = Skeletons {}
-    let fading_texts = FadingTexts {}
-    let window_blur = WindowBlur {}
-    let copies = Copies {}
-    let was_active = false
-    let shown_cursor: Cursor = .Default
-    loop {
-        scroll_bars.fade(mut scene)
-        fading_texts.advance(mut scene)
-        if skeletons.are_moving(scene) { scene.pending = scene.pending.join(.Paint) }
-        let frame = scene.step_host_with_deferred(state, mut window, draw)
-        if !(frame is .Idle) {
-            if frame is .Rebuild { .. } {
-                scroll_bars.collect(scene)
-                skeletons.collect(scene)
-                fading_texts.collect(scene)
-                window_blur.collect(scene)
-                measure_expandables(mut scene)
-                measure_code(mut scene)
-                if copies.next(scene) is .Some(copied) { let _ = window.clipboard_write(copied) }
-            }
-            // Before the scrollbars, whose fades depend on it.
-            window_blur.place(mut window, mut scene)
-            scroll_bars.place(mut scene)
-            skeletons.animate(mut scene)
-            fading_texts.place(mut scene)
-            window.encode(scene, frame)
-            scroll_bars.restore(mut scene)
-        }
-        let active = scene.wants_frame() || scroll_bars.is_fading || skeletons.are_moving(scene) || fading_texts.are_moving(scene)
-        // One idle frame after an animation ends tells the host to stop its frame timer.
-        if !(frame is .Idle) || window.has_pending_submit() || was_active && !active {
-            blur_overlays(window)
-            let _ = window.present(mut scene, frame, active)
-        }
-        was_active = active
-        let next_cursor = cursor(scene)
-        show_cursor(mut window, shown_cursor, next_cursor)
-        shown_cursor = next_cursor
-        // Wait for an event, then handle the ones behind it before drawing again.
-        for i in 0..EVENTS_PER_FRAME {
-            let before = field_selection(scene)
-            event.set(0, no_event)
-            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut event, 0, 1)
-            let wait_ms: u64 = if i == 0 { 16 } else { 0 }
-            if !window.poll_inputs_with(wait_ms, mut into, mut scene, mut state, ui.OutlineText {}, draw, on) { return }
-            let handled = event.get(0)
-            if handled.kind == 0 { break }
-            text_drag.follow(mut scene, before, handled)
-            follow_clipboard(window, mut scene, mut state, handled, draw, on)
-            scroll_bars.follow(mut scene, handled)
-            // The system takes the pointer for the move, so its release never arrives here.
-            if window_drag.follow(scene, handled) && NativeHost.begin_move(window.core.host_handle()) != 0 {
-                scene.input_with(mut state, .Cancel, draw, on)
-            }
-        }
+    for i in 0..EVENTS_PER_FRAME {
+        let before = field_selection(scene)
+        event.set(0, no_event)
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut event, 0, 1)
+        let wait_ms: u64 = if i == 0 { 16 } else { 0 }
+        if !window.poll_inputs_with(wait_ms, mut into, mut scene, mut state, ui.OutlineText {}, draw, on) { return false }
+        let handled = event.get(0)
+        if handled.kind == 0 { break }
+        l.follow(window, mut scene, mut state, before, handled, draw, on)
+    }
+    true
+}
+
+/// Does what `ui` leaves out, after `scene` handled `event`. `before` is the selection until then.
+priv fn Loop.follow<S, Msg: std.Clone + std.Storable>(
+    mut l: Loop, window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, before: Option<(ui.Id, Span)>, event: ui.engine.HostEvent,
+    draw: (S, mut ui.View<Msg>) -> (), on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
+) needs { ui.WindowHost, NativeHost } {
+    l.text_drag.follow(mut scene, before, event)
+    follow_clipboard(window, mut scene, mut state, event, draw, on)
+    l.scroll_bars.follow(mut scene, event)
+    // The system takes the pointer for the move, so its release never arrives here.
+    if l.window_drag.follow(scene, event) && NativeHost.begin_move(window.core.host_handle()) != 0 {
+        scene.input_with(mut state, .Cancel, draw, on)
     }
 }
 
