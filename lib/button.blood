@@ -1,0 +1,19 @@
+namespace bloodyui
+
+/// Draws a filled button that sends `msg` when activated.
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let fill = ui.Color.from_rgb(0xb3122au32, 1.0)
+    let white = ui.Color.from_rgb(0xffffffu32, 1.0)
+    let black = ui.Color.from_rgb(0x000000u32, 1.0)
+    let style = v.style(ui.Style {
+        font: ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center)
+        color: .Some(white)
+        bg: .Some(fill)
+        hover_bg: .Some(ui.Color.over_srgb(fill, black, 0.12))
+        pressed_bg: .Some(ui.Color.over_srgb(fill, black, 0.24))
+        radius: 8.0
+        pad: ui.Insets.xy(16.0, 9.0)
+        focus_for: v.scope_id().child(key)
+    })
+    v.button_box(key, label, .Hug, .Fixed { pt: 40.0 }, style, move msg)
+}

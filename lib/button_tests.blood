@@ -1,0 +1,22 @@
+namespace bloodyui
+
+@derive(Copy, Eq) enum TestMsg { Press }
+@derive(Copy) struct TestState { presses: u64 = 0 }
+
+fn draw_button(_s: TestState, mut v: ui.View<TestMsg>) {
+    v.col("root", ui.Box {}) { mut v => button(mut v, "press", "Press", .Press) }
+}
+
+fn count_press(mut s: TestState, move msg: TestMsg, move cmds: ui.Cmds<TestMsg>) -> ui.Cmds<TestMsg> {
+    match msg { .Press => s.presses += 1 }
+    move cmds
+}
+
+test "activating a button sends its message" {
+    let s = TestState {}
+    let scene = ui.Scene.open<TestMsg>(64, 320.0, 160.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_button)
+    scene.input_with(mut s, .Activate { id: ui.key("root").child("press") }, draw_button, count_press)
+    assert s.presses == 1
+}

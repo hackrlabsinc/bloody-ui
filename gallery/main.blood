@@ -1,0 +1,23 @@
+namespace gallery
+
+@derive(Copy, Eq) enum Msg { Press }
+@derive(Copy) struct State { presses: u64 = 0 }
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let theme = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(theme.bg), pad: ui.Insets.all(28.0) })
+    let label = if s.presses == 0 { "Press me" } else { "Pressed ${s.presses}" }
+    v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
+        v.text("button-title", "Button", ui.StyleId.none())
+        bloodyui.button(mut v, "button", label, .Press)
+    }
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Press => s.presses += 1 }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } { ui.run("BloodyUI gallery", 480.0, 320.0, State {}, draw, on) }
+}
