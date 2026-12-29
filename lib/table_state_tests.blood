@@ -104,10 +104,11 @@ test "columns move by key and by dragging past the middle of a neighbor" {
     assert s.column_order == [1, 0, 2]
     let _ = apply(mut s, .MoveColumn { column: 0, is_right: false })
     assert s.column_order == [0, 1, 2]
-    // Columns are 200, 100 and 100 wide, 16 apart, so the last one's middle is at 382.
-    let _ = apply(mut s, .DragColumn { column: 0, x: 380.0, y: 0.0, unit: 100.0 })
+    // Columns are 200, 100 and 100 wide, 16 apart, so the first one's right edge
+    // reaches the last one's middle, at 382, after 182.
+    let _ = apply(mut s, .DragColumn { column: 0, left: 180.0, top: 0.0, unit: 100.0 })
     assert s.drag is .Column { target, .. } && target == 2
-    let _ = apply(mut s, .DragColumn { column: 0, x: 384.0, y: 0.0, unit: 100.0 })
+    let _ = apply(mut s, .DragColumn { column: 0, left: 184.0, top: 0.0, unit: 100.0 })
     let _ = apply(mut s, .Drop)
     assert s.column_order == [1, 2, 0]
 }
@@ -141,27 +142,37 @@ test "only rows in view are drawn, counting expanded rows above them" {
     let _ = apply(mut s, .ScrollBy(9999.0))
     assert s.scroll == 280.0
     let _ = apply(mut s, .Expand(0))
-    assert s.rows_in_view({ _ => 0.0 }).scroll == 180.0
+    assert s.rows_in_view(.None, { _ => 0.0 }).scroll == 180.0
+}
+
+/// The rows in view once nothing moves anymore.
+fn settled_rows(s: TableState, held: TableDrag) -> TableRows {
+    s.rows_in_view(held, { change =>
+        match change {
+            .Open(row) => if s.is_expanded[row] { 1.0 } else { 0.0 }
+            .Gap { is_open, .. } => if is_open { 1.0 } else { 0.0 }
+        }
+    })
 }
 
 /// The positions of the first drawn row and of the one after the last, with no row opening.
 fn drawn_rows(s: TableState) -> (u64, u64) {
-    let rows = s.rows_in_view({ row => if s.is_expanded[row] { 1.0 } else { 0.0 } })
-    (rows.first, rows.first + rows.openness.len())
+    let rows = settled_rows(s, .None)
+    (rows.first, rows.first + rows.places.len())
 }
 
 test "a closing row keeps the rows after it in view and moves them all" {
     let s = sample_table(TableOptions { height: 90.0, detail_height: 100.0 })
     let _ = apply(mut s, .Expand(0))
-    let opening = s.rows_in_view({ row => if row == 0 { 0.1 } else { 0.0 } })
-    assert opening.first == 0 && opening.openness.len() == 2
+    let opening = s.rows_in_view(.None, { change => if change is .Open(row) && row == 0 { 0.1 } else { 0.0 } })
+    assert opening.first == 0 && opening.places.len() == 2
     // At the bottom, the content moves down with the closing row instead of jumping.
     let _ = apply(mut s, .ScrollBy(9999.0))
     let _ = apply(mut s, .Expand(0))
     let _ = apply(mut s, .Expand(4))
     let _ = apply(mut s, .ScrollBy(9999.0))
     let _ = apply(mut s, .Expand(4))
-    let closing = s.rows_in_view({ row => if row == 4 { 0.5 } else { 0.0 } })
+    let closing = s.rows_in_view(.None, { change => if change is .Open(row) && row == 4 { 0.5 } else { 0.0 } })
     assert closing.hidden == 230.0 && closing.scroll == 230.0
     assert closing.first == 4 && closing.top == -50.0
 }
@@ -175,4 +186,45 @@ test "holding a row at the edge scrolls until the end" {
     assert s.scroll == 180.0
     let _ = apply(mut s, .Drop)
     assert s.row_order[5] == 0
+}
+
+/// Every row's position and top, from the top of the page.
+fn tops(s: TableState, held: TableDrag) -> Vec<(u64, f32)> {
+    let rows = settled_rows(s, held)
+    let top = rows.top + rows.scroll
+    let all: Vec<(u64, f32)> = []
+    for place in rows.places {
+        top += place.gap
+        all.push((place.position, top))
+        top += s.row_step() + place.openness * s.options.detail_height
+    }
+    move all
+}
+
+test "rows make room for a held one, and don't move again when it lands" {
+    let s = sample_table(TableOptions { can_move_rows: true, detail_height: 100.0 })
+    let _ = apply(mut s, .Expand(1))
+    let _ = apply(mut s, .GrabRow { x: 8.0, y: 10.0, width: 400.0 })
+    assert tops(s, s.drag) == [(1, 45.0), (2, 190.0), (3, 235.0), (4, 280.0), (5, 325.0)]
+    let _ = apply(mut s, .DragRow { x: -300.0, y: 160.0 })
+    let before = tops(s, s.drag)
+    assert before == [(1, 0.0), (2, 190.0), (3, 235.0), (4, 280.0), (5, 325.0)]
+    let _ = apply(mut s, .Drop)
+    assert s.matches == [1, 0, 2, 3, 4, 5]
+    assert s.landing is .Row { left, .. } && left == -308.0
+    let landing = tops(s, s.landing)
+    for i in 0..before.len() { assert landing[i].1 == before[i].1 }
+    assert tops(s, .None)[1].1 == 145.0
+}
+
+test "a canceled drag puts everything back" {
+    let s = sample_table(TableOptions { can_move_rows: true, can_move_columns: true })
+    let _ = apply(mut s, .GrabRow { x: 8.0, y: 10.0, width: 400.0 })
+    let _ = apply(mut s, .DragRow { x: 8.0, y: 160.0 })
+    let _ = apply(mut s, .CancelDrag)
+    assert s.matches == [0, 1, 2, 3, 4, 5]
+    let _ = apply(mut s, .DragColumn { column: 2, left: -300.0, top: 50.0, unit: 100.0 })
+    assert s.columns_with(s.drag) == [2, 0, 1]
+    let _ = apply(mut s, .CancelDrag)
+    assert s.shown_columns() == [0, 1, 2]
 }

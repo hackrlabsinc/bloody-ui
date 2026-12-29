@@ -74,9 +74,9 @@ struct FilterValue {
 @derive(Copy, Eq, Show)
 enum TableDrag {
     None
-    /// A column whose header the pointer holds, `x` and `y` from the header's top left corner. A
-    /// weight of 1 is `unit` wide. It would drop before `target` among the shown columns.
-    Column { column: u64, x: f32, y: f32, unit: f32, target: u64 }
+    /// A column whose copy is `left` and `top` away from its place. A weight of 1 is `unit` wide. It
+    /// would drop before `target` among the shown columns.
+    Column { column: u64, left: f32, top: f32, unit: f32, target: u64 }
     /// A row with its corner at `left` and `top` of the visible rows, held `grab_x` and `grab_y`
     /// from that corner. It would drop before the row at `target`.
     Row { position: u64, width: f32, grab_x: f32, grab_y: f32, left: f32, top: f32, target: u64, is_scrolling: bool }
@@ -114,8 +114,8 @@ pub enum TableEvent {
     /// The pointer's distance from the top of the visible rows, for this and the next one.
     GrabThumb(f32)
     DragThumb(f32)
-    /// The pointer's place in the header of the column it holds, where a weight of 1 is `unit` wide.
-    DragColumn { column: u64, x: f32, y: f32, unit: f32 }
+    /// How far a held column has moved, where a weight of 1 is `unit` wide.
+    DragColumn { column: u64, left: f32, top: f32, unit: f32 }
     /// The pointer's place in the visible rows, which are `width` wide, for this and the next one.
     GrabRow { x: f32, y: f32, width: f32 }
     DragRow { x: f32, y: f32 }
@@ -148,8 +148,10 @@ pub struct TableState {
     scroll: f32 = 0.0
     drag: TableDrag = .None
     motion: TableMotion = .None
-    /// The row that was let go last, which slides from under the pointer to its place.
-    dropped: Option<u64> = .None
+    /// The drag that ended last. Its copy snaps into place while this is set.
+    landing: TableDrag = .None
+    /// How many drags there were, so that each one has animations of its own.
+    drags: u64 = 0
 }
 
 const TABLE_LINE: f32 = 1.0
@@ -185,6 +187,7 @@ pub fn TableState.set_rows(mut s: TableState, rows: u64, value: (u64, u64) -> Ta
         s.is_selected = [false for _ in 0..rows]
         s.is_expanded = [false for _ in 0..rows]
         s.drag = .None
+        s.landing = .None
     }
     s.find_matches(value)
 }
@@ -196,6 +199,8 @@ pub fn TableState.update<Msg>(
     send: (move TableEvent) -> Msg, mut cmds: ui.Cmds<Msg>,
 ) {
     s.clamp()
+    // The timer of `ScrollDrag` can outlive its drag.
+    if !(event is .ScrollDrag) { s.landing = .None }
     match move event {
         .Sort(column) => {
             if !s.columns[column].can_sort { return }
@@ -282,15 +287,17 @@ pub fn TableState.update<Msg>(
             }
         }
         .DragThumb(y) => if s.drag is .Thumb { grab } { s.scroll = s.scroll_for_thumb(y - grab) }
-        .DragColumn { column, x, y, unit } => {
-            s.drag = .Column { column, x, y, unit, target: s.column_target(column, x, unit) }
-            s.motion = .None
+        .DragColumn { column, left, top, unit } => {
+            if s.drag is .None { s.drags += 1 }
+            s.drag = .Column { column, left, top, unit, target: s.column_target(column, left, unit) }
+            s.motion = .Columns
             s.menu = .None
         }
         .GrabRow { x, y, width } => {
             let position = s.position_at(y + s.scroll)
             if s.can_move_rows() && position < s.matches.len() {
                 let top = s.row_top(position) - s.scroll
+                s.drags += 1
                 s.drag = .Row { position, width, grab_x: x, grab_y: y - top, left: 0.0, top, target: position, is_scrolling: false }
                 s.motion = .None
                 s.menu = .None
@@ -300,7 +307,7 @@ pub fn TableState.update<Msg>(
             if s.drag is .Row { position, width, grab_x, grab_y, is_scrolling, .. } {
                 let top = y - grab_y
                 let is_near = s.edge_step(top) != 0.0
-                s.drag = .Row { position, width, grab_x, grab_y, left: x - grab_x, top, target: s.row_target(top), is_scrolling: is_near }
+                s.drag = .Row { position, width, grab_x, grab_y, left: x - grab_x, top, target: s.row_target(position, top), is_scrolling: is_near }
                 if is_near && !is_scrolling { cmds.after(std.time.millis(EDGE_MS), send(.ScrollDrag)) }
             }
         }
@@ -309,20 +316,21 @@ pub fn TableState.update<Msg>(
                 let step = s.edge_step(top)
                 s.scroll += step
                 s.clamp()
-                s.drag = .Row { position, width, grab_x, grab_y, left, top, target: s.row_target(top), is_scrolling: step != 0.0 }
+                s.drag = .Row { position, width, grab_x, grab_y, left, top, target: s.row_target(position, top), is_scrolling: step != 0.0 }
                 if step != 0.0 { cmds.after(std.time.millis(EDGE_MS), send(.ScrollDrag)) }
             }
         }
         .Drop => {
             let drag = s.drag
-            s.let_go()
-            match drag {
-                .Column { column, target, .. } => s.move_column(column, target)
-                .Row { position, target, .. } => s.move_row(position, target, value)
-                _ => ()
-            }
+            s.land(drag, value)
         }
-        .CancelDrag => s.let_go()
+        .CancelDrag => match s.drag {
+            .Column { column, left, top, unit, .. } => s.land(.Column { column, left, top, unit, target: s.column_place(column) }, value)
+            .Row { position, width, grab_x, grab_y, left, top, .. } => {
+                s.land(.Row { position, width, grab_x, grab_y, left, top, target: position, is_scrolling: false }, value)
+            }
+            _ => s.drag = .None
+        }
     }
     s.clamp()
 }
@@ -334,13 +342,25 @@ priv fn TableState.filter_again(mut s: TableState, value: (u64, u64) -> TableVal
     s.find_matches(value)
 }
 
-/// Ends a drag without moving anything.
-priv fn TableState.let_go(mut s: TableState) {
-    if s.drag is .Row { position, .. } && position < s.matches.len() {
-        s.dropped = .Some(s.matches[position])
-        s.motion = .Rows
-    }
+/// Ends `drag` where it is, and lets its copy snap into place.
+priv fn TableState.land(mut s: TableState, drag: TableDrag, value: (u64, u64) -> TableValue) {
     s.drag = .None
+    match drag {
+        .Column { column, left, top, unit, target } => {
+            let before = s.column_left(column, unit)
+            s.move_column(column, target)
+            let moved = left + before - s.column_left(column, unit)
+            s.landing = .Column { column, left: moved, top, unit, target: s.column_place(column) }
+        }
+        .Row { position, width, grab_x, grab_y, left, top, target, .. } => {
+            s.move_row(position, target, value)
+            // The rows have already made room.
+            s.motion = .None
+            let place = if target > position { target - 1 } else { target }
+            s.landing = .Row { position: place, width, grab_x, grab_y, left, top, target: place, is_scrolling: false }
+        }
+        _ => ()
+    }
 }
 
 /// Keeps the page and scroll position within the rows there are.
@@ -401,16 +421,40 @@ priv fn TableState.move_row(mut s: TableState, position: u64, target: u64, value
     s.motion = .Rows
 }
 
-/// The position among the shown columns to drop `column` before, with the pointer `x` points to the
-/// right of its original left edge.
-priv fn TableState.column_target(s: TableState, column: u64, x: f32, unit: f32) -> u64 {
+/// The position of `column` among the shown ones.
+fn TableState.column_place(s: TableState, column: u64) -> u64 {
     let shown = s.shown_columns()
-    let own_left = s.column_left(column, unit)
+    for i in 0..shown.len() { if shown[i] == column { return i } }
+    0
+}
+
+/// The shown columns, with the held one where it would drop.
+fn TableState.columns_with(s: TableState, held: TableDrag) -> Vec<u64> {
+    let shown = s.shown_columns()
+    let .Column { column, target, .. } = held else { return move shown }
+    let next: Vec<u64> = []
+    for i in 0..shown.len() {
+        if i == target { next.push(column) }
+        if shown[i] != column { next.push(shown[i]) }
+    }
+    if target >= shown.len() { next.push(column) }
+    move next
+}
+
+/// The position among the shown columns to drop `column` before, once its copy has moved by
+/// `moved`. A neighbor makes room when the copy's edge passes its middle.
+priv fn TableState.column_target(s: TableState, column: u64, moved: f32, unit: f32) -> u64 {
+    let shown = s.shown_columns()
+    let own = s.column_place(column)
+    let own_left = s.column_left(column, unit) + moved
+    let own_right = own_left + s.columns[column].weight * unit
+    let target = own
     let left: f32 = 0.0
-    let target: u64 = 0
     for i in 0..shown.len() {
         let width = s.columns[shown[i]].weight * unit
-        if own_left + x > left + width * 0.5 { target = i + 1 }
+        let middle = left + width * 0.5
+        if i < own && own_left < middle { return i }
+        if i > own && own_right > middle { target = i + 1 }
         left += width + TABLE_GAP
     }
     target
@@ -426,14 +470,26 @@ fn TableState.column_left(s: TableState, column: u64, unit: f32) -> f32 {
     left
 }
 
-/// The match that a row held at `top` would drop before.
-priv fn TableState.row_target(s: TableState, top: f32) -> u64 {
-    let middle = top + s.scroll + s.options.row_height * 0.5
-    let position = s.position_at(middle)
+/// The match that the row at `position` would drop before while its copy is at `top`. A neighbor
+/// makes room when the copy's edge passes its middle.
+priv fn TableState.row_target(s: TableState, position: u64, top: f32) -> u64 {
+    let room = s.view_height() - s.options.row_height
+    // Outside of the table, it stays at the nearest row in view.
+    let upper = s.scroll + (if top < 0.0 { 0.0 } else if top > room { room } else { top })
+    // An open row reaches down to the end of its content.
+    let lower = upper + s.row_top(position + 1) - s.row_top(position) - TABLE_LINE
     let (_, end) = s.page_bounds()
-    if position >= end { return end }
-    if middle >= s.row_top(position) + s.options.row_height * 0.5 { position + 1 } else { position }
+    if upper > s.row_top(position) {
+        let below = s.position_at(lower)
+        if below <= position || below >= end { return if below >= end { end } else { position } }
+        return if lower >= s.row_middle(below) { below + 1 } else { below }
+    }
+    let above = s.position_at(upper)
+    if above >= position { return position }
+    if upper <= s.row_middle(above) { above } else { above + 1 }
 }
+
+priv fn TableState.row_middle(s: TableState, position: u64) -> f32 { (s.row_top(position) + s.row_top(position + 1)) * 0.5 }
 
 /// How far to scroll for a row held at `top`: negative near the top edge, 0 away from both.
 priv fn TableState.edge_step(s: TableState, top: f32) -> f32 {
@@ -506,11 +562,21 @@ fn TableState.view_height(s: TableState) -> f32 {
 
 fn TableState.hidden_height(s: TableState) -> f32 { s.content_height() - s.view_height() }
 
-/// The rows to draw in one frame, while some of them may be opening or closing.
+/// A row to draw, and how far things around it have come, from 0 to 1.
+@derive(Copy)
+struct RowPlace {
+    /// Its position in `matches`.
+    position: u64
+    openness: f32
+    /// The empty space above it, in points, for a held row to drop into.
+    gap: f32
+}
+
+/// The rows to draw in one frame, while some of them may be moving.
 struct TableRows {
+    /// How many rows are above the first one here.
     first: u64
-    /// How far each row from `first` on has opened, from 0 to 1.
-    openness: Vec<f32> = []
+    places: Vec<RowPlace> = []
     /// The first row's top, from the top of the visible part.
     top: f32 = 0.0
     /// The visible height, and how far the content behind it can scroll and has.
@@ -519,30 +585,78 @@ struct TableRows {
     scroll: f32 = 0.0
 }
 
-/// Finds the rows in view. `openness(row)` returns how far a row has opened.
-fn TableState.rows_in_view(s: TableState, openness: |u64| -> f32) -> TableRows {
-    let (_, end) = s.page_bounds()
+/// Something about a row that changes gradually.
+@derive(Copy)
+enum RowChange {
+    Open(u64)
+    /// The gap above a row, which is `is_open` if the held row would drop there.
+    Gap { row: u64, is_open: bool }
+}
+
+/// A row that is out of its place: its position in `matches`, its height, and the number of rows
+/// above the place where it would drop.
+@derive(Copy)
+priv struct LiftedRow { position: u64, height: f32, place: u64 }
+
+priv fn TableState.lifted_row(s: TableState, held: TableDrag) -> Option<LiftedRow> {
+    let .Row { position, target, .. } = held else { return .None }
+    let (first, end) = s.page_bounds()
+    if position < first || position >= end { return .None }
+    let height = s.row_top(position + 1) - s.row_top(position)
+    .Some(LiftedRow { position, height, place: if target > position { target - 1 } else { target } })
+}
+
+/// Finds the rows in view, without the one in `held`. `progress(change)` returns how far a change
+/// has come.
+fn TableState.rows_in_view(s: TableState, held: TableDrag, progress: |RowChange| -> f32) -> TableRows {
+    let (_, page_end) = s.page_bounds()
+    let lifted = s.lifted_row(held)
+    let end = if lifted is .Some(_) { page_end - 1 } else { page_end }
     let detail = s.options.detail_height
     let most = s.options.height
     let settled = if s.scroll < s.hidden_height() { s.scroll } else { s.hidden_height() }
-    let rows = TableRows { first: s.position_at(settled) }
-    let start = s.row_top(rows.first)
+    let first = s.first_at(settled, lifted)
+    let start = s.top_without(first, lifted)
+    if lifted is .Some(row) && row.place < first {
+        // The gap is above every row in view.
+        first = s.first_at(settled - row.height, lifted)
+        start = s.top_without(first, lifted) + (if row.place < first { row.height } else { 0.0 })
+    }
+    let rows = TableRows { first }
     let content = s.content_height()
     let bottom = start
-    let position = rows.first
-    while position < end && (most <= 0.0 || bottom < s.scroll + most) {
+    let index = first
+    while index < end && (most <= 0.0 || bottom < s.scroll + most) {
+        let position = if lifted is .Some(held_row) && index >= held_row.position { index + 1 } else { index }
         let row = s.matches[position]
-        let amount = if detail > 0.0 { openness(row) } else { 0.0 }
-        rows.openness.push(amount)
-        bottom += s.row_step() + amount * detail
-        content += (amount - (if detail > 0.0 && s.is_expanded[row] { 1.0 } else { 0.0 })) * detail
-        position += 1
+        let openness = if detail > 0.0 { progress(.Open(row)) } else { 0.0 }
+        let gap = if lifted is .Some(held_row) {
+            held_row.height * progress(.Gap { row, is_open: index == held_row.place })
+        } else { 0.0 }
+        rows.places.push(RowPlace { position, openness, gap })
+        bottom += gap + s.row_step() + openness * detail
+        content += (openness - (if detail > 0.0 && s.is_expanded[row] { 1.0 } else { 0.0 })) * detail
+        index += 1
     }
     rows.height = if most > 0.0 && content > most { most } else { content }
     rows.hidden = content - rows.height
     rows.scroll = if s.scroll < rows.hidden { s.scroll } else { rows.hidden }
     rows.top = start - rows.scroll
     rows
+}
+
+/// The top of the row with `index` rows above it, leaving out the lifted one.
+priv fn TableState.top_without(s: TableState, index: u64, lifted: Option<LiftedRow>) -> f32 {
+    if lifted is .Some(row) && index > row.position { s.row_top(index + 1) - row.height } else { s.row_top(index) }
+}
+
+/// How many rows are above the one at `y` points, leaving out the lifted one.
+priv fn TableState.first_at(s: TableState, y: f32, lifted: Option<LiftedRow>) -> u64 {
+    let (first, _) = s.page_bounds()
+    let index = s.position_at(y)
+    let .Some(row) = lifted else { return index }
+    if index > row.position { index = s.position_at(y + row.height) - 1 }
+    if index < first { first } else { index }
 }
 
 priv fn TableState.find_matches(mut s: TableState, value: (u64, u64) -> TableValue) {

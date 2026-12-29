@@ -89,7 +89,7 @@ priv const CHOICE_DESCRIPTION: Class = css("w-full text-[13px] leading-5 text-mu
 priv const DISABLED_OPACITY: f32 = 0.45
 
 /// The box of a checkbox, which fades and draws its mark when `state` changes.
-priv fn check_box<Msg>(mut v: ui.View<Msg>, t: Theme, state: CheckState, border: ui.Color, is_hovered: bool) {
+fn check_box<Msg>(mut v: ui.View<Msg>, t: Theme, state: CheckState, border: ui.Color, is_hovered: bool) {
     let filled = progress_to(mut v, "filled", !(state is .Unchecked))
     let check = progress_to(mut v, "check", state is .Checked)
     let dash = progress_to(mut v, "dash", state is .Mixed)

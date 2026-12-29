@@ -11,6 +11,8 @@ priv const BAR_GAP: f32 = 12.0
 
 /// The part of a row, from its left edge, that a drag can start on.
 priv const GRIP_WIDTH: f32 = TABLE_PAD + TOOL_WIDTH + TABLE_GAP * 0.5
+/// How see-through the copy under the pointer is.
+priv const COPY_OPACITY: f32 = 0.6
 /// The space between a control and the menu it opens.
 priv const MENU_GAP: f32 = 4.0
 /// How far a title moves before it counts as a drag instead of a click.
@@ -21,9 +23,8 @@ priv const DATA_HEAD: Class = css("w-full h-9 px-4 gap-4 items-center bg-muted/6
 priv const DATA_ROW: Class = css("w-full px-4 gap-4 items-center")
 priv const ROW_COLOR: Class = css("w-full h-full hover:bg-muted/50")
 priv const ROW_COLOR_SELECTED: Class = css("w-full h-full bg-accent/70 hover:bg-accent")
-priv const DATA_GHOST: Class = css("w-full px-4 gap-4 items-center rounded-md border border-ring bg-popover shadow-lg")
-priv const COLUMN_GHOST: Class = css("w-fit h-9 px-3 gap-2 items-center rounded-md border border-ring bg-popover shadow-lg")
-priv const DROP_LINE: Class = css("rounded-full bg-foreground")
+priv const ROW_COPY: Class = css("rounded-md border border-ring bg-popover shadow-lg")
+priv const COLUMN_COPY: Class = css("rounded-lg border border-ring bg-popover shadow-lg overflow-hidden")
 priv const TITLE_ACTIVE: Class = TABLE_TITLE.with("text-foreground")
 priv const NOTE: Class = css("text-xs text-muted-foreground")
 priv const EMPTY: Class = css("w-full h-32 gap-3 items-center justify-center")
@@ -44,31 +45,57 @@ pub fn data_table<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, state: TableState, cell: (mut ui.View<Msg>, u64, u64) -> (),
     detail: (mut ui.View<Msg>, u64) -> (), send: (move TableEvent) -> Msg,
 ) {
-    let table = v.scope_id().child(key)
-    let columns = state.shown_columns()
-    let tracks = table_tracks(state, columns)
     let frame = DATA_FRAME.frame(mut v, t)
     v.stack(key, ui.Box {}) { mut v =>
+        let look = table_look(mut v, state)
         v.col("main", ui.Box { gap: BAR_GAP }) { mut v =>
             if has_toolbar(state) { draw_toolbar(mut v, t, state, send) }
             v.col("frame", frame) { mut v =>
-                draw_head(mut v, t, state, columns, tracks, send)
+                draw_head(mut v, t, state, look, send)
                 separator(mut v, t, "line")
                 if state.matches.is_empty() { draw_empty(mut v, t, state, send) } else {
-                    draw_body(mut v, t, table, state, columns, tracks, cell, detail, send)
+                    draw_body(mut v, t, state, look, cell, detail, send)
                 }
             }
             if has_footer(state) { draw_footer(mut v, t, state, send) }
         }
-        match state.drag {
-            .Column { column, x, y, unit, target } => draw_column_drag(mut v, t, state, columns, column, x, y, unit, target)
+        match look.held {
+            .Column { column, left, top, unit, .. } => draw_column_copy(mut v, t, state, look, column, left, top, unit, cell)
             .Row { position, width, left, top, .. } => if position < state.matches.len() {
-                draw_row_ghost(mut v, t, table, state, columns, tracks, position, width, left, top, cell)
+                draw_row_copy(mut v, t, state, look, position, width, left, top, cell, detail)
             }
             _ => ()
         }
-        if state.menu is .Some(menu) { draw_menu(mut v, t, state, columns, tracks, menu, send) }
+        if state.menu is .Some(menu) { draw_menu(mut v, t, state, look, menu, send) }
     }
+}
+
+/// What every part of the table needs to draw a frame.
+priv struct TableLook {
+    /// The shown columns in the order they are drawn, and the grid tracks they and the tools take.
+    columns: Vec<u64>
+    tracks: Vec<ui.GridTrack>
+    rows: TableRows
+    /// The row or column that is out of its place, under the pointer or on its way back.
+    held: TableDrag
+    /// 1 while the pointer holds it, and then down to 0 as it snaps into place.
+    away: f32
+}
+
+priv fn table_look<Msg: std.Storable>(mut v: ui.View<Msg>, s: TableState) -> TableLook {
+    let is_landing = s.drag is .None
+    let held = if is_landing { s.landing } else { s.drag }
+    let away: f32 = if held is .None { 0.0 } else { progress_to(mut v, "away${s.drags}", !is_landing) }
+    if is_landing && away < 0.001 { held = .None }
+    let columns = s.columns_with(held)
+    let tracks = table_tracks(s, columns)
+    let rows = s.rows_in_view(held) { change =>
+        match change {
+            .Open(row) => progress_to(mut v, "open${row}", s.is_expanded[row])
+            .Gap { row, is_open } => progress_to(mut v, "gap${s.drags}-${row}", is_open)
+        }
+    }
+    TableLook { columns: move columns, tracks: move tracks, rows: move rows, held, away }
 }
 
 priv fn has_toolbar(s: TableState) -> bool {
@@ -97,38 +124,41 @@ priv fn table_tracks(s: TableState, columns: [u64]) -> Vec<ui.GridTrack> {
 /// How far the first column starts from the table's left edge.
 priv fn columns_left(s: TableState) -> f32 { TABLE_PAD + tool_count(s).to_f32() * (TOOL_WIDTH + TABLE_GAP) }
 
-/// The box of the cell in `column`, which slides when columns change places.
-priv fn data_cell<Msg: std.Storable>(mut v: ui.View<Msg>, s: TableState, column: u64) -> ui.Box {
-    let is_held = s.drag is .Column { column: held, .. } && held == column
-    let transition: ui.Transition = if s.motion is .Columns { .Curve(motion.SETTLE.enter) } else { .Inherit }
-    let style = v.style(ui.Style { transition, opacity: if is_held { 0.35 } else { 1.0 } })
+priv fn TableLook.holds(look: TableLook, column: u64) -> bool { look.held is .Column { column: held, .. } && held == column }
+
+/// The box of the cell in `column`, which slides when columns change places. The held column's
+/// cells are empty and go straight to where it would drop.
+priv fn data_cell<Msg: std.Storable>(mut v: ui.View<Msg>, s: TableState, look: TableLook, column: u64) -> ui.Box {
+    let is_sliding = s.motion is .Columns && !look.holds(column)
+    let transition: ui.Transition = if is_sliding { .Curve(motion.SETTLE.enter) } else { .Snap }
+    let style = v.style(ui.Style { transition })
     ui.Box { style, ..cell_box(s.columns[column].is_right) }
 }
 
 priv fn draw_head<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, s: TableState, columns: [u64], tracks: [ui.GridTrack], send: (move TableEvent) -> Msg,
+    mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, send: (move TableEvent) -> Msg,
 ) {
     let head = DATA_HEAD.frame(mut v, t)
-    v.grid("head", head, tracks) { mut v =>
+    v.grid("head", head, look.tracks) { mut v =>
         if s.options.can_move_rows { v.space() }
         if s.options.can_select {
             let state = CheckState.of_group(s.selected_matches, s.matches.len())
             bare_checkbox(mut v, t, "all", "Select all rows", state, send(.SelectAll))
         }
         if s.options.detail_height > 0.0 { v.space() }
-        for column in columns { draw_title(mut v, t, s, column, send) }
+        for column in look.columns { draw_title(mut v, t, s, look, column, send) }
     }
 }
 
 /// A column's title. Its whole cell sorts when clicked and moves the column when dragged, so the
 /// drag knows how wide the column is.
-priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, column: u64, send: (move TableEvent) -> Msg) {
-    let box = data_cell(mut v, s, column)
+priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, column: u64, send: (move TableEvent) -> Msg) {
+    let box = data_cell(mut v, s, look, column)
     let title = s.columns[column].title
     let can_sort = s.columns[column].can_sort
     let weight = s.columns[column].weight
     let is_held = s.drag is .Column { .. }
-    let sorted: Option<bool> = if s.sort is .Some(sort) && sort.column == column { .Some(sort.is_descending) } else { .None }
+    let sorted = sort_of(s, column)
     v.row_ix(column, ui.Box { gap: 4.0, ..box }) { mut v =>
         if can_sort { v.on_click(send(.Sort(column))) }
         if s.options.can_move_columns {
@@ -137,7 +167,7 @@ priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableSta
                     .Start => .None
                     .Move => if is_held || std.f32.abs(event.dx) >= DRAG_START || std.f32.abs(event.dy) >= DRAG_START {
                         let unit = event.rect.w / weight
-                        .Some(send(.DragColumn { column, x: event.x - event.rect.x, y: event.y - event.rect.y, unit }))
+                        .Some(send(.DragColumn { column, left: event.dx, top: event.dy, unit }))
                     } else { .None }
                     .End => if is_held { .Some(send(.Drop)) } else if can_sort { .Some(send(.Sort(column))) } else { .None }
                     .Cancel => .Some(send(.CancelDrag))
@@ -148,20 +178,33 @@ priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableSta
         }
         v.describe_label(title)
         v.describe(0, match sorted { .Some(true) => "sorted descending", .Some(false) => "sorted ascending", .None => "" })
-        // The title of a right-aligned column stays above the ends of its values.
-        let is_right = s.columns[column].is_right
-        let has_filter = !(s.columns[column].filter is .None)
-        if has_filter && is_right { draw_filter_button(mut v, t, s, column, send) }
-        text(mut v, t, "label", title, if sorted is .None { TABLE_TITLE } else { TITLE_ACTIVE })
-        v.decorative()
-        if sorted is .Some(is_descending) {
-            icon(mut v, if is_descending { "down" } else { "up" }, if is_descending { .ArrowDown } else { .ArrowUp }, 12.0, t.foreground)
-        }
-        if has_filter && !is_right {
-            v.space()
-            draw_filter_button(mut v, t, s, column, send)
-        }
+        if !look.holds(column) { draw_title_content(mut v, t, s, column, send) }
     }
+}
+
+priv fn draw_title_content<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TableState, column: u64, send: (move TableEvent) -> Msg,
+) {
+    let title = s.columns[column].title
+    let sorted = sort_of(s, column)
+    // The title of a right-aligned column stays above the ends of its values.
+    let is_right = s.columns[column].is_right
+    let has_filter = !(s.columns[column].filter is .None)
+    if has_filter && is_right { draw_filter_button(mut v, t, s, column, send) }
+    text(mut v, t, "label", title, if sorted is .None { TABLE_TITLE } else { TITLE_ACTIVE })
+    v.decorative()
+    if sorted is .Some(is_descending) {
+        icon(mut v, if is_descending { "down" } else { "up" }, if is_descending { .ArrowDown } else { .ArrowUp }, 12.0, t.foreground)
+    }
+    if has_filter && !is_right {
+        v.space()
+        draw_filter_button(mut v, t, s, column, send)
+    }
+}
+
+/// Whether `column` is sorted, and then whether it is descending.
+priv fn sort_of(s: TableState, column: u64) -> Option<bool> {
+    if s.sort is .Some(sort) && sort.column == column { .Some(sort.is_descending) } else { .None }
 }
 
 priv fn draw_filter_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, column: u64, send: (move TableEvent) -> Msg) {
@@ -190,16 +233,15 @@ priv fn draw_empty<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableSta
     v.describe_live_polite()
 }
 
-/// The rows in view, the scrollbar and the line where a held row would drop.
+/// The rows in view and the scrollbar.
 priv fn draw_body<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, table: ui.Id, s: TableState, columns: [u64], tracks: [ui.GridTrack],
+    mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook,
     cell: (mut ui.View<Msg>, u64, u64) -> (), detail: (mut ui.View<Msg>, u64) -> (), send: (move TableEvent) -> Msg,
 ) {
     let clip = v.style(ui.Style { clip_children: true })
-    let rows = s.rows_in_view({ row => progress_to(mut v, "open${row}", s.is_expanded[row]) })
-    let (first, height, hidden) = (rows.first, rows.height, rows.hidden)
-    let end = first + rows.openness.len()
-    let at = ui.ListAt { first, end, anchor: first, top: rows.top, sticky: .None, count: s.matches.len() }
+    let (first, height, hidden) = (look.rows.first, look.rows.height, look.rows.hidden)
+    let end = first + look.rows.places.len()
+    let at = ui.ListAt { first, end, anchor: first, top: look.rows.top, sticky: .None, count: s.matches.len() }
     v.stack("body", ui.Box { style: clip, h: .Fixed { pt: height } }) { mut v =>
         // Under the rows, which leave their grips uncovered. It stays put while rows scroll, and a
         // drag ends if the node it started on goes away.
@@ -215,19 +257,16 @@ priv fn draw_body<Msg: std.Storable>(
                 .Cancel => if is_held { .Send(send(.CancelDrag)) } else { .Pass }
                 // At either end, the page around the table scrolls instead.
                 .Wheel { dy, .. } => {
-                    let can_scroll = if dy > 0.0 { rows.scroll < hidden } else { rows.scroll > 0.0 }
+                    let can_scroll = if dy > 0.0 { look.rows.scroll < hidden } else { look.rows.scroll > 0.0 }
                     if can_scroll && dy != 0.0 { .Send(send(.ScrollBy(dy))) } else { .Pass }
                 }
                 _ => .Pass
             }
         }
         let list = v.open_list("list", ui.Box { h: .Fill }, at)
-        for position in first..end {
-            draw_data_row(mut v, t, table, s, columns, tracks, position, rows.openness[position - first], cell, detail, send)
-        }
+        for place in look.rows.places { draw_data_row(mut v, t, s, look, place, cell, detail, send) }
         v.end(move list)
-        if s.drag is .Row { target, .. } { draw_row_target(mut v, t, s, target) }
-        if thumb_span(height, height, hidden, rows.scroll) is .Some((top, length)) {
+        if thumb_span(height, height, hidden, look.rows.scroll) is .Some((top, length)) {
             draw_scrollbar(mut v, t, s, top, length, send)
         }
     }
@@ -257,19 +296,17 @@ priv fn draw_scrollbar<Msg: std.Storable>(
 }
 
 priv fn draw_data_row<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, table: ui.Id, s: TableState, columns: [u64], tracks: [ui.GridTrack], position: u64, openness: f32,
+    mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, place: RowPlace,
     cell: (mut ui.View<Msg>, u64, u64) -> (), detail: (mut ui.View<Msg>, u64) -> (), send: (move TableEvent) -> Msg,
 ) {
+    let (position, openness) = (place.position, place.openness)
     let row = s.matches[position]
-    let is_held = s.drag is .Row { position: held, .. } && held == position
     let transition: ui.Transition = if s.motion is .Rows { .Curve(motion.SETTLE.enter) } else { .Inherit }
-    let outer = v.style(ui.Style { transition, opacity: if is_held { 0.35 } else { 1.0 } })
+    let outer = v.style(ui.Style { transition })
     let (_, end) = s.page_bounds()
-    // The held row's place has its own id. That makes the row new when it is let go, and only a new
-    // node slides out of the copy under the pointer.
-    let group = v.open_col_ix(if is_held { row + s.row_order.len() } else { row }, ui.Box { style: outer })
-    if s.motion is .Rows && s.dropped == .Some(row) { v.shared(row_tag(table)) }
-    draw_cells(mut v, t, s, columns, tracks, row, openness, cell, send)
+    let group = v.open_col_ix(row, ui.Box { style: outer })
+    if place.gap > 0.0 { v.spacer("gap", .Fill, .Fixed { pt: place.gap }) }
+    draw_cells(mut v, t, s, look, row, openness, cell, send)
     if openness > 0.0 { draw_detail(mut v, t, row, s.options.detail_height, openness, detail) }
     // The frame's border ends the last row.
     if position + 1 < end { separator(mut v, t, "line") } else { v.spacer("line", .Fill, .Fixed { pt: TABLE_LINE }) }
@@ -277,7 +314,7 @@ priv fn draw_data_row<Msg: std.Storable>(
 }
 
 priv fn draw_cells<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, s: TableState, columns: [u64], tracks: [ui.GridTrack], row: u64, openness: f32,
+    mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, row: u64, openness: f32,
     cell: (mut ui.View<Msg>, u64, u64) -> (), send: (move TableEvent) -> Msg,
 ) {
     let color = if s.is_selected[row] { ROW_COLOR_SELECTED } else { ROW_COLOR }
@@ -292,11 +329,11 @@ priv fn draw_cells<Msg: std.Storable>(
             v.rect("area", ui.Box { h: .Fill })
             v.on_input_masked(ui.InputMask.of(.Leave)) { move _ => .Pass }
         }
-        v.grid("row", ui.Box { h: .Fill, ..frame }, tracks) { mut v =>
+        v.grid("row", ui.Box { h: .Fill, ..frame }, look.tracks) { mut v =>
             draw_tools(mut v, t, s, row, openness, send)
-            for column in columns {
-                let box = data_cell(mut v, s, column)
-                v.row_ix(column, box) { mut v => cell(mut v, row, column) }
+            for column in look.columns {
+                let box = data_cell(mut v, s, look, column)
+                v.row_ix(column, box) { mut v => if !look.holds(column) { cell(mut v, row, column) } }
             }
         }
     }
@@ -367,64 +404,86 @@ priv fn floating<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, x: f32, y: f3
     }
 }
 
-/// A line that slides to where the held row would drop.
-priv fn draw_row_target<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, target: u64) {
-    let room = s.view_height() - 2.0
-    let top = v.spring("target", s.row_top(target) - s.scroll - 1.5, motion.SNAP)
-    let line = DROP_LINE.frame(mut v, t)
-    v.col("drop", ui.Box { h: .Fill }) { mut v =>
-        v.spacer("above", .Fill, .Fixed { pt: positive(if top > room { room } else { top }) })
-        v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 }, ..line })
-        v.decorative()
+/// How opaque a copy is, which is fully once it is in place.
+priv fn TableLook.copy_opacity(look: TableLook) -> f32 { 1.0 - (1.0 - COPY_OPACITY) * look.away }
+
+/// A copy of the held row, under the pointer or on its way to its place.
+priv fn draw_row_copy<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, position: u64, width: f32, left: f32, top: f32,
+    cell: (mut ui.View<Msg>, u64, u64) -> (), detail: (mut ui.View<Msg>, u64) -> (),
+) {
+    let row = s.matches[position]
+    let openness: f32 = if s.is_expanded[row] { 1.0 } else { 0.0 }
+    let place = s.row_top(position) - look.rows.scroll
+    let y = frame_top(s) + HEAD_HEIGHT + 2.0 * TABLE_LINE + place + (top - place) * look.away
+    let style = ui.Style { opacity: look.copy_opacity(), ..ROW_COPY.style(t) }
+    let copy = ROW_COPY.frame_with(mut v, style)
+    let line = DATA_ROW.frame(mut v, t)
+    floating(mut v, "copy", TABLE_LINE + left * look.away, y) { mut v =>
+        v.col("row", ui.Box { w: .Fixed { pt: width }, ..copy }) { mut v =>
+            v.grid("cells", ui.Box { h: .Fixed { pt: s.options.row_height }, ..line }, look.tracks) { mut v =>
+                draw_grip(mut v, t.foreground)
+                if s.options.can_select {
+                    v.row("select", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                        check_box(mut v, t, CheckState.of(s.is_selected[row]), t.ring, false)
+                    }
+                }
+                if s.options.detail_height > 0.0 {
+                    v.row("expand", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                        turning_chevron(mut v, "icon", 14.0, t.muted_foreground, openness)
+                    }
+                }
+                for column in look.columns {
+                    v.row_ix(column, cell_box(s.columns[column].is_right)) { mut v => cell(mut v, row, column) }
+                }
+            }
+            if openness > 0.0 { draw_detail(mut v, t, row, s.options.detail_height, openness, detail) }
+        }
     }
 }
 
-/// A copy of the held row under the pointer.
-priv fn draw_row_ghost<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, table: ui.Id, s: TableState, columns: [u64], tracks: [ui.GridTrack], position: u64,
-    width: f32, left: f32, top: f32, cell: (mut ui.View<Msg>, u64, u64) -> (),
+/// The space on each side of the cells in a column's copy.
+priv const COPY_PAD: f32 = 8.0
+
+/// A copy of the held column with its cells in view, under the pointer or on its way to its place.
+priv fn draw_column_copy<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, column: u64, left: f32, top: f32, unit: f32,
+    cell: (mut ui.View<Msg>, u64, u64) -> (),
 ) {
-    let row = s.matches[position]
-    let ghost = DATA_GHOST.frame(mut v, t)
-    floating(mut v, "ghost", left, frame_top(s) + HEAD_HEIGHT + 2.0 * TABLE_LINE + top) { mut v =>
-        v.grid("row", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: s.options.row_height }, ..ghost }, tracks) { mut v =>
-            v.shared(row_tag(table))
-            draw_grip(mut v, t.foreground)
-            for _ in 1..tool_count(s) { v.space() }
-            for column in columns {
-                v.row_ix(column, cell_box(s.columns[column].is_right)) { mut v => cell(mut v, row, column) }
+    let x = columns_left(s) + s.column_left(column, unit) - COPY_PAD + left * look.away
+    let y = frame_top(s) + top * look.away
+    let width = s.columns[column].weight * unit + 2.0 * (COPY_PAD + TABLE_LINE)
+    let style = ui.Style { opacity: look.copy_opacity(), ..COLUMN_COPY.style(t) }
+    let copy = COLUMN_COPY.frame_with(mut v, style)
+    let padded = v.style(ui.Style { pad: ui.Insets.xy(COPY_PAD, 0.0) })
+    let clip = v.style(ui.Style { clip_children: true })
+    let box = ui.Box { style: padded, ..cell_box(s.columns[column].is_right) }
+    floating(mut v, "copy", x, y) { mut v =>
+        v.col("column", ui.Box { w: .Fixed { pt: width }, ..copy }) { mut v =>
+            v.row("title", ui.Box { h: .Fixed { pt: HEAD_HEIGHT }, ..box }) { mut v =>
+                text(mut v, t, "label", s.columns[column].title, TITLE_ACTIVE)
+            }
+            separator(mut v, t, "line")
+            let end = look.rows.first + look.rows.places.len()
+            let at = ui.ListAt {
+                first: look.rows.first, end, anchor: look.rows.first, top: look.rows.top, sticky: .None, count: s.matches.len()
+            }
+            v.stack("cells", ui.Box { style: clip, h: .Fixed { pt: look.rows.height } }) { mut v =>
+                let list = v.open_list("list", ui.Box { h: .Fill }, at)
+                for place in look.rows.places {
+                    let row = s.matches[place.position]
+                    let height = s.row_step() + place.openness * s.options.detail_height
+                    v.col_ix(row, ui.Box { h: .Fixed { pt: height } }) { mut v =>
+                        v.row("cell", ui.Box { h: .Fixed { pt: s.options.row_height }, ..box }) { mut v => cell(mut v, row, column) }
+                    }
+                }
+                v.end(move list)
             }
         }
     }
 }
 
-/// Ties the row under the pointer to its place in the table.
-priv fn row_tag(table: ui.Id) -> str { "table-row-${table.bits}" }
-
 priv fn positive(x: f32) -> f32 { if x > 0.0 { x } else { 0.0 } }
-
-/// The held title under the pointer, and a line that slides to where its column would drop.
-priv fn draw_column_drag<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, s: TableState, columns: [u64], column: u64, x: f32, y: f32, unit: f32, target: u64,
-) {
-    let start = columns_left(s)
-    let end: f32 = if target < columns.len() { s.column_left(columns[target], unit) } else {
-        let last = columns[columns.len() - 1]
-        s.column_left(last, unit) + s.columns[last].weight * unit + TABLE_GAP
-    }
-    let line_left = v.spring("target", start + end - TABLE_GAP * 0.5 - 1.0, motion.SNAP)
-    let top = frame_top(s)
-    let line = DROP_LINE.frame(mut v, t)
-    let ghost = COLUMN_GHOST.frame(mut v, t)
-    let height = HEAD_HEIGHT + 2.0 * TABLE_LINE + (if s.matches.is_empty() { 0.0 } else { s.view_height() })
-    floating(mut v, "drop", line_left, top) { mut v =>
-        v.rect("line", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: height }, ..line })
-        v.decorative()
-    }
-    floating(mut v, "ghost", start + s.column_left(column, unit) + x - TABLE_GAP, top + y - HEAD_HEIGHT * 0.5) { mut v =>
-        v.row("title", ghost) { mut v => text(mut v, t, "label", s.columns[column].title, TITLE_ACTIVE) }
-    }
-}
 
 /// Rows selected or found on the left, and the column picker on the right.
 priv fn draw_toolbar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, send: (move TableEvent) -> Msg) {
@@ -486,7 +545,7 @@ fn filter_field(table: ui.Id, column: u64) -> ui.Id {
 
 /// The open menu, next to the control that opened it.
 priv fn draw_menu<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, s: TableState, columns: [u64], tracks: [ui.GridTrack], menu: TableMenu,
+    mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, menu: TableMenu,
     send: (move TableEvent) -> Msg,
 ) {
     let layer = ghost_layer(mut v)
@@ -517,9 +576,9 @@ priv fn draw_menu<Msg: std.Storable>(
         .Filter(open) => v.col("filter", hanging) { mut v =>
             v.spacer("above", .Fixed { pt: 1.0 }, .Fixed { pt: frame_top(s) + HEAD_HEIGHT + MENU_GAP })
             // The same tracks as the header, so the menu lines up with its column.
-            v.grid("titles", ui.Box { pad: ui.Insets.xy(TABLE_PAD, 0.0), gap: TABLE_GAP }, tracks) { mut v =>
+            v.grid("titles", ui.Box { pad: ui.Insets.xy(TABLE_PAD, 0.0), gap: TABLE_GAP }, look.tracks) { mut v =>
                 for _ in 0..tool_count(s) { v.space() }
-                for column in columns {
+                for column in look.columns {
                     v.row_ix(column, ui.Box { justify: if s.columns[column].is_right { .End } else { .Start } }) { mut v =>
                         if column == open { v.col("panel", panel) { mut v => draw_filter(mut v, t, s, column, send) } }
                     }

@@ -559,7 +559,7 @@ test "a click on a title sorts once, and a drag moves the column without sorting
     click(mut scene, mut s, table_title(1))
     assert s.invoices.sort == .Some(bloodyui.TableSort { column: 1, is_descending: true })
     drag(mut scene, mut s, table_title(1), 130.0, 0.0)
-    assert scene.rect_of(on_page(.DataTable, TABLE).child("ghost").child("across").child("down").child("title")) is .Some(_)
+    assert scene.rect_of(on_page(.DataTable, TABLE).child("copy").child("across").child("down").child("column")) is .Some(_)
     drop(mut scene, mut s, table_title(1), 130.0, 0.0)
     assert s.invoices.column_order == [0, 2, 1, 3, 4]
     assert s.invoices.sort == .Some(bloodyui.TableSort { column: 1, is_descending: true })
