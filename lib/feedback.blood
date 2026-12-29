@@ -53,23 +53,66 @@ priv fn spring_from_zero<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token
     if v.springs.pref is .Full { start } else { target }
 }
 
-/// A placeholder block that pulses while its content loads.
+/// A placeholder block while its content loads. It pulses, and one band of light crosses every
+/// skeleton in the window together.
 pub fn skeleton<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class) {
-    let frame = Class { bg: Tint { token: .Secondary }, ..c.clone() }.frame(mut v, t)
-    v.stack(key, ui.Box { w: frame.w, h: frame.h, min_w: frame.min_w, max_w: frame.max_w, min_h: frame.min_h, max_h: frame.max_h }) { mut v =>
+    let block = Class { bg: Tint { token: .Secondary }, clips: true, ..c.clone() }
+    let frame = block.frame(mut v, t)
+    // On a light background, a brighter band wouldn't show.
+    let light = t.foreground.scale_alpha(if t.is_dark { 0.05 } else { 0.1 })
+    v.stack(key, frame) { mut v =>
+        v.canvas_static(SKELETON_SHINE, ui.Size { w: 1.0, h: 1.0 }) { mut c =>
+            // `run` gives these their shape.
+            let corner = ui.canvas.Pt.new(0.0, 0.0)
+            for i in 0..SHINE_STEPS {
+                let (from, to) = (light.scale_alpha(shine_at(i)), light.scale_alpha(shine_at(i + 1)))
+                c.tri(corner, corner, corner, from, to, from, SHARP_EDGES)
+                c.tri(corner, corner, corner, to, to, from, SHARP_EDGES)
+            }
+        }
         v.decorative()
-        v.rect(SKELETON_BLOCK, ui.Box { style: frame.style, w: .Fill, h: .Fill })
-        v.decorative()
+    }
+    v.decorative()
+}
+
+/// Placeholder lines for a paragraph. The last one is shorter.
+pub fn skeleton_text<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, lines: u64) {
+    let frame = SKELETON_LINES.frame(mut v, t)
+    let tracks: [ui.GridTrack; 2] = [ui.GridTrack.Fr { n: 3.0 }, ui.GridTrack.Fr { n: 2.0 }]
+    v.col(key, frame) { mut v =>
+        for i in 0..lines {
+            if i + 1 < lines || lines == 1 { skeleton(mut v, t, "line${i}", SKELETON_LINE) } else {
+                v.grid("last", ui.Box { h: .Hug }, tracks) { mut v => skeleton(mut v, t, "line", SKELETON_LINE); v.space() }
+            }
+        }
     }
 }
 
-/// `run` finds skeletons by this key, so nothing else may use it.
-priv const SKELETON_BLOCK: str = "bloodyui-skeleton"
-priv const PULSE_NS: u64 = 2_000_000_000
-priv const PULSE_LOW: f32 = 0.5
+priv const SKELETON_LINES: Class = css("w-full gap-2")
+priv const SKELETON_LINE: Class = css("w-full h-3 rounded-sm")
 
-/// The rows of every skeleton in the window. `run` pulses them after layout, so a pulse repaints
-/// without rebuilding the view.
+/// `run` finds skeletons by this key, so nothing else may use it.
+priv const SKELETON_SHINE: str = "bloodyui-skeleton"
+priv const PULSE_NS: u64 = 2_000_000_000
+priv const PULSE_LOW: f32 = 0.65
+
+/// The light moves to the bottom right at 45 degrees, so its edges are lines of equal `x + y`. It
+/// is `SHINE_WIDTH` points wide along x, in steps that together look like a smooth curve.
+priv const SHINE_STEPS: u64 = 8
+priv const SHINE_WIDTH: f32 = 320.0
+priv const SHINE_NS: u64 = 2_400_000_000
+/// The part of `SHINE_NS` in which the light crosses the window. It rests for the remainder.
+priv const SHINE_MOVES: f32 = 0.8
+/// Neighboring triangles would blend twice where they meet if their edges were smoothed.
+priv const SHARP_EDGES: u32 = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+
+/// How bright the light is after `step` of its `SHINE_STEPS`.
+priv fn shine_at(step: u64) -> f32 {
+    0.5 - 0.5 * std.f32.cos(step.to_f32() / SHINE_STEPS.to_f32() * motion.TAU)
+}
+
+/// The rows of the light in every skeleton in the window. `run` moves them after layout, so a frame
+/// repaints without rebuilding the view.
 struct Skeletons {
     rows: Vec<u64> = []
 }
@@ -80,7 +123,7 @@ fn Skeletons.collect<Msg>(mut k: Skeletons, scene: ui.Scene<Msg>) {
     let decl = scene.slab.v.decl
     for i in 0..decl.id.len() {
         let parent = decl.parent[i].to_u64()
-        if parent < i && decl.id[i] == decl.id[parent].child(SKELETON_BLOCK) { k.rows.push(i) }
+        if parent < i && decl.id[i] == decl.id[parent].child(SKELETON_SHINE) { k.rows.push(i) }
     }
 }
 
@@ -89,15 +132,56 @@ fn Skeletons.are_moving<Msg>(k: Skeletons, scene: ui.Scene<Msg>) -> bool {
     k.rows.len() > 0 && scene.motion.pref is .Full
 }
 
-/// Sets every skeleton's opacity for the current time. Call it between a step and its encode.
-fn Skeletons.pulse<Msg>(k: Skeletons, mut scene: ui.Scene<Msg>) {
+/// Sets every skeleton's opacity and light for the current time. Call it between a step and its
+/// encode.
+fn Skeletons.animate<Msg>(k: Skeletons, mut scene: ui.Scene<Msg>) {
     if !k.are_moving(scene) { return }
     let opacity = pulse_at(scene.now_ns)
     for row in k.rows {
         if row >= scene.slab.shown.alpha.len() { continue }
-        let parent = scene.slab.v.decl.parent[row].to_u64()
-        scene.slab.shown.alpha[row] = scene.slab.shown.alpha[parent] * opacity
+        let block = scene.slab.v.decl.parent[row].to_u64()
+        let around = scene.slab.v.decl.parent[block].to_u64()
+        let base = if around < block { scene.slab.shown.alpha[around] } else { 1.0 }
+        scene.slab.shown.alpha[block] = base * opacity
     }
+    let start = shine_start(scene.now_ns, scene.slab.v.vp())
+    let next: u64 = 0
+    let part: u64 = 0
+    let last_node: u64 = 0
+    for i in 0..scene.slab.shown.tri_nodes.len() {
+        let node = scene.slab.shown.tri_nodes[i].to_u64()
+        // Nodes go up, once for the page and once more for what floats above it.
+        if node < last_node { next = 0 }
+        part = if node == last_node { part + 1 } else { 0 }
+        last_node = node
+        while next < k.rows.len() && k.rows[next] < node { next += 1 }
+        if next == k.rows.len() || k.rows[next] != node { continue }
+        let block = scene.slab.shown.presented[scene.slab.v.decl.parent[node].to_u64()]
+        let at = scene.slab.shown.presented[node]
+        let step = SHINE_WIDTH / SHINE_STEPS.to_f32()
+        let from = start + (part / 2).to_f32() * step
+        scene.slab.shown.tris[i] = shine_part(scene.slab.shown.tris[i], block, at, from, from + step, part % 2 == 0)
+    }
+}
+
+/// Where the light starts, as a sum of `x + y`.
+fn shine_start(now_ns: u64, window: ui.Size) -> f32 {
+    let turn = ui.clamp01((now_ns % SHINE_NS).to_f32() / SHINE_NS.to_f32() / SHINE_MOVES)
+    (window.w + window.h + SHINE_WIDTH) * turn - SHINE_WIDTH
+}
+
+/// Half of the part of `block` where `x + y` is between `from` and `to`, relative to `at`. It is a
+/// parallelogram as tall as the block, which the block clips on both sides.
+fn shine_part(tri: ui.engine.TriInst, block: ui.Rect, at: ui.Rect, from: f32, to: f32, is_upper: bool) -> ui.engine.TriInst {
+    let (top, bottom) = (block.y, block.y + block.h)
+    let upper_right = std.simd.f32x2.from_array([to - top - at.x, top - at.y])
+    let lower_left = std.simd.f32x2.from_array([from - bottom - at.x, bottom - at.y])
+    if is_upper {
+        let upper_left = std.simd.f32x2.from_array([from - top - at.x, top - at.y])
+        return ui.engine.TriInst { a: upper_left, b: upper_right, c: lower_left, ..tri }
+    }
+    let lower_right = std.simd.f32x2.from_array([to - bottom - at.x, bottom - at.y])
+    ui.engine.TriInst { a: upper_right, b: lower_right, c: lower_left, ..tri }
 }
 
 /// Runs from 1 down to `PULSE_LOW` and back.

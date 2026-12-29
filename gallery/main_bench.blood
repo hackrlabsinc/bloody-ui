@@ -75,3 +75,15 @@ pub fn bench_column_drag(mut b: std.perf.Bencher) -> u64 {
     }
     scene.node_count()
 }
+
+/// What `run` does for a page full of skeletons on every frame.
+pub fn bench_skeletons(mut b: std.perf.Bencher) -> u64 {
+    let s = State { page: .Skeleton }
+    let scene = ui.Scene.open<Msg>(1024, 1120.0, 880.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let skeletons = bloodyui.Skeletons {}
+    skeletons.collect(scene)
+    while b.step() { skeletons.animate(mut scene) }
+    skeletons.rows.len()
+}

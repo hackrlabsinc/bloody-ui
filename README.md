@@ -33,7 +33,7 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 - text selection by dragging, Shift-click, double-click and triple-click
 - a scrollbar you can drag, in every `scroll_area`. It shows while the pointer is over the area, brightens as the pointer gets closer and never moves the content
 - moving the window by dragging a `window_drag_area`, such as your app's header
-- the pulse on a `skeleton`
+- the pulse and the light on every `skeleton`
 - a grabbing hand over the grips of a data table, on Wayland and macOS
 - the fade at the edge of a `fading_text` that has too little room, and the movement that shows the rest of it
 

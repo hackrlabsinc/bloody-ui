@@ -403,7 +403,7 @@ test "controls, the page and a header behind an overlay don't move the window" {
 
 /// What `run` does for skeletons on a frame that only repaints. Traps if it allocates.
 @budget(max_heap_allocs: 0)
-fn pulse(skeletons: bloodyui.Skeletons, mut scene: ui.Scene<Msg>) { skeletons.pulse(mut scene) }
+fn animate(skeletons: bloodyui.Skeletons, mut scene: ui.Scene<Msg>) { skeletons.animate(mut scene) }
 
 test "skeletons pulse without moving, and pages without them stay idle" {
     let s = State {}
@@ -414,22 +414,53 @@ test "skeletons pulse without moving, and pages without them stay idle" {
 
     let scene = open_page(mut s, .Skeleton)
     skeletons.collect(scene)
-    assert skeletons.rows.len() == 3
     assert skeletons.are_moving(scene)
-    let row = skeletons.rows[0]
+    let .Some(found) = scene.slab.v.decl.find(on_page(.Skeleton, ["Default", "preview", "avatar"])) else { assert false; return }
+    let row = found.to_u64()
     let rect = scene.slab.shown.presented[row]
     assert rect.w == 40.0 && rect.h == 40.0
     let (low, high): (f32, f32) = (1.0, 0.0)
     for _ in 0..130 {
         scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
         step(mut scene, s)
-        pulse(skeletons, mut scene)
+        animate(skeletons, mut scene)
         let opacity = scene.slab.shown.alpha[row]
         if opacity < low { low = opacity }
         if opacity > high { high = opacity }
     }
-    assert low < 0.51 && high > 0.99
+    assert low < 0.66 && high > 0.99
     assert scene.slab.shown.presented[row] == rect
+}
+
+/// Where the left end of the light meets the top of the skeleton `id`, as a sum of `x + y`.
+fn shine_of(scene: ui.Scene<Msg>, id: ui.Id) -> f32 {
+    let .Some(found) = scene.slab.v.decl.find(id.child("bloodyui-skeleton")) else { return -9999.0 }
+    for i in 0..scene.slab.shown.tri_nodes.len() {
+        if scene.slab.shown.tri_nodes[i] != found { continue }
+        let at = scene.slab.shown.presented[found.to_u64()]
+        let corner = std.simd.f32x2.to_array(scene.slab.shown.tris[i].a)
+        return corner[0] + at.x + corner[1] + at.y
+    }
+    -9999.0
+}
+
+test "one band of light crosses every skeleton" {
+    let s = State {}
+    let scene = open_page(mut s, .Skeleton)
+    let skeletons = bloodyui.Skeletons {}
+    skeletons.collect(scene)
+    let avatar = on_page(.Skeleton, ["Default", "preview", "avatar"])
+    let heading = on_page(.Skeleton, ["Article", "preview", "heading"])
+    let before: f32 = -1000.0
+    for _ in 0..50 {
+        scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
+        step(mut scene, s)
+        skeletons.animate(mut scene)
+        let light = shine_of(scene, avatar)
+        assert light > before
+        assert std.f32.abs(light - shine_of(scene, heading)) < 0.01
+        before = light
+    }
 }
 
 /// Lets every animation finish.

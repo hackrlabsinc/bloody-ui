@@ -348,12 +348,106 @@ const SKELETON_AVATAR: bloodyui.Class = bloodyui.css("size-10 rounded-full")
 const SKELETON_TITLE: bloodyui.Class = bloodyui.css("w-40 h-3 rounded-sm")
 const SKELETON_LINE: bloodyui.Class = bloodyui.css("w-64 h-3 rounded-sm")
 
+const SKELETON_NAME: bloodyui.Class = bloodyui.css("w-28 h-3 rounded-sm")
+const SKELETON_META: bloodyui.Class = bloodyui.css("w-20 h-2.5 rounded-sm")
+const SKELETON_HEADING: bloodyui.Class = bloodyui.css("w-56 h-5 rounded-md")
+const SKELETON_VALUE: bloodyui.Class = bloodyui.css("w-24 h-6 rounded-md")
+const SKELETON_BADGE: bloodyui.Class = bloodyui.css("w-16 h-5 rounded-full")
+const SKELETON_BUTTON: bloodyui.Class = bloodyui.css("w-24 h-8 rounded-md")
+const SKELETON_FIELD: bloodyui.Class = bloodyui.css("w-full h-9 rounded-md")
+const SKELETON_IMAGE: bloodyui.Class = bloodyui.css("w-full h-28 rounded-lg")
+const SKELETON_CHART: bloodyui.Class = bloodyui.css("w-full h-40 rounded-lg")
+const SKELETON_ICON: bloodyui.Class = bloodyui.css("size-8 rounded-lg")
+const TILE: bloodyui.Class = bloodyui.css("w-full p-4 gap-3 rounded-lg border")
+const BUBBLE_LEFT: bloodyui.Class = bloodyui.css("w-64 h-12 rounded-xl")
+const BUBBLE_RIGHT: bloodyui.Class = bloodyui.css("w-48 h-9 rounded-xl")
+
+/// Three equal columns.
+fn three_columns(mut v: ui.View<Msg>, body: (mut ui.View<Msg>, u64) -> ()) {
+    let tracks: [ui.GridTrack; 3] = [ui.GridTrack.Fr { n: 1.0 }, ui.GridTrack.Fr { n: 1.0 }, ui.GridTrack.Fr { n: 1.0 }]
+    v.grid("columns", ui.Box { gap: 16.0, h: .Hug }, tracks) { mut v =>
+        for i in 0..tracks.len() { v.col_ix(i, ui.Box { gap: 10.0, h: .Hug }) { mut v => body(mut v, i) } }
+    }
+}
+
 fn draw_skeleton_page(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example_row(mut v, t, "Default") { mut v =>
         bloodyui.skeleton(mut v, t, "avatar", SKELETON_AVATAR)
         v.col("lines", ui.Box { gap: 8.0 }) { mut v =>
             bloodyui.skeleton(mut v, t, "title", SKELETON_TITLE)
             bloodyui.skeleton(mut v, t, "line", SKELETON_LINE)
+        }
+    }
+    example(mut v, t, "Article") { mut v =>
+        bloodyui.skeleton(mut v, t, "heading", SKELETON_HEADING)
+        bloodyui.skeleton_text(mut v, t, "first", 4)
+        bloodyui.skeleton_text(mut v, t, "second", 3)
+    }
+    example(mut v, t, "Cards") { mut v =>
+        three_columns(mut v) { mut v, _ =>
+            bloodyui.skeleton(mut v, t, "image", SKELETON_IMAGE)
+            bloodyui.skeleton(mut v, t, "name", SKELETON_NAME)
+            bloodyui.skeleton(mut v, t, "meta", SKELETON_META)
+        }
+    }
+    example(mut v, t, "Dashboard") { mut v =>
+        three_columns(mut v) { mut v, _ =>
+            let tile = TILE.frame(mut v, t)
+            v.col("tile", tile) { mut v =>
+                bloodyui.skeleton(mut v, t, "label", SKELETON_META)
+                bloodyui.skeleton(mut v, t, "value", SKELETON_VALUE)
+            }
+        }
+        bloodyui.skeleton(mut v, t, "chart", SKELETON_CHART)
+    }
+    example(mut v, t, "List") { mut v =>
+        for i in 0..4 {
+            v.row_ix(i, ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                bloodyui.skeleton(mut v, t, "icon", SKELETON_ICON)
+                v.col("lines", ui.Box { h: .Hug, gap: 6.0 }) { mut v =>
+                    bloodyui.skeleton(mut v, t, "name", SKELETON_NAME)
+                    bloodyui.skeleton(mut v, t, "meta", SKELETON_META)
+                }
+                bloodyui.skeleton(mut v, t, "action", SKELETON_BUTTON)
+            }
+        }
+    }
+    draw_skeleton_table(mut v, t)
+    example(mut v, t, "Form") { mut v =>
+        let form = FORM.frame(mut v, t)
+        v.col("form", form) { mut v =>
+            for i in 0..3 {
+                v.col_ix(i, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                    bloodyui.skeleton(mut v, t, "label", SKELETON_META)
+                    bloodyui.skeleton(mut v, t, "field", SKELETON_FIELD)
+                }
+            }
+            bloodyui.skeleton(mut v, t, "submit", SKELETON_BUTTON)
+        }
+    }
+    example(mut v, t, "Conversation") { mut v =>
+        bloodyui.skeleton(mut v, t, "question", BUBBLE_LEFT)
+        v.row("reply", ui.Box { h: .Hug, justify: .End }) { mut v => bloodyui.skeleton(mut v, t, "bubble", BUBBLE_RIGHT) }
+        bloodyui.skeleton(mut v, t, "answer", BUBBLE_LEFT)
+    }
+}
+
+fn draw_skeleton_table(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let frame = EXAMPLE.frame(mut v, t)
+    let columns: Vec<bloodyui.Column> = [
+        bloodyui.Column { title: "Customer", weight: 2.0 }
+        bloodyui.Column { title: "Status" }
+        bloodyui.Column { title: "Amount", is_right: true }
+    ]
+    v.col("Table", frame) { mut v =>
+        bloodyui.text(mut v, t, "title", "Table", EXAMPLE_TITLE)
+        v.describe_heading()
+        bloodyui.table(mut v, t, "rows", columns, 4) { mut v, _, column =>
+            match column {
+                0 => bloodyui.skeleton(mut v, t, "customer", SKELETON_TITLE)
+                1 => bloodyui.skeleton(mut v, t, "status", SKELETON_BADGE)
+                _ => bloodyui.skeleton(mut v, t, "amount", SKELETON_META)
+            }
         }
     }
 }

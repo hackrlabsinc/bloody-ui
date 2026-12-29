@@ -102,7 +102,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
                 fading_texts.collect(scene)
             }
             scroll_bars.place(mut scene)
-            skeletons.pulse(mut scene)
+            skeletons.animate(mut scene)
             fading_texts.place(mut scene)
             window.encode(scene, frame)
         }
