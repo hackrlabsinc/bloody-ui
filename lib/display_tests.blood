@@ -1,0 +1,11 @@
+namespace bloodyui
+
+test "rounding half the width leaves a circle" {
+    let pixels: Vec<u8> = [255 for _ in 0..8 * 8 * 4]
+    round_corners(mut pixels, 8, 8, 4.0)
+    assert pixels[3] == 0
+    assert pixels[(3 * 8 + 3) * 4 + 3] == 255
+    assert pixels[(0 * 8 + 3) * 4 + 3] > 200
+    assert pixels[(7 * 8 + 7) * 4 + 3] == 0
+    assert pixels[0] == 255
+}

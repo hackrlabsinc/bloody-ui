@@ -54,6 +54,48 @@ pub fn avatar<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, name: str, initials:
 }
 priv const AVATAR_LABEL: Class = css("font-medium text-secondary-foreground")
 
+/// An uploaded image. `label` describes it for screen readers. The app uploads pixels with
+/// `ui.Window.upload_image` before it runs, after `round_corners` if they should be round.
+pub fn image<Msg>(mut v: ui.View<Msg>, key: str, label: str, image: ui.ImageId, size: ui.Size) {
+    v.image(key, size, image)
+    v.describe_image(label)
+}
+
+/// Makes the corners of `width` by `height` RGBA pixels transparent. Half the width as `radius`
+/// turns a square into a circle.
+///
+/// This costs nothing per frame, unlike a rounded clip, which also trails behind an image that
+/// slides (as of Blood 0.0.26).
+pub fn round_corners(mut rgba: Vec<u8>, width: u64, height: u64, radius: f32) {
+    for y in 0..height {
+        for x in 0..width {
+            let dx = beyond_edge(x, width, radius)
+            let dy = beyond_edge(y, height, radius)
+            if dx <= 0.0 || dy <= 0.0 { continue }
+            let inside = ui.clamp01(radius + 0.5 - std.f32.sqrt(dx * dx + dy * dy))
+            let alpha = (y * width + x) * 4 + 3
+            rgba[alpha] = (rgba[alpha].to_f32() * inside + 0.5).to_u8()
+        }
+    }
+}
+
+/// How far the middle of a pixel is into the rounded part of either edge.
+priv fn beyond_edge(at: u64, length: u64, radius: f32) -> f32 {
+    let from_start = at.to_f32() + 0.5
+    let from_end = length.to_f32() - from_start
+    radius - (if from_start < from_end { from_start } else { from_end })
+}
+
+/// An avatar that shows `picture`, or `initials` while there is none. Round the picture's pixels
+/// with `round_corners` before uploading it.
+pub fn picture_avatar<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, name: str, initials: str, picture: ui.ImageId, size: f32,
+) {
+    if picture.is_none() { avatar(mut v, t, key, name, initials, size) } else {
+        image(mut v, key, name, picture, ui.Size { w: size, h: size })
+    }
+}
+
 priv const CARD: Class = css("p-5 gap-4 rounded-xl border bg-card shadow-sm")
 priv const CARD_TITLE: Class = css("text-sm font-semibold text-card-foreground")
 
