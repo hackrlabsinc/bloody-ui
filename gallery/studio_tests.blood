@@ -208,7 +208,84 @@ test "an image viewer zooms at the pointer and moves its picture" {
     send(mut scene, mut s, .Move { x: x + 20.0, y: y - 10.0 })
     send(mut scene, mut s, .Up { x: x + 20.0, y: y - 10.0 })
     assert std.f32.abs(s.studio.viewer.screen_rect().x - start.x - 20.0) < 1.1
-    focus(mut scene, mut s, viewer)
+    focus(mut scene, mut s, bloodyui.viewer_surface(viewer))
     press_key(mut scene, mut s, .Right, ui.Mods {})
     assert s.studio.viewer.screen_rect().x < start.x - 40.0
+}
+
+/// The middle of a row of the tree.
+fn album_row(scene: ui.Scene<Msg>, row: f32) -> (f32, f32) {
+    let .Some(rect) = scene.rect_of(on_page(.Tree, ["frame", "albums"])) else { assert false; return (0.0, 0.0) }
+    (rect.x + 120.0, rect.y + (row + 0.5) * 26.0)
+}
+
+fn open_tree(mut s: State) -> ui.Scene<Msg> {
+    let scene = open_page(mut s, .Tree)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    scene
+}
+
+test "keys move through a tree, and open and close its items" {
+    let s = State {}
+    let scene = open_tree(mut s)
+    focus(mut scene, mut s, on_page(.Tree, ["frame", "albums"]))
+    let steps: [(ui.KeyIn, u64); 6] = [(.Up, 2), (.Left, 2), (.Down, 5), (.Left, 1), (.End, 9), (.Up, 6)]
+    for (key, id) in steps {
+        press_key(mut scene, mut s, key, ui.Mods {})
+        assert s.studio.album_tree.selected == .Some(id)
+    }
+    assert !s.studio.album_tree.is_open(2)
+}
+
+test "an album is renamed in place" {
+    let s = State {}
+    let scene = open_tree(mut s)
+    focus(mut scene, mut s, on_page(.Tree, ["frame", "albums"]))
+    press_key(mut scene, mut s, .F { n: 2 }, ui.Mods {})
+    step(mut scene, s)
+    send(mut scene, mut s, .Commit { text: "Nara" })
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert s.studio.albums[2].label == "Nara"
+    press_key(mut scene, mut s, .Down, ui.Mods {})
+    assert s.studio.album_tree.selected == .Some(4)
+}
+
+test "an album is dragged into another one" {
+    let s = State {}
+    let scene = open_tree(mut s)
+    let (x, y) = album_row(scene, 4.0)
+    let (_, family) = album_row(scene, 5.0)
+    send(mut scene, mut s, .Down { x, y })
+    assert s.studio.album_tree.selected == .Some(5)
+    send(mut scene, mut s, .Move { x, y: y + 8.0 })
+    send(mut scene, mut s, .Move { x, y: family })
+    assert s.studio.album_tree.drop_target == .Some(6)
+    send(mut scene, mut s, .Up { x, y: family })
+    assert s.studio.album_tree.drop_target == .None
+    assert s.studio.albums[5].label == "Dolomites" && s.studio.albums[5].depth == 1
+}
+
+fn draw_viewer_handle(_: u64, mut v: ui.View<u64>) {
+    let o = bloodyui.ViewerOptions { picture: ui.Size { w: 100.0, h: 100.0 }, has_tool: true }
+    let images: [bloodyui.ViewerImage; 0] = []
+    bloodyui.image_viewer(mut v, bloodyui.Theme.dark(), "viewer", images, o, bloodyui.ImageViewerState {}, { mut v, move _ =>
+        v.rect("handle", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 40.0 } })
+        v.on_click(1)
+    }) { _ => 100 }
+}
+
+fn add_up(mut n: u64, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    n += msg
+    cmds
+}
+
+test "a control over an image viewer gets its own clicks" {
+    let scene = ui.Scene.new<u64>(400.0, 300.0)
+    let shell = ui.FakeShell {}
+    let n: u64 = 0
+    let _ = scene.step_with(n, mut shell, ui.OutlineText {}, draw_viewer_handle)
+    scene.input_with(mut n, .Down { x: 20.0, y: 20.0 }, draw_viewer_handle, add_up)
+    scene.input_with(mut n, .Up { x: 20.0, y: 20.0 }, draw_viewer_handle, add_up)
+    assert n == 1
 }

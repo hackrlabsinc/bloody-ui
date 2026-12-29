@@ -671,6 +671,30 @@ pub fn on(mut s: State, msg: Msg) {
         .Preview(event) => s.preview.update(event)
     }
 }"##
+        .Tree => r##"pub struct State {
+    folders: Vec<bloodyui.TreeItem> = []
+    tree: bloodyui.TreeState = bloodyui.TreeState {}
+}
+
+pub enum Msg { Tree { event: bloodyui.TreeEvent, tree: ui.Id } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let id = v.scope_id().child("folders")
+    bloodyui.tree(mut v, t, "folders", s.folders, bloodyui.TreeOptions { label: "Folders" }, s.tree) { move event =>
+        .Tree { event: move event, tree: id }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Tree { event, tree } => {
+            if event is .Renamed { id, name } {
+                for item in mut s.folders { if item.id == id { item.label = name.clone() } }
+            }
+            s.tree.update(move event, s.folders, tree, mut cmds)
+        }
+    }
+}"##
         .PhotoGrid => r##"pub struct State {
     photos: Vec<ui.ImageId> = []
     grid: bloodyui.PhotoGridState = bloodyui.PhotoGridState {}

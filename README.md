@@ -144,6 +144,14 @@ Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_it
 
 Keep a `PaneState` for each pane and pass each `PaneEvent` to its `update`. `min_size`, `max_size` and `snap_size` control the drag. Send `.Toggle` to collapse a pane from a button or shortcut.
 
+## Tree
+
+`tree` shows folders or collections, and draws only the rows in view. Pass all of its `TreeItem`s in the order they show when everything is open, with a `depth` for each. Keep a `TreeState` and pass each `TreeEvent` to its `update` with the same items.
+
+The app owns the items, so it applies `Renamed` and `Dropped` itself. Set `can_rename`, `can_drag` and `can_drop` on the items that allow it. F2 or `start_rename` edits a name in place.
+
+When something else is dragged over the tree, such as photos, `item_at` returns the item under a point in the window. Set `drop_target` to light it up.
+
 ## Photo grid
 
 `photo_grid` fills its parent with square cells and draws only those in view, so it stays quick with tens of thousands of them. Set `is_strip` in `PhotoGridOptions` for a single row that scrolls sideways. Your function draws each cell, and the grid draws the selection:
@@ -165,7 +173,7 @@ Keep a `PhotoGridState` and pass each `PhotoGridEvent` to its `update` with the 
 
 A picture can consist of several uploaded images, each with the `area` it covers in pixels of the picture. Draw a small version of all of it first and sharp parts on top. `visible_part` and `ratio` tell which parts, and how sharp. Set `device_scale` to `pixels_per_point(window)`, so that 1:1 is exact on every display.
 
-For tools, set `has_tool`. The left button then sends `Pointer` events in pixels of the picture, and Space or the middle button moves it. Draw the tool in the `overlay` function, where `ViewerSpace.to_view` places a pixel of the picture.
+For tools, set `has_tool`. The left button then sends `Pointer` events in pixels of the picture, and Space or the middle button moves it. Draw the tool in the `overlay` function, where `ViewerSpace.to_view` places a pixel of the picture. Whatever takes a click there gets it before the viewer.
 
 ## Collapsible
 

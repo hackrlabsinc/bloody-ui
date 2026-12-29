@@ -10,6 +10,7 @@ pub enum StudioMsg {
     Recent(bloodyui.PhotoGridEvent)
     Viewer(bloodyui.ViewerEvent)
     Zoom(bloodyui.ViewerZoom)
+    Albums { event: bloodyui.TreeEvent, tree: ui.Id }
 }
 
 /// What the pages in this file keep.
@@ -30,6 +31,8 @@ pub struct Studio {
     pub device_scale: f32 = 1.0
     /// The pixel of the landscape under the pointer.
     pub pointed: Option<(f32, f32)> = .None
+    pub albums: Vec<bloodyui.TreeItem> = sample_albums()
+    pub album_tree: bloodyui.TreeState = open_albums()
 }
 
 fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
@@ -50,6 +53,15 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
             s.viewer.update(event, viewer_options(s))
         }
         .Zoom(zoom) => s.viewer.set_zoom(zoom)
+        .Albums { event, tree } => {
+            match event {
+                .Renamed { id, name } => if bloodyui.index_of(s.albums, id) is .Some(index) { s.albums[index].label = name.clone() }
+                .Dropped { id, into } => move_album(mut s.albums, id, into)
+                _ => ()
+            }
+            if event is .Dropped { into, .. } { s.album_tree.set_open(into, true) }
+            s.album_tree.update(move event, s.albums, tree, mut cmds)
+        }
         .Recent(event) => {
             let _ = s.recent.update(event, PHOTOS, photo_options(true))
         }
@@ -246,6 +258,59 @@ fn draw_thirds(mut v: ui.View<Msg>, space: bloodyui.ViewerSpace) {
             let (x, y) = (LANDSCAPE.w * i.to_f32() / 3.0, LANDSCAPE.h * i.to_f32() / 3.0)
             ctx.line(space.to_view(x, 0.0), space.to_view(x, LANDSCAPE.h), line)
             ctx.line(space.to_view(0.0, y), space.to_view(LANDSCAPE.w, y), line)
+        }
+    }
+}
+
+fn sample_albums() -> Vec<bloodyui.TreeItem> {
+    let rows: [(str, u64, u64); 11] = [
+        ("Travel", 0, 0), ("Japan, spring", 1, 412), ("Kyoto", 2, 186), ("Naoshima", 2, 74), ("Dolomites", 1, 238),
+        ("Family", 0, 0), ("Summer at the lake", 1, 96), ("Birthdays", 1, 54), ("Work", 0, 0), ("Portraits", 1, 1204), ("Product shots", 1, 367)
+    ]
+    let out: Vec<bloodyui.TreeItem> = []
+    for i in 0..rows.len() {
+        let (label, depth, count) = rows[i]
+        let has_children = i + 1 < rows.len() && rows[i + 1].1 > depth
+        out.push(bloodyui.TreeItem {
+            id: i + 1, label: label.clone(), depth, icon: .Some(if has_children { .Folder } else { .Images }), count: if count > 0 { .Some(count) } else { .None }
+            has_children, can_rename: true, can_drag: true, can_drop: has_children
+        })
+    }
+    out
+}
+
+fn open_albums() -> bloodyui.TreeState {
+    let s = bloodyui.TreeState { selected: .Some(3) }
+    for id in 1..3 { s.set_open(id, true) }
+    s
+}
+
+/// Moves an album and everything in it to the start of another one.
+fn move_album(mut albums: Vec<bloodyui.TreeItem>, id: u64, into: u64) {
+    let .Some(from) = bloodyui.index_of(albums, id) else { return }
+    let depth = albums[from].depth
+    let end = from + 1
+    while end < albums.len() && albums[end].depth > depth { end += 1 }
+    let .Some(to) = bloodyui.index_of(albums, into) else { return }
+    let base = albums[to].depth + 1
+    let moved: Vec<bloodyui.TreeItem> = []
+    for i in 0..albums.len() {
+        if i < from || i >= end { moved.push(albums[i].clone()) }
+        if i != to { continue }
+        for held in from..end { moved.push(bloodyui.TreeItem { depth: albums[held].depth - depth + base, ..albums[held].clone() }) }
+    }
+    albums = move moved
+    for i in 0..albums.len() { albums[i].has_children = i + 1 < albums.len() && albums[i + 1].depth > albums[i].depth }
+}
+
+const TREE_FRAME: bloodyui.Class = bloodyui.css("w-72 h-[340px] p-2 rounded-xl border bg-sidebar")
+
+fn draw_tree_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let frame = TREE_FRAME.frame(mut v, t)
+    v.col("frame", frame) { mut v =>
+        let id = v.scope_id().child("albums")
+        bloodyui.tree(mut v, t, "albums", s.albums, bloodyui.TreeOptions { label: "Albums" }, s.album_tree) { move event =>
+            .Studio(.Albums { event: move event, tree: id })
         }
     }
 }

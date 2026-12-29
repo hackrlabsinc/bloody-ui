@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `run_with`, a `run` that calls your function before each frame, to collect results of background tasks or upload images.
 - `slider_row`, a slider on one line with a number that can be typed and scrubbed, for panels with many of them.
 - `split`, a pane on any side of its content that resizes and collapses.
+- `tree`, a list with levels that open and close, with renaming in place, drags and thousands of rows.
 - `photo_grid`, a grid or strip of tens of thousands of photos with a selection, a box that selects, drags and keys.
 - `image_viewer`, a picture that can be zoomed and moved, with an overlay and pointer events in the picture's pixels.
 - `Cursor.ResizeRow`, for edges that move up and down.

@@ -286,17 +286,25 @@ pub fn image_viewer<Msg: std.Storable>(
             let is_in_view = corner.x < room.w && corner.y < room.h && corner.x + w > 0.0 && corner.y + h > 0.0
             if is_in_view { draw_viewer_image(mut v, i, corner.x, corner.y, ui.Size { w, h }, images[i].image) }
         }
-        v.stack("overlay", ui.Box { h: .Fill }) { mut v => overlay(mut v, space) }
         let can_move = space.rect.w > room.w || space.rect.h > room.h
-        if s.grip is .Some(_) { v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
-        else if can_move && (!options.has_tool || s.is_space_held) { v.rect(GRAB_MARKER, ui.Box { h: .Fill }) }
+        // Under the overlay, so that whatever takes a click there gets it first.
+        v.stack(VIEWER_SURFACE, ui.Box { h: .Fill }) { mut v =>
+            v.describe_label(options.label)
+            // Makes it focusable.
+            v.on_click(send(.Focus))
+            if s.grip is .Some(_) { v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
+            else if can_move && (!options.has_tool || s.is_space_held) { v.rect(GRAB_MARKER, ui.Box { h: .Fill }) }
+        }
+        let mask = ui.InputMask.pointer().with(.Wheel).with(.Key).with(.KeyUp).with(.Blur)
+        v.on_input_masked(mask) { move event => viewer_reply(event, options, s, send) }
+        v.stack("overlay", ui.Box { h: .Fill }) { mut v => overlay(mut v, space) }
     }
-    v.describe_label(options.label)
-    // Makes it focusable.
-    v.on_click(send(.Focus))
-    let mask = ui.InputMask.pointer().with(.Wheel).with(.Key).with(.KeyUp).with(.Blur)
-    v.on_input_masked(mask) { move event => viewer_reply(event, options, s, send) }
 }
+
+/// The part of the viewer called `viewer` that takes the pointer and keys, to give it keyboard focus.
+pub fn viewer_surface(viewer: ui.Id) -> ui.Id { viewer.child(VIEWER_SURFACE) }
+
+priv const VIEWER_SURFACE: str = "surface"
 
 /// An image with its corner at a point of the stack it is in, which can be outside of it.
 priv fn draw_viewer_image<Msg>(mut v: ui.View<Msg>, index: u64, x: f32, y: f32, size: ui.Size, image: ui.ImageId) {

@@ -45,6 +45,7 @@ fn read_key(name: str) -> ui.KeyIn {
         "Down" => .Down
         "Home" => .Home
         "End" => .End
+        "F2" => .F { n: 2 }
         _ => .Escape
     }
 }

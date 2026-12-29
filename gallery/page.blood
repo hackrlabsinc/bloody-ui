@@ -40,6 +40,7 @@ pub enum Page {
     Split
     PhotoGrid
     ImageViewer
+    Tree
     Tabs
     Command
     Dialog
@@ -57,7 +58,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Inputs", pages: [.Autocomplete, .Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .SliderRow, .Switch, .TagsInput, .TextArea] }
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
-        PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .PhotoGrid, .ImageViewer, .Tabs] }
+        PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Tree, .PhotoGrid, .ImageViewer, .Tabs] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -101,6 +102,7 @@ pub fn Page.title(page: Page) -> str {
         .Split => "Split"
         .PhotoGrid => "Photo grid"
         .ImageViewer => "Image viewer"
+        .Tree => "Tree"
         .Tabs => "Tabs"
         .Command => "Command menu"
         .Dialog => "Dialog"
@@ -157,6 +159,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .Split => .PanelsTopLeft
         .PhotoGrid => .Images
         .ImageViewer => .Image
+        .Tree => .ListTree
         .Tabs => .PanelTop
         .Command => .Command
         .Dialog => .AppWindow

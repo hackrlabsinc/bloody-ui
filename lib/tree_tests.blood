@@ -1,0 +1,41 @@
+namespace bloodyui
+
+/// 1 has 2 and 5, and 2 has 3 and 4. 6 is next to 1.
+fn test_items() -> Vec<TreeItem> {
+    let out: Vec<TreeItem> = []
+    let rows: [(u64, u64, bool); 6] = [(1, 0, true), (2, 1, true), (3, 2, false), (4, 2, false), (5, 1, false), (6, 0, false)]
+    for (id, depth, has_children) in rows { out.push(TreeItem { id, label: "Item ${id}", depth, has_children, can_drop: has_children, can_rename: true }) }
+    out
+}
+
+test "a tree shows what isn't in a closed item" {
+    let items = test_items()
+    let s = TreeState {}
+    assert s.shown(items) == [0, 5]
+    s.set_open(2, true)
+    assert s.shown(items) == [0, 5]
+    s.set_open(1, true)
+    assert s.shown(items) == [0, 1, 2, 3, 4, 5]
+    s.set_open(2, false)
+    assert s.shown(items) == [0, 1, 4, 5]
+}
+
+test "revealing an item opens what it is in" {
+    let s = TreeState {}
+    s.reveal(test_items(), 4)
+    assert s.is_open(1) && s.is_open(2) && s.selected == .Some(4)
+}
+
+test "an item can't go into itself, its children or where it is" {
+    let items = test_items()
+    assert !can_drop_into(items, 1, 1) && !can_drop_into(items, 1, 2) && !can_drop_into(items, 5, 1) && !can_drop_into(items, 5, 6)
+    assert can_drop_into(items, 5, 2) && can_drop_into(items, 6, 1) && can_drop_into(items, 3, 1)
+}
+
+test "closing an item selects it instead of what was in it" {
+    let s = TreeState {}
+    let items = test_items()
+    s.reveal(items, 3)
+    s.toggle(items, 1)
+    assert s.selected == .Some(1)
+}
