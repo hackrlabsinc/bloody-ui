@@ -432,41 +432,51 @@ test "skeletons pulse without moving, and pages without them stay idle" {
     assert scene.slab.shown.presented[row] == rect
 }
 
-/// Clicks `path` and returns how wide `part` of it is on each of the next frames.
-fn widths_after_click(mut scene: ui.Scene<Msg>, mut s: State, control: ui.Id, part: ui.Id) -> Vec<f32> {
-    click(mut scene, mut s, control)
-    let widths: Vec<f32> = []
+/// Lets every animation finish.
+fn settle(mut scene: ui.Scene<Msg>, mut s: State) {
     for _ in 0..40 {
         scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
         step(mut scene, s)
-        widths.push(if scene.rect_of(part) is .Some(rect) { rect.w } else { 0.0 })
     }
-    move widths
 }
 
-test "a checkbox grows its fill when checked and shrinks it when cleared, then stays idle" {
+/// The background of `id`, partway through a change and after it.
+fn colors_after_click(mut scene: ui.Scene<Msg>, mut s: State, control: ui.Id, id: ui.Id) -> (ui.Color, ui.Color) {
+    click(mut scene, mut s, control)
+    for _ in 0..4 {
+        scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
+        step(mut scene, s)
+    }
+    let partway = background_of(scene, id)
+    settle(mut scene, mut s)
+    (partway, background_of(scene, id))
+}
+
+fn background_of(scene: ui.Scene<Msg>, id: ui.Id) -> ui.Color {
+    let decl = scene.slab.v.decl
+    let .Some(row) = decl.find(id) else { assert false; return ui.Color.clear() }
+    decl.styles[decl.style[row.to_u64()].to_u64()].bg ?? ui.Color.clear()
+}
+
+test "checkboxes and radio buttons fade between their colors without changing size" {
+    let t = bloodyui.Theme.dark()
     let s = State { is_checked: false }
     let scene = open_page(mut s, .Checkbox)
     let checkbox = on_page(.Checkbox, ["Default", "preview", "checkbox"])
-    let fill = checkbox.child("box").child("center").child("fill")
-    assert scene.rect_of(fill) is .None
-    let growing = widths_after_click(mut scene, mut s, checkbox, fill)
-    assert s.is_checked
-    assert growing[0] < growing[3] && growing[3] < 16.0
-    assert growing[39] == 16.0
-    let shrinking = widths_after_click(mut scene, mut s, checkbox, fill)
-    assert shrinking[0] > shrinking[3] && shrinking[3] > 0.0
-    assert shrinking[39] == 0.0
+    let size = scene.rect_of(checkbox.child("box"))
+    let (partway, checked) = colors_after_click(mut scene, mut s, checkbox, checkbox.child("box"))
+    assert partway != t.background && partway != t.primary
+    assert checked == t.primary
+    let (_, cleared) = colors_after_click(mut scene, mut s, checkbox, checkbox.child("box"))
+    assert cleared == t.background
+    assert scene.rect_of(checkbox.child("box")) == size
     assert !scene.wants_frame()
-}
 
-test "a radio button's dot grows when picked" {
-    let s = State {}
-    let scene = open_page(mut s, .RadioGroup)
+    let picker = open_page(mut s, .RadioGroup)
     let option = on_page(.RadioGroup, ["Default", "preview", "radio"]).index(2)
-    let growing = widths_after_click(mut scene, mut s, option, option.child("circle").child("mark").child("dot"))
-    assert growing[0] < growing[3] && growing[3] < 6.0
-    assert growing[39] == 6.0
+    let (fading, picked) = colors_after_click(mut picker, mut s, option, option.child("circle"))
+    assert fading != t.background && fading != t.primary
+    assert picked == t.primary
 }
 
 test "a switch's thumb is not a scrollbar, and slides when switched" {
@@ -478,7 +488,8 @@ test "a switch's thumb is not a scrollbar, and slides when switched" {
     let toggle = on_page(.Switch, ["Default", "preview", "form", "switch"])
     let thumb = toggle.child("track").child("thumb")
     let .Some(off) = scene.rect_of(thumb) else { assert false; return }
-    let _ = widths_after_click(mut scene, mut s, toggle, thumb)
+    click(mut scene, mut s, toggle)
+    settle(mut scene, mut s)
     assert s.is_switched
     let .Some(end) = scene.rect_of(thumb) else { assert false; return }
     assert end.x == off.x + 12.0
