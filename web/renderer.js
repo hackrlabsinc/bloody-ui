@@ -31,16 +31,40 @@ export async function createRenderer(canvas, text, base) {
 
 /**
  * A subclass has `store(name, source, offset, size)`, which copies instances to the GPU,
- * `render(size, plan)`, which draws them, and `setImage` and `dropImage`. Its promise `lost` resolves
- * when the system took the GPU away. `replace()` then resolves to a renderer without images, or `null`.
+ * `render(size, plan)`, which draws them, `upload(pixels, width, height)`, which makes what `images`
+ * holds, and `release(image)`. Its promise `lost` resolves when the system took the GPU away.
+ * `replace()` then resolves to a renderer without images, or `null`.
  */
 export class Renderer {
   constructor(canvas, text) {
     this.canvas = canvas
     this.text = text
     this.images = new Map()
+    // The pixels of `images`, to upload them again.
+    this.sources = new Map()
     this.nextImage = 1
     this.staging = new Uint32Array(16384)
+  }
+
+  /** Stores an image, in place of `id` unless that is 0, and returns its id. */
+  setImage(id, pixels, width, height) {
+    const image = id || this.nextImage++
+    this.dropImage(image)
+    this.images.set(image, this.upload(pixels, width, height))
+    this.sources.set(image, { pixels, width, height })
+    return image
+  }
+
+  dropImage(id) {
+    if (this.images.has(id)) this.release(this.images.get(id))
+    this.sources.delete(id)
+    return this.images.delete(id)
+  }
+
+  /** Takes over the images of `other`, whose GPU is gone. */
+  restoreImages(other) {
+    for (const [id, { pixels, width, height }] of other.sources) this.setImage(id, pixels, width, height)
+    this.nextImage = other.nextImage
   }
 
   /** Draws one frame. `width` is the width of the canvas in points. */

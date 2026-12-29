@@ -100,23 +100,18 @@ export class WebGpuRenderer extends Renderer {
     }
   }
 
-  /** Stores an image, in place of `id` unless that is 0, and returns its id. */
-  setImage(id, pixels, width, height) {
+  upload(pixels, width, height) {
     const texture = this.device.createTexture({
       size: [width, height],
       format: 'rgba8unorm-srgb',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
     this.device.queue.writeTexture({ texture }, pixels, { bytesPerRow: width * 4 }, [width, height])
-    const image = id || this.nextImage++
-    this.dropImage(image)
-    this.images.set(image, { texture, group: this.imageGroup(texture) })
-    return image
+    return { texture, group: this.imageGroup(texture) }
   }
 
-  dropImage(id) {
-    this.images.get(id)?.texture.destroy()
-    return this.images.delete(id)
+  release({ texture }) {
+    texture.destroy()
   }
 
   imageGroup(texture) {

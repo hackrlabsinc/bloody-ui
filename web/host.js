@@ -28,6 +28,8 @@ const CAP_UI_SCALE = 128n
 const CAP_ACCESSIBILITY = 8192n
 const CAP_IME = 16384n
 const EVENT_BYTES = 24
+const DISPLAY_BYTES = 64
+const DISPLAY_SCALE = 56
 const WINDOW = 1n
 
 const KEYS = {
@@ -135,6 +137,7 @@ class App {
     renderer.lost.then(async () => {
       const next = await renderer.replace()
       if (!next) return
+      next.restoreImages(renderer)
       this.text.reset()
       this.adopt(next)
       this.redraw()
@@ -172,6 +175,21 @@ class App {
       blood_ui_capabilities: () => CAP_UI_SCALE | CAP_ACCESSIBILITY | CAP_IME,
       blood_ui_open: () => WINDOW,
       blood_ui_ui_scale: () => 1,
+      blood_ui_window_display: (_, pointer, count) => {
+        if (count < 1) return 0n
+        const metrics = new DataView(this.memory.bytes.buffer, pointer, DISPLAY_BYTES)
+        for (let at = 0; at < DISPLAY_BYTES; at += 4) metrics.setUint32(at, 0, true)
+        // The frame of the display, and the part of it that windows can use.
+        for (const at of [0, 16]) {
+          metrics.setFloat32(at + 8, this.width, true)
+          metrics.setFloat32(at + 12, this.height, true)
+        }
+        metrics.setFloat32(DISPLAY_SCALE, this.canvas.width / this.width, true)
+        return 1n
+      },
+      // Tells the size of the canvas. Reading its pixels isn't possible.
+      blood_ui_read_pixels: (_, pointer, length) =>
+        length === 0 ? (BigInt(this.canvas.width) << 32n) | BigInt(this.canvas.height) : 0n,
       blood_ui_poll: (_, wait, pointer, capacity) => this.poll(pointer, capacity),
       blood_ui_present_frame: (_, ...frame) => this.present(...frame),
       blood_ui_measure_text: (_, pointer, length, size, face) => this.text.measure(this.read(pointer, length), size, Number(face) & 0xff),

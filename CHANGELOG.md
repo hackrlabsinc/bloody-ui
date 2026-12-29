@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A license: the GNU General Public License, version 3 or later.
 
+### Fixed
+
+- In browsers, `pixels_per_point` and `image_viewer` know the scale of the display.
+- In browsers, images from `ui.Window.upload_image` come back after the system resets the GPU.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

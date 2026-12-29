@@ -133,21 +133,16 @@ export class WebGlRenderer extends Renderer {
     }
   }
 
-  /** Stores an image, in place of `id` unless that is 0, and returns its id. */
-  setImage(id, pixels, width, height) {
+  upload(pixels, width, height) {
     const { gl } = this
     const texture = this.texture('image', gl.LINEAR)
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.SRGB8_ALPHA8, width, height)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-    const image = id || this.nextImage++
-    this.dropImage(image)
-    this.images.set(image, texture)
-    return image
+    return texture
   }
 
-  dropImage(id) {
-    this.gl.deleteTexture(this.images.get(id) ?? null)
-    return this.images.delete(id)
+  release(texture) {
+    this.gl.deleteTexture(texture)
   }
 
   /** Copies `size` bytes to the texture called `name`, which grows as needed. */

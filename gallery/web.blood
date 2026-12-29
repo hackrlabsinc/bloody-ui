@@ -24,6 +24,8 @@ fn open_on_web(width: f32, height: f32, is_dark: bool, now_ns: i64) -> u64 {
         let state = State { is_dark }
         if width < NARROW { state.nav.mode = .Icons }
         state.inputs.start_on(std.time.utc(std.time.Timestamp { ns: now_ns }).date)
+        state.logos = upload_logos(mut window)
+        state.studio.landscape = upload_landscape(mut window)
         std.hot.box_new<WebApp>(WebApp { state: move state, window: move window, scene: ui.Scene.new<Msg>(width, height), turns: bloodyui.Loop.new() })
     }
 }
@@ -40,6 +42,7 @@ fn turn_on_web(handle: u64) -> bool {
         for i in 0..count {
             let _ = app.turns.handle_event(mut app.window, mut app.scene, mut app.state, events.get(i), draw, on)
         }
+        app.state.studio.device_scale = bloodyui.pixels_per_point(app.window)
         app.turns.draw_frame(mut app.window, mut app.scene, app.state, draw)
     }
     app.turns.is_active
