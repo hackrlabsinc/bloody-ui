@@ -124,10 +124,15 @@ fn field_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, labe
 
 /// A panel under a field of a form.
 fn field_menu<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, c: Class, body: (mut ui.View<Msg>) -> ()) {
+    menu_below(mut v, t, c, 32.0, body)
+}
+
+/// A panel under something `height` points tall, in the same stack.
+fn menu_below<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, c: Class, height: f32, body: (mut ui.View<Msg>) -> ()) {
     let style = ui.Style { overlay: true, blocks_input: false, ..c.style(t) }
     let menu = c.frame_with(mut v, style)
     v.col("float", ui.Box { gap: 4.0 }) { mut v =>
-        v.spacer("offset", .Fill, .Fixed { pt: 32.0 })
+        v.spacer("offset", .Fill, .Fixed { pt: height })
         v.col("menu", menu) { mut v => body(mut v) }
         keep_clicks(mut v)
     }

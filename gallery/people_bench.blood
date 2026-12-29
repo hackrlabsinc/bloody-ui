@@ -1,0 +1,63 @@
+namespace gallery
+
+fn all_people() -> bloodyui.OptionList {
+    let people = bloodyui.OptionList {}
+    for i in 0..PEOPLE { people.add(person(i)) }
+    people
+}
+
+priv fn search_all(mut b: std.perf.Bencher, query: str) -> u64 {
+    let people = all_people()
+    let found: u64 = 0
+    while b.step() {
+        let search = bloodyui.OptionSearch.of(query)
+        while !search.is_done(people) { search.advance(people, bloodyui.SEARCH_STEP) }
+        found = search.count(people)
+    }
+    found
+}
+
+/// A whole search of a million rows with one match.
+pub fn bench_search_rare(mut b: std.perf.Bencher) -> u64 { search_all(mut b, "734201") }
+
+/// The same with a match in almost every row, which is the slowest.
+pub fn bench_search_common(mut b: std.perf.Bencher) -> u64 { search_all(mut b, "a") }
+
+pub fn bench_search_words(mut b: std.perf.Bencher) -> u64 { search_all(mut b, "ada lovelace 77") }
+
+/// The most that one step takes from a frame.
+pub fn bench_search_step(mut b: std.perf.Bencher) -> u64 {
+    let people = all_people()
+    let found: u64 = 0
+    while b.step() {
+        let search = bloodyui.OptionSearch.of("a")
+        search.advance(people, bloodyui.SEARCH_STEP)
+        found = search.count(people)
+    }
+    found
+}
+
+pub fn bench_add_options(mut b: std.perf.Bencher) -> u64 {
+    let total: u64 = 0
+    while b.step() {
+        let people = bloodyui.OptionList {}
+        for i in 0..50_000 { people.add(person(i)) }
+        total = people.len()
+    }
+    total
+}
+
+/// A frame with the list open on all million rows.
+pub fn bench_open_autocomplete(mut b: std.perf.Bencher) -> u64 {
+    let s = State { page: .Autocomplete }
+    s.inputs.people = all_people()
+    s.inputs.loads_people = true
+    s.inputs.members.update(.Open, s.inputs.people, ui.Id.none(), { move event => Msg.Inputs(.Members(move event)) }, mut ui.Cmds.new<Msg>())
+    let scene = ui.Scene.open<Msg>(1024, 1120.0, 880.0)
+    let shell = ui.FakeShell {}
+    while b.step() {
+        scene.invalidate()
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+    scene.node_count()
+}

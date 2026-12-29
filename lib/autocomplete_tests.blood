@@ -1,0 +1,53 @@
+namespace bloodyui
+
+@derive(Copy) enum ListMsg { Ignored }
+
+fn numbers(count: u64) -> OptionList {
+    let o = OptionList {}
+    for i in 0..count { o.add("Number ${i}") }
+    o
+}
+
+fn apply_to_list(mut s: AutocompleteState, o: OptionList, move event: AutocompleteEvent) {
+    s.update(move event, o, ui.key("list"), { move _ => ListMsg.Ignored }, mut ui.Cmds.new<ListMsg>())
+}
+
+test "the highlight wraps by one, stops by a page, and stays in view" {
+    let o = numbers(100)
+    let s = AutocompleteState {}
+    apply_to_list(mut s, o, .Open)
+    apply_to_list(mut s, o, .Move(8))
+    assert s.highlighted == 8 && s.top == 1.0
+    apply_to_list(mut s, o, .Move(-8))
+    apply_to_list(mut s, o, .Move(-8))
+    assert s.highlighted == 0 && s.top == 0.0
+    apply_to_list(mut s, o, .Move(-1))
+    assert s.highlighted == 99 && s.top == 92.0
+    apply_to_list(mut s, o, .Move(1))
+    assert s.highlighted == 0
+}
+
+test "a long list scrolls by parts of a row, and its scrollbar reaches the end" {
+    let o = numbers(3_000_000)
+    let s = AutocompleteState {}
+    apply_to_list(mut s, o, .Open)
+    apply_to_list(mut s, o, .Drag(ui.DragEvent { kind: .Start, x: 0.0, y: 20.0, start_x: 0.0, start_y: 20.0, dx: 0.0, dy: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 12.0, h: 256.0 } }))
+    assert s.top == 0.0
+    apply_to_list(mut s, o, .Drag(ui.DragEvent { kind: .Move, x: 0.0, y: 400.0, start_x: 0.0, start_y: 20.0, dx: 0.0, dy: 380.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 12.0, h: 256.0 } }))
+    assert s.top == 2_999_992.0
+    apply_to_list(mut s, o, .Scroll(-8.0))
+    assert s.top == 2_999_991.75
+}
+
+test "a single value goes into the field, and emptying the field takes it back" {
+    let o = numbers(50)
+    let s = AutocompleteState {}
+    apply_to_list(mut s, o, .Open)
+    apply_to_list(mut s, o, .Pick(7))
+    assert s.picked == [7] && s.text.value == "Number 7" && !s.is_open()
+    apply_to_list(mut s, o, .Open)
+    assert s.highlighted == 7
+    apply_to_list(mut s, o, .Close)
+    apply_to_list(mut s, o, .Clear)
+    assert s.picked.is_empty() && s.text.value == ""
+}

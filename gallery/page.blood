@@ -7,6 +7,7 @@ pub enum Page {
     Typography
     Icons
     Button
+    Autocomplete
     Checkbox
     Input
     NumberInput
@@ -45,7 +46,7 @@ pub struct PageGroup {
 pub fn page_groups() -> Vec<PageGroup> {
     [
         PageGroup { title: "Foundations", pages: [.Colors, .Typography, .Icons] }
-        PageGroup { title: "Inputs", pages: [.Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .Switch, .TagsInput] }
+        PageGroup { title: "Inputs", pages: [.Autocomplete, .Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .Switch, .TagsInput] }
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
@@ -59,6 +60,7 @@ pub fn Page.title(page: Page) -> str {
         .Typography => "Typography"
         .Icons => "Icons"
         .Button => "Button"
+        .Autocomplete => "Autocomplete"
         .Checkbox => "Checkbox"
         .Input => "Input"
         .NumberInput => "Number input"
@@ -106,6 +108,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .Typography => .Type
         .Icons => .Shapes
         .Button => .Rectangle
+        .Autocomplete => .Search
         .Checkbox => .SquareCheck
         .Input => .TextField
         .NumberInput => .Hash

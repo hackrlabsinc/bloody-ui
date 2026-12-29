@@ -1,0 +1,14 @@
+/// A million made-up people for the autocomplete.
+namespace gallery
+
+const PEOPLE: u64 = 1_000_000
+const PEOPLE_AT_ONCE: u64 = 50_000
+priv const FIRST_NAMES: [str; 16] = [
+    "Ada", "Alan", "Barbara", "Claude", "Donald", "Edsger", "Frances", "Grace", "Hedy", "John", "Katherine", "Leslie", "Margaret", "Niklaus", "Radia", "Tim",
+]
+priv const LAST_NAMES: [str; 16] = [
+    "Allen", "Berners", "Dijkstra", "Hamilton", "Hopper", "Johnson", "Knuth", "Lamarr", "Lamport", "Liskov", "Lovelace", "McCarthy", "Perlman", "Shannon", "Turing", "Wirth",
+]
+
+/// Every person has their own number.
+fn person(row: u64) -> str { "${FIRST_NAMES[pick(row, 5, 16)]} ${LAST_NAMES[pick(row / 3, 9, 16)]} ${100_000 + row}" }

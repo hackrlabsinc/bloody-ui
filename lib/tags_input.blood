@@ -50,57 +50,108 @@ priv fn TagsState.add(mut s: TagsState, typed: str) {
     s.tags.push(tag.clone())
 }
 
-priv const TAGS_BOX: Class = css("rounded-md border border-input bg-background")
+const TAGS_BOX: Class = css("rounded-md border border-input bg-background")
 priv const TAG_CHIP: Class = css("w-fit h-6 pl-2 pr-0.5 gap-0.5 items-center rounded-sm bg-secondary")
 priv const TAG_LABEL: Class = css("text-xs font-medium text-secondary-foreground")
+priv const TAG_MORE: Class = css("w-fit h-6 px-1 items-center")
 priv const TAG_BUTTON: Class = css("size-5 items-center justify-center rounded-sm hover:bg-input")
-priv const TAG_HEIGHT: f32 = 24.0
-priv const TAGS_PAD: f32 = 3.0
+const TAG_HEIGHT: f32 = 24.0
+const TAGS_PAD: f32 = 3.0
 priv const TAG_GAP: f32 = 4.0
 /// The room in a tag besides its text.
 priv const TAG_EXTRA: f32 = 32.0
 /// The field goes to a new line when it would be narrower.
 priv const TAG_FIELD_MIN: f32 = 72.0
+/// Room for the count of tags that aren't shown.
+priv const TAG_MORE_ROOM: f32 = 72.0
+
+/// How tags wrap, with a text field after the last one.
+struct TagLines {
+    /// The first tag of each line.
+    starts: Vec<u64> = [0]
+    /// How many tags fit.
+    shown: u64 = 0
+    /// Where the field starts on the last line.
+    used: f32 = 0.0
+}
+
+/// Wraps `tags` at `room` points, in at most `most` lines without counting one that only has the
+/// field.
+fn TagLines.of<Msg>(mut v: ui.View<Msg>, t: Theme, tags: [str], room: f32, most: u64) -> TagLines {
+    let font = TAG_LABEL.style(t).font
+    let lines = TagLines {}
+    for i in 0..tags.len() {
+        let needed = v.measure_text(tags[i], font) + TAG_EXTRA
+        // The last line keeps room for how many more there are.
+        let edge = if lines.starts.len() == most { room - TAG_MORE_ROOM } else { room }
+        if lines.used > 0.0 && lines.used + needed > edge {
+            if lines.starts.len() == most { break }
+            lines.starts.push(i)
+            lines.used = 0.0
+        }
+        lines.used += needed + TAG_GAP
+        lines.shown = i + 1
+    }
+    if lines.shown < tags.len() { lines.used += TAG_MORE_ROOM }
+    if lines.used > 0.0 && room - lines.used < TAG_FIELD_MIN { lines.starts.push(lines.shown); lines.used = 0.0 }
+    lines
+}
+
+/// The height of the lines and the padding around them.
+fn TagLines.height(l: TagLines) -> f32 { l.starts.len().to_f32() * (TAG_HEIGHT + TAG_GAP) - TAG_GAP + 2.0 * (TAGS_PAD + 1.0) }
+
+/// The padding that puts a field after the last tag.
+fn TagLines.field_place(l: TagLines) -> ui.Insets {
+    let edge = TAGS_PAD + 1.0
+    ui.Insets { left: edge + l.used, top: edge + (l.starts.len() - 1).to_f32() * (TAG_HEIGHT + TAG_GAP), right: edge, bottom: 0.0 }
+}
+
+/// Draws the tags that fit, and how many more of `total` there are.
+fn draw_tag_lines<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, tags: [str], lines: TagLines, total: u64, remove: (u64) -> Msg,
+) {
+    let more = TAG_MORE.frame(mut v, t)
+    let around = v.style(ui.Style { pad: ui.Insets.all(TAGS_PAD + 1.0) })
+    v.col("lines", ui.Box { style: around, gap: TAG_GAP }) { mut v =>
+        for line in 0..lines.starts.len() {
+            let end = if line + 1 < lines.starts.len() { lines.starts[line + 1] } else { lines.shown }
+            v.row_ix(line, ui.Box { h: .Fixed { pt: TAG_HEIGHT }, gap: TAG_GAP }) { mut v =>
+                for i in lines.starts[line]..end { draw_tag(mut v, t, tags[i], remove(i)) }
+                if end == lines.shown && end > lines.starts[line] && total > end {
+                    v.row("more", more) { mut v => text(mut v, t, "count", "+${grouped(total - end)}", TAG_LABEL) }
+                }
+            }
+        }
+    }
+}
 
 /// An `input` for a list of tags. Enter or a comma adds one, and Backspace in an empty field removes
 /// the last. Tags wrap at `width` points.
 pub fn tags_input<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: TagsState, width: f32, send: (move TagsEvent) -> Msg,
 ) {
-    let font = TAG_LABEL.style(t).font
-    let room = width - 2.0 * (TAGS_PAD + 1.0)
-    // The first tag of each line, and where the last line ends.
-    let lines: Vec<u64> = [0]
-    let used: f32 = 0.0
-    for i in 0..s.tags.len() {
-        let needed = v.measure_text(s.tags[i], font) + TAG_EXTRA
-        if used > 0.0 && used + needed > room { lines.push(i); used = 0.0 }
-        used += needed + TAG_GAP
+    let lines = TagLines.of(mut v, t, s.tags, width - 2.0 * (TAGS_PAD + 1.0), std.u64.MAX)
+    let after_tags = v.style(ui.Style { pad: lines.field_place() })
+    tags_frame(mut v, t, key, field, width, lines.height(), s.is_focused) { mut v =>
+        draw_tag_lines(mut v, t, s.tags, lines, s.tags.len(), { i => send(.Remove(i)) })
+        // Outside of the lines, so that it keeps its focus when it moves to another one.
+        v.row("at", ui.Box { style: after_tags }) { mut v => draw_tag_field(mut v, t, field, s, send) }
     }
-    if used > 0.0 && room - used < TAG_FIELD_MIN { lines.push(s.tags.len()); used = 0.0 }
-    let count = lines.len()
-    let height = count.to_f32() * (TAG_HEIGHT + TAG_GAP) - TAG_GAP + 2.0 * (TAGS_PAD + 1.0)
+}
 
-    let above = (count - 1).to_f32() * (TAG_HEIGHT + TAG_GAP)
-    let after_tags = v.style(ui.Style { pad: ui.Insets { left: used, top: above, right: 0.0, bottom: 0.0 } })
+/// The label, border and hint around a field with tags. `body` goes inside the border.
+fn tags_frame<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, width: f32, height: f32, is_focused: bool, body: (mut ui.View<Msg>) -> (),
+) {
     let frame = FIELD.frame(mut v, t)
-    let border = if !field.error.is_empty() { t.destructive_text } else if s.is_focused { t.ring } else { t.input }
-    let box_style = v.style(ui.Style { border: .Some(border), pad: ui.Insets.all(TAGS_PAD + 1.0), ..TAGS_BOX.style(t) })
+    let border = if !field.error.is_empty() { t.destructive_text } else if is_focused { t.ring } else { t.input }
+    let box_style = v.style(ui.Style { border: .Some(border), ..TAGS_BOX.style(t) })
     v.col(key, ui.Box { w: .Fixed { pt: width }, ..frame }) { mut v =>
-        if !field.label.is_empty() { text(mut v, t, "label", field.label, FIELD_LABEL) }
-        v.decorative()
-        v.stack("box", ui.Box { style: box_style, h: .Fixed { pt: height } }) { mut v =>
-            v.col("lines", ui.Box { gap: TAG_GAP }) { mut v =>
-                for line in 0..count {
-                    let end = if line + 1 < count { lines[line + 1] } else { s.tags.len() }
-                    v.row_ix(line, ui.Box { h: .Fixed { pt: TAG_HEIGHT }, gap: TAG_GAP }) { mut v =>
-                        for i in lines[line]..end { draw_tag(mut v, t, s.tags[i], send(.Remove(i))) }
-                    }
-                }
-            }
-            // Outside of the lines, so that it keeps its focus when it moves to another one.
-            v.row("at", ui.Box { style: after_tags }) { mut v => draw_tag_field(mut v, t, field, s, send) }
+        if !field.label.is_empty() {
+            text(mut v, t, "label", field.label, FIELD_LABEL)
+            v.decorative()
         }
+        v.stack("box", ui.Box { style: box_style, h: .Fixed { pt: height } }) { mut v => body(mut v) }
         if !field.error.is_empty() {
             text(mut v, t, "error", field.error, FIELD_ERROR)
         } else if !field.description.is_empty() {
@@ -122,13 +173,19 @@ priv fn draw_tag<Msg>(mut v: ui.View<Msg>, t: Theme, tag: str, move remove: Msg)
     }
 }
 
-priv fn draw_tag_field<Msg>(mut v: ui.View<Msg>, t: Theme, field: Field, s: TagsState, send: (move TagsEvent) -> Msg) {
+/// A text field without a border, as tall as a tag.
+fn tag_field_spec<Msg>(mut v: ui.View<Msg>, t: Theme, value: str) -> ui.FieldSpec {
     let style = v.style(ui.Style {
-        color: .Some(field_ink(t, s.text.value)), caret_ink: .Some(t.foreground), font: INPUT_TEXT.style(t).font
+        color: .Some(field_ink(t, value)), caret_ink: .Some(t.foreground), font: INPUT_TEXT.style(t).font
         bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(6.0, 3.0)
     })
+    ui.FieldSpec { h: .Fixed { pt: TAG_HEIGHT }, style }
+}
+
+priv fn draw_tag_field<Msg>(mut v: ui.View<Msg>, t: Theme, field: Field, s: TagsState, send: (move TagsEvent) -> Msg) {
+    let spec = tag_field_spec(mut v, t, s.text.value)
     let placeholder = if s.tags.is_empty() { field.placeholder } else { "" }
-    v.text_field("input", placeholder, s.text, ui.FieldSpec { h: .Fixed { pt: TAG_HEIGHT }, style }) { move change => send(.Edit(move change)) }
+    v.text_field("input", placeholder, s.text, spec) { move change => send(.Edit(move change)) }
     v.on_input_masked(ui.InputMask.of(.Focus).with(.Blur)) { move event => .Send(send(.Focused(event.kind is .Focus))) }
     v.describe_label(field.label)
     v.on_key(.Enter, ui.Mods {}, send(.Add))

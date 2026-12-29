@@ -1,0 +1,345 @@
+/// A field that searches a list of any length, for one value or several.
+namespace bloodyui
+
+/// What an `autocomplete` reports. Pass each one to `AutocompleteState.update`.
+pub enum AutocompleteEvent {
+    Edit(ui.FieldChange)
+    Open
+    Close
+    /// Moves the highlight by this many matches.
+    Move(i64)
+    /// The pointer moved onto the match at this position.
+    Point(u64)
+    /// Picks the highlighted match.
+    Run
+    /// Picks the match at this position, or takes it back when there can be several.
+    Pick(u64)
+    /// Takes back one of the picked values.
+    Remove(u64)
+    Clear
+    Focused(bool)
+    /// The wheel turned by this many points.
+    Scroll(f32)
+    /// The scrollbar was pressed or dragged.
+    Drag(ui.DragEvent)
+    /// Goes on with a search that is too long for one frame.
+    Search
+}
+
+/// The state of an `autocomplete`, which the app keeps.
+pub struct AutocompleteState {
+    /// The rows of the picked options, in the order they were picked.
+    pub picked: Vec<u64> = []
+    /// Whether there can be several.
+    pub is_multiple: bool = false
+    text: ui.TextField = ui.TextField {}
+    search: OptionSearch = OptionSearch {}
+    is_searching: bool = false
+    is_shown: bool = false
+    is_focused: bool = false
+    highlighted: u64 = 0
+    /// How many matches are above the first one in view. The part after the point is scrolled too.
+    top: f64 = 0.0
+    /// `top` when a drag of the scrollbar started.
+    drag_top: f64 = 0.0
+}
+
+priv const LIST_ROWS: u64 = 8
+priv const LIST_ROW: f32 = 32.0
+priv const LIST_PAD: f32 = 4.0
+priv const LIST_HEIGHT: f32 = 256.0
+
+pub fn AutocompleteState.is_open(s: AutocompleteState) -> bool { s.is_shown }
+
+/// Applies `event`. `o` is the list that the `autocomplete` shows. It can grow at any time:
+/// send `.Search` afterwards, so that an open list finds the new ones. `input` is the id of the
+/// `autocomplete`, for keyboard focus.
+pub fn AutocompleteState.update<Msg>(
+    mut s: AutocompleteState, move event: AutocompleteEvent, o: OptionList, input: ui.Id,
+    send: (move AutocompleteEvent) -> Msg, mut cmds: ui.Cmds<Msg>,
+) {
+    let field = input.child("box").child("at").child("input")
+    match move event {
+        .Edit(change) => {
+            if s.text.apply_change(change) != .Changed { return }
+            // Emptying the field of a single value takes the value back.
+            if !s.is_multiple && s.text.value.is_empty() { s.picked.clear() }
+            s.is_shown = true
+            let query = s.text.value.clone()
+            s.look_for(query)
+        }
+        .Open => {
+            if s.is_shown { return }
+            s.is_shown = true
+            s.look_for("")
+            s.text.select_all()
+            if !s.is_multiple && !s.picked.is_empty() {
+                s.highlighted = s.picked[0]
+                s.top = s.highlighted.to_f64()
+                s.scroll_to(o, s.top - 2.0)
+            }
+            cmds.focus(field)
+        }
+        .Close => s.close(o)
+        .Move(by) => {
+            if !s.is_shown { cmds.send(send(.Open)); return }
+            let count = s.search.count(o).to_i64()
+            if count == 0 { return }
+            let to = s.highlighted.to_i64() + by
+            // One step past an end goes to the other one, and a page stops there.
+            let is_step = by == 1 || by == -1
+            s.highlighted = (if to < 0 { if is_step { count - 1 } else { 0 } } else if to >= count { if is_step { 0 } else { count - 1 } } else { to }).to_u64()
+            let row = s.highlighted.to_f64()
+            let shown = LIST_ROWS.to_f64()
+            if row < s.top { s.scroll_to(o, row) } else if row + 1.0 > s.top + shown { s.scroll_to(o, row + 1.0 - shown) }
+        }
+        .Point(position) => s.highlighted = position
+        .Run => if s.is_shown { s.pick(o, s.highlighted); cmds.focus(field) }
+        .Pick(position) => { s.pick(o, position); cmds.focus(field) }
+        .Remove(index) => {
+            let _ = s.picked.remove(index) ?? 0
+            cmds.focus(field)
+        }
+        .Clear => {
+            s.picked.clear()
+            s.text.set("")
+            if s.is_shown { s.look_for("") }
+            cmds.focus(field)
+        }
+        .Focused(is_focused) => s.is_focused = is_focused
+        .Scroll(points) => s.scroll_to(o, s.top + (points / LIST_ROW).to_f64())
+        .Drag(pointer) => {
+            s.drag(o, pointer)
+            if pointer.kind is .End { cmds.focus(field) }
+        }
+        .Search => s.is_searching = false
+    }
+    s.go_on(o, send, mut cmds)
+}
+
+/// Starts over with another search.
+priv fn AutocompleteState.look_for(mut s: AutocompleteState, query: str) {
+    s.search = OptionSearch.of(query)
+    s.highlighted = 0
+    s.top = 0.0
+}
+
+/// Searches for a part of a frame, and asks to be called again if that wasn't all.
+priv fn AutocompleteState.go_on<Msg>(mut s: AutocompleteState, o: OptionList, send: (move AutocompleteEvent) -> Msg, mut cmds: ui.Cmds<Msg>) {
+    if !s.is_shown || s.is_searching || s.search.is_done(o) { return }
+    s.search.advance(o, SEARCH_STEP)
+    if s.search.is_done(o) { return }
+    s.is_searching = true
+    cmds.after(std.time.millis(1), send(.Search))
+}
+
+/// Closes the list, wherever the focus is.
+pub fn AutocompleteState.close(mut s: AutocompleteState, o: OptionList) {
+    if !s.is_shown { return }
+    s.is_shown = false
+    s.search = OptionSearch {}
+    s.write_picked(o)
+}
+
+/// Shows the picked value in the field, or nothing next to several.
+priv fn AutocompleteState.write_picked(mut s: AutocompleteState, o: OptionList) {
+    let shown = if s.is_multiple || s.picked.is_empty() { "" } else { o.label(s.picked[0]) }
+    if s.text.value != shown { s.text.set(shown) }
+}
+
+priv fn AutocompleteState.pick(mut s: AutocompleteState, o: OptionList, position: u64) {
+    if position >= s.search.count(o) { return }
+    let row = s.search.at(position)
+    if !s.is_multiple {
+        s.picked = [row]
+        s.close(o)
+        return
+    }
+    if s.picked.find_index({ picked => picked == row }) is .Some(index) {
+        let _ = s.picked.remove(index) ?? 0
+    } else { s.picked.push(row) }
+    // The list stays for more of the same search, and typing starts another one.
+    s.text.select_all()
+}
+
+/// Picks these rows from the app, instead of the current ones.
+pub fn AutocompleteState.set(mut s: AutocompleteState, o: OptionList, move picked: Vec<u64>) {
+    s.picked = move picked
+    s.write_picked(o)
+}
+
+priv fn AutocompleteState.scroll_to(mut s: AutocompleteState, o: OptionList, top: f64) {
+    let most = s.hidden_rows(o)
+    s.top = if top < 0.0 { 0.0 } else if top > most { most } else { top }
+}
+
+priv fn AutocompleteState.hidden_rows(s: AutocompleteState, o: OptionList) -> f64 {
+    let count = s.search.count(o)
+    if count > LIST_ROWS { (count - LIST_ROWS).to_f64() } else { 0.0 }
+}
+
+priv fn AutocompleteState.thumb(s: AutocompleteState, o: OptionList) -> Option<(f32, f32)> {
+    let hidden = s.hidden_rows(o)
+    if hidden == 0.0 { return .None }
+    // As shares of the hidden rows, since 32 bits can't tell millions of rows apart.
+    thumb_span(LIST_HEIGHT, (LIST_ROWS.to_f64() / hidden).to_f32() * LIST_HEIGHT, LIST_HEIGHT, (s.top / hidden).to_f32() * LIST_HEIGHT)
+}
+
+/// Follows the pointer on the scrollbar. A press next to the thumb brings it there first.
+priv fn AutocompleteState.drag(mut s: AutocompleteState, o: OptionList, event: ui.DragEvent) {
+    let .Some((at, length)) = s.thumb(o) else { return }
+    let room = (LIST_HEIGHT - 2.0 * THUMB_INSET - length).to_f64()
+    let hidden = s.hidden_rows(o)
+    if event.kind is .Start {
+        let y = event.y - event.rect.y
+        if y < at || y > at + length { s.scroll_to(o, (y - THUMB_INSET - length * 0.5).to_f64() / room * hidden) }
+        s.drag_top = s.top
+    } else if event.kind is .Move { s.scroll_to(o, s.drag_top + event.dy.to_f64() / room * hidden) }
+}
+
+priv const LIST_MENU: Class = css("w-full rounded-lg border bg-popover/90 backdrop-blur shadow-lg overflow-hidden")
+priv const LIST_ITEM: Class = css("w-full h-8 px-2 gap-2 items-center rounded-md")
+priv const LIST_ITEM_ACTIVE: Class = LIST_ITEM.with("bg-popover-accent")
+priv const LIST_LABEL: Class = css("w-full text-[13px] text-popover-foreground")
+priv const LIST_NOTE: Class = css("text-xs text-muted-foreground")
+priv const LIST_FOOTER: Class = css("w-full h-8 px-3 items-center")
+priv const LIST_CONTROLS: f32 = 52.0
+/// Lines of picked values before the rest is only counted.
+priv const PICKED_LINES: u64 = 3
+/// More picked values than ever fit in those lines.
+priv const PICKED_SHOWN: u64 = 48
+
+/// A field, `width` points wide, that searches `o`. Up, Down, Page Up and Page Down move
+/// through the matches, Enter picks one, and Escape closes the list. While `s.is_open()`, put a
+/// `click_away` behind it that sends `.Close`.
+pub fn autocomplete<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, field: Field, s: AutocompleteState, o: OptionList, width: f32,
+    send: (move AutocompleteEvent) -> Msg,
+) {
+    let tags: Vec<str> = []
+    if s.is_multiple {
+        for row in s.picked { if tags.len() < PICKED_SHOWN { tags.push(o.label(row)) } }
+    }
+    let lines = TagLines.of(mut v, t, tags, width - 2.0 * (TAGS_PAD + 1.0) - LIST_CONTROLS, PICKED_LINES)
+    let after_tags = v.style(ui.Style { pad: ui.Insets { right: LIST_CONTROLS + TAGS_PAD + 1.0, ..lines.field_place() } })
+    let around = v.style(ui.Style { pad: ui.Insets.all(TAGS_PAD + 1.0) })
+    let height = lines.height()
+    tags_frame(mut v, t, key, field, width, height, s.is_focused) { mut v =>
+        v.row("at", ui.Box { style: after_tags }) { mut v => draw_query(mut v, t, field, s, send) }
+        if !s.is_shown {
+            // A click anywhere opens the list, also between the values.
+            v.rect("cover", ui.Box { h: .Fill })
+            v.on_click(send(.Open))
+            v.decorative()
+        }
+        draw_tag_lines(mut v, t, tags, lines, s.picked.len(), { i => send(.Remove(i)) })
+        v.row("controls", ui.Box { style: around, h: .Fill, justify: .End, gap: 2.0 }) { mut v =>
+            if !s.picked.is_empty() { field_button(mut v, t, "clear", "Clear", .X, send(.Clear)) }
+            field_button(mut v, t, "open", "Options", .ChevronDown, if s.is_shown { send(.Close) } else { send(.Open) })
+        }
+        if s.is_shown { menu_below(mut v, t, LIST_MENU, height) { mut v => draw_options(mut v, t, s, o, send) } }
+    }
+}
+
+priv fn draw_query<Msg>(mut v: ui.View<Msg>, t: Theme, field: Field, s: AutocompleteState, send: (move AutocompleteEvent) -> Msg) {
+    let spec = tag_field_spec(mut v, t, s.text.value)
+    let placeholder = if s.picked.is_empty() { field.placeholder } else { "" }
+    let page = LIST_ROWS.to_i64()
+    v.text_field("input", placeholder, s.text, spec) { move change => send(.Edit(move change)) }
+    v.on_input_masked(ui.InputMask.of(.Focus).with(.Blur)) { move event => .Send(send(.Focused(event.kind is .Focus))) }
+    v.describe_label(field.label)
+    v.on_key(.Down, ui.Mods {}, send(.Move(1)))
+    v.on_key(.Up, ui.Mods {}, send(.Move(-1)))
+    v.on_key(.PageDown, ui.Mods {}, send(.Move(page)))
+    v.on_key(.PageUp, ui.Mods {}, send(.Move(-page)))
+    v.on_key(.Enter, ui.Mods {}, if s.is_shown { send(.Run) } else { send(.Open) })
+    if s.is_shown { v.on_key(.Escape, ui.Mods {}, send(.Close)) }
+    if s.is_multiple && s.text.value.is_empty() && !s.picked.is_empty() {
+        v.on_key(.Backspace, ui.Mods {}, send(.Remove(s.picked.len() - 1)))
+    }
+}
+
+priv fn draw_options<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: AutocompleteState, o: OptionList, send: (move AutocompleteEvent) -> Msg) {
+    let count = s.search.count(o)
+    let footer = LIST_FOOTER.frame(mut v, t)
+    if count > 0 { draw_option_list(mut v, t, s, o, count, send) }
+    let is_done = s.search.is_done(o)
+    let note = if count == 0 { if is_done { "No matches" } else { "Searching" } } else if count == 1 { "1 match" } else { "${grouped(count)} matches" }
+    if count > 0 { separator(mut v, t, "line") }
+    v.row("footer", footer) { mut v =>
+        text(mut v, t, "note", note, LIST_NOTE)
+        if is_done { v.describe_live_polite() }
+    }
+}
+
+/// The matches in view, on a strip that a clipped box shows a part of.
+priv fn draw_option_list<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: AutocompleteState, o: OptionList, count: u64, send: (move AutocompleteEvent) -> Msg,
+) {
+    let first = s.top.to_u64()
+    let beyond = (s.top - first.to_f64()).to_f32() * LIST_ROW
+    let end = if first + LIST_ROWS + 1 < count { first + LIST_ROWS + 1 } else { count }
+    let shown = if count < LIST_ROWS { count } else { LIST_ROWS }
+    let height = shown.to_f32() * LIST_ROW
+    let clip = v.style(ui.Style { clip_children: true })
+    let inset = v.style(ui.Style { pad: ui.Insets { left: LIST_PAD, top: 0.0, right: 12.0, bottom: 0.0 } })
+    let around = v.style(ui.Style { pad: ui.Insets.xy(0.0, LIST_PAD) })
+    let hidden = s.hidden_rows(o)
+    v.col("around", ui.Box { style: around }) { mut v =>
+        v.stack("list", ui.Box { style: clip, h: .Fixed { pt: height } }) { mut v =>
+            // Content taller than its parent sticks out at the top, where it is cut off.
+            v.col("above", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                v.col("strip", ui.Box { style: inset, h: .Fixed { pt: height + beyond } }) { mut v =>
+                    for position in first..end { draw_option(mut v, t, s, o, position, send) }
+                }
+            }
+            v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
+                match event.kind {
+                    .Wheel { dy, .. } => .Send(send(.Scroll(dy)))
+                    _ => .Pass
+                }
+            }
+            if hidden > 0.0 {
+                scroll_fades(mut v, t.popover, 12.0, s.top.to_f32() * LIST_ROW, (hidden - s.top).to_f32() * LIST_ROW)
+                draw_list_scrollbar(mut v, t, s, o, send)
+            }
+        }
+    }
+}
+
+priv fn draw_list_scrollbar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: AutocompleteState, o: OptionList, send: (move AutocompleteEvent) -> Msg) {
+    let .Some((top, length)) = s.thumb(o) else { return }
+    let thumb = v.style(thumb_style(t))
+    let place = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
+    v.row("side", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.rect("grip", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill })
+        v.on_drag { event => .Some(send(.Drag(event))) }
+        v.decorative()
+    }
+    // As wide as the list, so that the thumb shows while the pointer is anywhere over it.
+    v.col("track", ui.Box { style: place, h: .Fill, align: .End }) { mut v =>
+        v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: length } })
+        v.decorative()
+    }
+}
+
+priv fn draw_option<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: AutocompleteState, o: OptionList, position: u64, send: (move AutocompleteEvent) -> Msg,
+) {
+    let row = s.search.at(position)
+    let is_active = position == s.highlighted
+    let is_picked = s.picked.contains(row)
+    let frame = (if is_active { LIST_ITEM_ACTIVE } else { LIST_ITEM }).frame(mut v, t)
+    let label = o.label(row)
+    v.row_ix(position, frame) { mut v =>
+        v.on_click(send(.Pick(position)))
+        v.describe_label(label)
+        v.describe(if is_picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        text(mut v, t, "label", label, LIST_LABEL)
+        v.decorative()
+        if is_picked { icon(mut v, "check", .Check, 14.0, t.popover_foreground) }
+    }
+    if !is_active {
+        v.on_input_masked(ui.InputMask.of(.Move)) { move event => if event.kind is .Move { .Send(send(.Point(position))) } else { .Pass } }
+    }
+}

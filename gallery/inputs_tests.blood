@@ -219,3 +219,39 @@ test "tags are added by enter and commas, and removed by backspace and their but
     click(mut scene, mut s, box.child("lines").index(0).child("tag-design").child("remove"))
     assert s.inputs.labels.tags[0] == "accessibility"
 }
+
+test "people can be searched, picked and taken back one by one or all at once" {
+    let s = State {}
+    for i in 0..5000 { s.inputs.people.add(person(i)) }
+    s.inputs.loads_people = true
+    let scene = open_page(mut s, .Autocomplete)
+    let box = input_id(.Autocomplete, "Multiple", "members").child("box")
+    click(mut scene, mut s, box)
+    assert s.inputs.members.is_open()
+    type_text(mut scene, mut s, "104999")
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert s.inputs.members.picked == [4999]
+    // The list stays open, and typing starts another search.
+    type_text(mut scene, mut s, "100007")
+    let item = box.child("float").child("menu").child("around").child("list").child("above").child("strip").index(0)
+    click(mut scene, mut s, item)
+    assert s.inputs.members.picked == [4999, 7]
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert !s.inputs.members.is_open()
+    click(mut scene, mut s, box.child("lines").index(0).child("tag-${person(4999)}").child("remove"))
+    assert s.inputs.members.picked == [7]
+    click(mut scene, mut s, box.child("controls").child("clear"))
+    assert s.inputs.members.picked.is_empty()
+}
+
+test "only so many picked people show, and the rest are counted" {
+    let s = State {}
+    for i in 0..3000 { s.inputs.people.add(person(i)) }
+    s.inputs.loads_people = true
+    s.inputs.members.set(s.inputs.people, [i for i in 0..2000])
+    let scene = open_page(mut s, .Autocomplete)
+    let box = input_id(.Autocomplete, "Multiple", "members").child("box")
+    let .Some(rect) = scene.rect_of(box) else { assert false; return }
+    assert rect.h < 130.0
+    assert scene.rect_of(box.child("lines").index(2).child("more")) is .Some(_)
+}

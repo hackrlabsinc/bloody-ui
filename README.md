@@ -60,6 +60,15 @@ Start both date states with `bloodyui.today()`, and use `CalendarOptions` for th
 
 A `slider` has no state of its own. It sends you the new value, already on one of the steps in its `SliderOptions`.
 
+## Autocomplete
+
+`autocomplete` searches a list of any length, for one value or several. Your app owns two things:
+
+- An `OptionList` with the labels. Several fields can share it. Add to it whenever more options arrive, then send `.Search` so that an open list finds them.
+- An `AutocompleteState`, with the rows in `picked`. Set `is_multiple` to pick more than one. Each one gets its own remove button, and another button clears them all.
+
+People can type any words of a label in any order. Labels that start with the search come before the rest. A search takes at most a small part of each frame, so typing stays smooth: with a million labels, a search takes about 0.5 ms when few match and 5.5 ms when nearly all do. Uppercase and lowercase only match each other for A to Z.
+
 ## Menus and overlays
 
 Draw these in a stack that fills the window, from state your app keeps:

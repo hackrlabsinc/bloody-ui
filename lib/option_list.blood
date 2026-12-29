@@ -1,0 +1,123 @@
+/// Lists of labels that stay quick to search with millions of rows.
+namespace bloodyui
+
+/// The labels an `autocomplete` offers. They share one block of memory, so a search reads straight
+/// through it. Adding is cheap, also while someone searches.
+pub struct OptionList {
+    /// Every label, each followed by a line break.
+    text: str = ""
+    /// The same in lowercase, at the same places.
+    folded: str = ""
+    /// Where each label starts, and where the next one will.
+    starts: Vec<u32> = [0]
+}
+
+pub fn OptionList.of(labels: [str]) -> OptionList {
+    let list = OptionList {}
+    for label in labels { list.add(label) }
+    list
+}
+
+pub fn OptionList.len(o: OptionList) -> u64 { o.starts.len() - 1 }
+
+/// Adds a label, whose row is the number of labels before it. All labels together can take 4 GB.
+pub fn OptionList.add(mut o: OptionList, label: str) {
+    let line = if label.contains("\n") { label.replace("\n", " ") } else { label.clone() }
+    push_folded(mut o.folded, line)
+    o.folded.push("\n")
+    o.text.push(line)
+    o.text.push("\n")
+    o.starts.push(o.text.len().to_u32())
+}
+
+pub fn OptionList.label(o: OptionList, row: u64) -> str {
+    o.text[o.starts[row].to_u64()..o.starts[row + 1].to_u64() - 1].clone()
+}
+
+/// Appends `text` with its ASCII letters in lowercase, which keeps every byte in its place.
+priv fn push_folded(mut out: str, text: str) { out.push(std.text.ascii_lower_str(text)) }
+
+/// A search through an `OptionList`, which goes on where it stopped. Rows that are the query come
+/// first, then rows that start with it, then the rest, each in the order of the list.
+struct OptionSearch {
+    words: Vec<str> = []
+    /// The longest word, which rules out the most rows.
+    needle: str = ""
+    query: str = ""
+    row: u64 = 0
+    exact: Vec<u32> = []
+    first: Vec<u32> = []
+    rest: Vec<u32> = []
+}
+
+/// How much one step reads, in bytes, before it lets a frame through.
+const SEARCH_STEP: u64 = 4_000_000
+/// What checking a row costs, compared to reading a byte.
+priv const ROW_COST: u64 = 32
+
+fn OptionSearch.of(query: str) -> OptionSearch {
+    let folded = std.text.ascii_lower_str(query.trim())
+    let search = OptionSearch { query: folded.clone() }
+    for word in folded.split(" ") {
+        if word.is_empty() { continue }
+        if word.len() > search.needle.len() { search.needle = word.clone() }
+        search.words.push(word.clone())
+    }
+    search
+}
+
+fn OptionSearch.is_done(s: OptionSearch, o: OptionList) -> bool { s.needle.is_empty() || s.row >= o.len() }
+
+/// How many rows match so far.
+fn OptionSearch.count(s: OptionSearch, o: OptionList) -> u64 {
+    if s.needle.is_empty() { o.len() } else { s.exact.len() + s.first.len() + s.rest.len() }
+}
+
+/// The row at `position` among the matches.
+fn OptionSearch.at(s: OptionSearch, position: u64) -> u64 {
+    if s.needle.is_empty() { return position }
+    let i = position
+    if i < s.exact.len() { return s.exact[i].to_u64() }
+    i -= s.exact.len()
+    if i < s.first.len() { return s.first[i].to_u64() }
+    s.rest[i - s.first.len()].to_u64()
+}
+
+/// Searches on for about `budget` bytes.
+fn OptionSearch.advance(mut s: OptionSearch, o: OptionList, budget: u64) {
+    if s.is_done(o) { return }
+    let from = o.starts[s.row].to_u64()
+    let at = from
+    let row = s.row
+    let checked: u64 = 0
+    let stop = if o.folded.len() - from > budget { from + budget } else { o.folded.len() }
+    while at < stop {
+        if at - from + checked * ROW_COST > budget { break }
+        let .Some(hit) = std.text.find_sub_in(o.folded, at, stop, s.needle) else {
+            at = stop
+            break
+        }
+        while o.starts[row + 1].to_u64() <= hit { row += 1 }
+        let start = o.starts[row].to_u64()
+        let end = o.starts[row + 1].to_u64() - 1
+        checked += 1
+        if has_words(o.folded, start, end, s.words, s.needle) {
+            if !o.folded.matches_at(start, s.query) { s.rest.push(row.to_u32()) }
+            else if end - start == s.query.len() { s.exact.push(row.to_u32()) }
+            else { s.first.push(row.to_u32()) }
+        }
+        row += 1
+        at = end + 1
+    }
+    // A match can cross `stop`, so the row there is read again.
+    while row < o.len() && o.starts[row + 1].to_u64() <= at { row += 1 }
+    s.row = row
+}
+
+priv fn has_words(text: str, start: u64, end: u64, words: [str], known: str) -> bool {
+    if words.len() == 1 { return true }
+    for word in words {
+        if word != known && std.text.find_sub_in(text, start, end, word) is .None { return false }
+    }
+    true
+}

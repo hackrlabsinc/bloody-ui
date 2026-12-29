@@ -1,0 +1,37 @@
+namespace bloodyui
+
+fn labels_found(o: OptionList, query: str, budget: u64) -> Vec<str> {
+    let search = OptionSearch.of(query)
+    while !search.is_done(o) { search.advance(o, budget) }
+    [o.label(search.at(i)) for i in 0..search.count(o)]
+}
+
+test "a search has exact matches first, then those that start with it" {
+    let o = OptionList.of(["Newark", "New York", "Renew", "New", "York"])
+    assert labels_found(o, "new", 1000) == ["New", "Newark", "New York", "Renew"]
+    assert labels_found(o, " YORK new", 1000) == ["New York"]
+    assert labels_found(o, "", 1000).len() == 5
+    assert labels_found(o, "w n", 1000).len() == 4
+    assert labels_found(o, "paris", 1000) == []
+}
+
+test "a search in small steps finds the same rows, also across labels" {
+    let o = OptionList {}
+    for i in 0..3000 { o.add("Row number ${i}") }
+    let all = labels_found(o, "ber 29", 1_000_000)
+    assert all.len() == 159
+    assert labels_found(o, "ber 29", 40) == all
+    // A match never spans two rows.
+    assert labels_found(o, "0row", 40) == []
+}
+
+test "rows added during a search are searched too" {
+    let o = OptionList.of(["Ada"])
+    let search = OptionSearch.of("a")
+    search.advance(o, 1000)
+    assert search.is_done(o)
+    o.add("Grace")
+    assert !search.is_done(o)
+    search.advance(o, 1000)
+    assert search.count(o) == 2
+}

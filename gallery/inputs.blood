@@ -21,6 +21,10 @@ pub enum InputMsg {
     Labels(bloodyui.TagsEvent)
     Volume(f32)
     Rate(f32)
+    Owner(bloodyui.AutocompleteEvent)
+    Members(bloodyui.AutocompleteEvent)
+    /// Adds some more people to the list, as if they came from a server.
+    LoadPeople
     CloseMenus
 }
 
@@ -43,6 +47,11 @@ pub struct Inputs {
     pub start: bloodyui.TimeState = bloodyui.TimeState.of(.Some(570), false)
     pub alarm: bloodyui.TimeState = bloodyui.TimeState.of(.Some(1290), true)
     pub labels: bloodyui.TagsState = bloodyui.TagsState { tags: ["design", "accessibility", "windows"] }
+    /// Both autocompletes search this list.
+    pub people: bloodyui.OptionList = bloodyui.OptionList {}
+    pub loads_people: bool = false
+    pub owner: bloodyui.AutocompleteState = bloodyui.AutocompleteState {}
+    pub members: bloodyui.AutocompleteState = bloodyui.AutocompleteState { is_multiple: true }
     pub volume: f32 = 40.0
     pub rate: f32 = 4.5
 }
@@ -57,7 +66,10 @@ fn Inputs.start_on(mut s: Inputs, today: std.time.Date) {
     s.period.update(.Preset(.LastDays(7)))
 }
 
-fn Inputs.has_menu(s: Inputs) -> bool { s.phone.is_open() || s.due.is_open() || s.trip.is_open() || s.period.is_open() || s.start.is_open() || s.alarm.is_open() }
+fn Inputs.has_menu(s: Inputs) -> bool {
+    s.phone.is_open() || s.due.is_open() || s.trip.is_open() || s.period.is_open() || s.start.is_open() || s.alarm.is_open()
+        || s.owner.is_open() || s.members.is_open()
+}
 
 fn Inputs.close_menus(mut s: Inputs) {
     s.phone.close_menu()
@@ -66,6 +78,8 @@ fn Inputs.close_menus(mut s: Inputs) {
     s.period.update(.Close)
     s.start.close_menu()
     s.alarm.close_menu()
+    s.owner.close(s.people)
+    s.members.close(s.people)
 }
 
 /// The code that the gallery accepts.
@@ -90,10 +104,34 @@ fn Inputs.update(mut s: Inputs, move msg: InputMsg, mut cmds: ui.Cmds<Msg>) {
         .Labels(event) => s.labels.update(move event)
         .Volume(volume) => s.volume = volume
         .Rate(rate) => s.rate = rate
+        .Owner(event) => {
+            s.load_people(mut cmds)
+            let id = input_id(.Autocomplete, "Single", "owner")
+            s.owner.update(move event, s.people, id, { move event => Msg.Inputs(.Owner(move event)) }, mut cmds)
+        }
+        .Members(event) => {
+            s.load_people(mut cmds)
+            let id = input_id(.Autocomplete, "Multiple", "members")
+            s.members.update(move event, s.people, id, { move event => Msg.Inputs(.Members(move event)) }, mut cmds)
+        }
+        .LoadPeople => {
+            let from = s.people.len()
+            for i in from..from + PEOPLE_AT_ONCE { s.people.add(person(i)) }
+            cmds.send(.Inputs(.Owner(.Search)))
+            cmds.send(.Inputs(.Members(.Search)))
+            if s.people.len() < PEOPLE { cmds.after(std.time.millis(1), .Inputs(.LoadPeople)) }
+        }
         .CloseMenus => s.close_menus()
         .Code(event) => { let _ = s.code.update(move event, input_id(.CodeInput, "Code", "code"), mut cmds) }
         .Pin(event) => { let _ = s.pin.update(move event, input_id(.CodeInput, "Four digits", "pin"), mut cmds) }
     }
+}
+
+/// Starts loading people when the first list opens.
+fn Inputs.load_people(mut s: Inputs, mut cmds: ui.Cmds<Msg>) {
+    if s.loads_people { return }
+    s.loads_people = true
+    cmds.send(.Inputs(.LoadPeople))
 }
 
 fn input_id(page: Page, title: str, key: str) -> ui.Id { page_column(page).child(title).child("preview").child("form").child(key) }
@@ -238,6 +276,21 @@ fn draw_tags_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let labels = bloodyui.Field { label: "Labels", placeholder: "Add labels" }
     example(mut v, t, "Default") { mut v =>
         bloodyui.tags_input(mut v, t, "labels", labels, s.labels, 320.0, { move event => .Inputs(.Labels(move event)) })
+    }
+}
+
+fn draw_autocomplete_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let owner = bloodyui.Field { label: "Owner", placeholder: "Search a million people" }
+    example(mut v, t, "Single") { mut v =>
+        v.col("form", ui.Box {}) { mut v =>
+            bloodyui.autocomplete(mut v, t, "owner", owner, s.owner, s.people, 320.0, { move event => .Inputs(.Owner(move event)) })
+        }
+    }
+    let members = bloodyui.Field { label: "Members", placeholder: "Add people" }
+    example(mut v, t, "Multiple") { mut v =>
+        v.col("form", ui.Box {}) { mut v =>
+            bloodyui.autocomplete(mut v, t, "members", members, s.members, s.people, 400.0, { move event => .Inputs(.Members(move event)) })
+        }
     }
 }
 
