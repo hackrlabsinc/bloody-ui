@@ -15,6 +15,7 @@
     blood-nix,
   }: let
     inherit (nixpkgs) lib;
+    version = lib.head (builtins.match ".*\n    version: \"([^\"]+)\".*" (builtins.readFile ./lib/package.blood));
     forAllSystems = lib.genAttrs (builtins.attrNames blood-nix.packages);
 
     # What a build or shell needs to compile Blood's `ui` package.
@@ -75,7 +76,7 @@
     in {
       default = blood-nix.lib.${system}.buildBloodPackage ({
           pname = "bloodyui-gallery";
-          version = "0.1.0";
+          inherit version;
           src = ./.;
           entry = "gallery.main";
           doLint = true;
@@ -94,7 +95,7 @@
       site =
         (blood-nix.lib.${system}.buildBloodPackage {
           pname = "bloodyui-site";
-          version = "0.1.0";
+          inherit version;
           src = ./.;
           emit = "cdylib";
           target = "wasm32-unknown-unknown";

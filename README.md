@@ -235,6 +235,16 @@ blood run gallery.main
 
 After you change a file in `gallery/samples`, run `blood run gallery.samples.main` from the root of the checkout. It copies the examples into the gallery, and a test fails until you do.
 
+## Release a version
+
+Versions follow [Semantic Versioning](https://semver.org). A new version of Blood is a breaking change, because apps have to move to it too.
+
+1. Move the notes under `Unreleased` in `CHANGELOG.md` to the new version, and update the links at the end.
+2. Set the version in `lib/package.blood` and `gallery/package.blood`.
+3. Run `nix flake check`, commit, and push a tag such as `v1.0.0`.
+
+Add notes to `Unreleased` with each change that matters to people who use the library.
+
 ## Update Blood
 
 1. Change `toolchain` in `workspace.blood`, and the version in this file.

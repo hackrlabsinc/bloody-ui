@@ -1,7 +1,7 @@
 /// Components for apps built with Blood's `ui` package.
 Package {
     name: "bloodyui"
-    version: "0.1.0"
+    version: "1.0.0"
     caps: []
     deps: [
         Dep { name: "motion", source: .Blood }

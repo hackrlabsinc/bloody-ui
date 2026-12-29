@@ -1,0 +1,31 @@
+# Changelog
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-29
+
+First release, for Blood 0.0.26.
+
+### Added
+
+- Utility classes, parsed at compile time with `css`, and light and dark themes.
+- Buttons, checkboxes, radio groups, switches, selects and sliders.
+- Text, search, password, number, phone and one-time code inputs, a text area, and a tags input.
+- Date, date range and time pickers.
+- An autocomplete that stays smooth with a million options.
+- A data table that sorts, filters, selects, pages and expands rows, with rows and columns you can drag.
+- A sidebar that resizes, collapses to icons, hides and floats.
+- Dialogs, tooltips, toasts, and a command menu on Ctrl+K, or ⌘K on a Mac.
+- Tabs, collapsibles, cards, alerts, badges, avatars, progress bars, spinners, skeletons and keyboard keys.
+- Scroll areas with a floating scrollbar and faded edges.
+- Code blocks with highlighting for Blood, and a copy button.
+- All 2,212 icons of Lucide 1.96.0.
+- Blur behind overlays, and of the desktop behind the window.
+- `bloodyui.run`, which adds text selection, cursors, scrollbars and window dragging to `ui.run`.
+- A host that runs an app in the browser, with WebGPU or WebGL2.
+- A gallery of every component with example code, also at [bloodyui.com](https://bloodyui.com).
+
+[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/hackrlabsinc/bloody-ui/releases/tag/v1.0.0
