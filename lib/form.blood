@@ -188,7 +188,8 @@ pub fn select<Msg>(
             }
             v.describe_label(label)
             v.describe(if is_open { ui.EXPANDED } else { 0 }, options[selected])
-            text(mut v, t, "value", options[selected], CHOICE_LABEL)
+            let is_hovered = v.hover_within(v.scope_id())
+            v.row("value", ui.Box {}) { mut v => fading_text(mut v, t, "text", options[selected], CHOICE_LABEL, is_hovered) }
             v.decorative()
             icon(mut v, "chevron", .ChevronDown, 14.0, t.muted_foreground)
         }
@@ -208,7 +209,8 @@ pub fn select<Msg>(
                             v.on_click(pick(i))
                             v.describe_label(options[i])
                             v.describe(if i == selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-                            text(mut v, t, "label", options[i], CHOICE_LABEL)
+                            let is_hovered = v.hover_within(v.scope_id())
+                            v.row("label", ui.Box {}) { mut v => fading_text(mut v, t, "text", options[i], CHOICE_LABEL, is_hovered) }
                             v.decorative()
                             if i == selected { icon(mut v, "check", .Check, 14.0, t.foreground) }
                         }

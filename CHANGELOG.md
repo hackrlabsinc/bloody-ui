@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-29
+
 ### Added
 
 - `menu`, for menus from a button or at the pointer, with icons, shortcuts, checks and menus inside menus. `menu_bar` is a row of them.
@@ -20,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The number of a `slider_row` has room for seven characters, such as `-10.23`.
+
+### Fixed
+
+- A long label in a `select` stays on one line and fades out at the end, instead of wrapping.
 
 ## [1.1.0] - 2026-12-29
 
@@ -64,6 +70,7 @@ First release, for Blood 0.0.26.
 - A host that runs an app in the browser, with WebGPU or WebGL2.
 - A gallery of every component with example code, also at [bloodyui.com](https://bloodyui.com).
 
-[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/hackrlabsinc/bloody-ui/releases/tag/v1.0.0
