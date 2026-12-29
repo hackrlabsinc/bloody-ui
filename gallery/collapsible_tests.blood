@@ -1,0 +1,54 @@
+namespace gallery
+
+priv fn question(i: u64) -> ui.Id { on_page(.Collapsible, ["One at a time", "preview", "questions"]).child("question-${i}") }
+
+/// Draws the next frame like `run`, 16 ms later.
+priv fn next_frame(mut scene: ui.Scene<Msg>, mut s: State) {
+    scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
+    step(mut scene, s)
+    bloodyui.measure_expandables(mut scene)
+}
+
+priv fn height_of(scene: ui.Scene<Msg>, id: ui.Id) -> f32 {
+    if scene.rect_of(id) is .Some(rect) { rect.h } else { 0.0 }
+}
+
+test "a collapsible opens and closes in small steps" {
+    let s = State { question: .None }
+    let scene = open_page(mut s, .Collapsible)
+    next_frame(mut scene, mut s)
+    let closed = height_of(scene, question(0))
+    scene.input_with(mut s, .Activate { id: question(0).child("title") }, draw, on)
+    assert s.question == .Some(0)
+    let last = closed
+    let steps: u64 = 0
+    for _ in 0..40 {
+        next_frame(mut scene, mut s)
+        let height = height_of(scene, question(0))
+        assert height >= last && height - last < 20.0
+        if height > last { steps += 1 }
+        last = height
+    }
+    // The whole answer shows, which takes more than one line, and it took many frames.
+    let open = last
+    assert open > closed + 40.0 && steps > 6
+    scene.input_with(mut s, .Activate { id: question(0).child("title") }, draw, on)
+    for _ in 0..40 {
+        next_frame(mut scene, mut s)
+        let height = height_of(scene, question(0))
+        assert height <= last && last - height < 20.0
+        last = height
+    }
+    assert last == closed
+}
+
+test "only one question is open, and a closed one isn't drawn" {
+    let s = State {}
+    let scene = open_page(mut s, .Collapsible)
+    let answer = question(0).child("body").child("clip")
+    assert scene.rect_of(answer) is .Some(_)
+    scene.input_with(mut s, .Activate { id: question(1).child("title") }, draw, on)
+    for _ in 0..40 { next_frame(mut scene, mut s) }
+    assert s.question == .Some(1)
+    assert scene.rect_of(answer) is .None && scene.rect_of(question(1).child("body").child("clip")) is .Some(_)
+}

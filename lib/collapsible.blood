@@ -1,0 +1,76 @@
+/// Content that opens and closes below its title. The app owns whether it is open.
+namespace bloodyui
+
+priv const COLLAPSIBLE: Class = css("w-full")
+priv const COLLAPSIBLE_TITLE: Class = css("w-full min-h-9 py-2 gap-2 items-center rounded-md")
+priv const COLLAPSIBLE_LABEL: Class = css("w-full text-[13px] font-medium")
+priv const COLLAPSIBLE_BODY: Class = css("w-full pb-3")
+
+/// `run` finds the content of an `expandable` by this key, and remembers its height under the other.
+priv const EXPANDABLE: str = "bloodyui-expandable"
+priv const EXPANDABLE_HEIGHT: str = "bloodyui-expandable-height"
+
+/// A title that shows or hides `body` below it. Clicking the title sends `toggle`.
+pub fn collapsible<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, title: str, is_open: bool, move toggle: Msg, body: (mut ui.View<Msg>) -> (),
+) {
+    let frame = COLLAPSIBLE.frame(mut v, t)
+    let row = COLLAPSIBLE_TITLE.frame(mut v, t)
+    v.col(key, frame) { mut v =>
+        let is_hovered = v.hover_within(v.scope_id().child("title"))
+        v.row("title", row) { mut v =>
+            v.on_click(move toggle)
+            v.describe_label(title)
+            v.describe(if is_open { ui.EXPANDED } else { 0 }, "")
+            text(mut v, t, "label", title, COLLAPSIBLE_LABEL)
+            v.decorative()
+            let turned = progress_to(mut v, "turned", is_open)
+            // Down while closed, and up while open.
+            turning_chevron(mut v, "icon", 16.0, if is_hovered { t.foreground } else { t.muted_foreground }, 1.0 - 2.0 * turned)
+        }
+        expandable(mut v, "body", is_open) { mut v =>
+            let content = COLLAPSIBLE_BODY.frame(mut v, t)
+            v.col("content", content) { mut v => body(mut v) }
+        }
+    }
+}
+
+/// The part of a `collapsible` that opens and closes, for a title or button of your own. It can hold
+/// anything of any height, and what is below it moves along. While closed, `body` isn't drawn.
+pub fn expandable<Msg>(mut v: ui.View<Msg>, key: str, is_open: bool, body: (mut ui.View<Msg>) -> ()) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.col(key, ui.Box { style: clip }) { mut v =>
+        let openness = progress_to(mut v, "openness", is_open)
+        if openness == 0.0 { return }
+        let faded = v.style(ui.Style { opacity: openness })
+        // Asking for the height that is already there keeps it.
+        let id = v.scope_id().child(EXPANDABLE_HEIGHT)
+        let known = height_in(v.springs, id)
+        let height = v.spring(EXPANDABLE_HEIGHT, known, motion.SNAP)
+        let sizing: ui.Sizing = if openness == 1.0 { .Hug } else { .Fixed { pt: height * openness } }
+        v.col("clip", ui.Box { style: clip, h: sizing }) { mut v =>
+            v.col(EXPANDABLE, ui.Box { style: faded }) { mut v => body(mut v) }
+        }
+    }
+}
+
+/// The remembered height under `id`, or 0 before the content was laid out for the first time.
+priv fn height_in(springs: ui.engine.SpringBook, id: ui.Id) -> f32 {
+    for spring in springs.items { if spring.id == id { return spring.track.sample(0).x } }
+    0.0
+}
+
+/// Remembers how tall the content of each `expandable` is, for the next frame. A view can't know
+/// before its layout. Call it after every rebuild.
+fn measure_expandables<Msg>(mut scene: ui.Scene<Msg>) {
+    for i in 0..scene.slab.v.decl.id.len() {
+        let clip = scene.slab.v.decl.parent[i].to_u64()
+        if clip >= i || scene.slab.v.decl.id[i] != scene.slab.v.decl.id[clip].child(EXPANDABLE) { continue }
+        let outer = scene.slab.v.decl.parent[clip].to_u64()
+        let id = scene.slab.v.decl.id[outer].child(EXPANDABLE_HEIGHT)
+        let height = scene.slab.laid.target[i].h
+        for spring in mut scene.slab.v.springs.items {
+            if spring.id == id { spring.track = ui.motion.Track.rest(height) }
+        }
+    }
+}

@@ -106,6 +106,12 @@ Keep a `SidebarState` and pass each `SidebarEvent` to its `update`:
 
 Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_item`. They get the `SidebarLook` that fades their labels when only the icons fit.
 
+## Collapsible
+
+`collapsible` shows or hides content below a title. Your app keeps whether it is open, and flips that on the message it sends. To let only one of a list open at a time, keep the index of the open one instead.
+
+For a button or title of your own, draw the content in an `expandable`. It can have any height, and slides open and closed when the app runs with `bloodyui.run`.
+
 ## Window blur
 
 `window_blur` shows the blurred desktop behind a large surface, such as a sidebar, a navbar or the whole page. Draw it first in a stack that fills the surface, with a color and how much that covers the desktop:

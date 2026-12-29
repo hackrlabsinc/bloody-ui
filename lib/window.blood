@@ -123,6 +123,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
                 skeletons.collect(scene)
                 fading_texts.collect(scene)
                 window_blur.collect(scene)
+                measure_expandables(mut scene)
             }
             // Before the scrollbars, whose fades depend on it.
             window_blur.place(mut window, mut scene)

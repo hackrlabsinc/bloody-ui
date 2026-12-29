@@ -112,6 +112,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.badge(mut v, t, "destructive", "Failed", .Destructive)
         }
         .Card => draw_card_page(s, mut v, t)
+        .Collapsible => draw_collapsible_page(s, mut v, t)
         .Kbd => example_row(mut v, t, "Keys") { mut v =>
             bloodyui.kbd(mut v, t, "ctrl", "Ctrl")
             bloodyui.kbd(mut v, t, "k", "K")
@@ -330,6 +331,55 @@ fn draw_card_page(_s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.progress(mut v, t, "seats", "Seats used", 0.7)
             bloodyui.button(mut v, t, "add", "Add seats", bloodyui.ButtonOptions { variant: .Outline, size: .Small }, .Press)
         }
+    }
+}
+
+const QUESTIONS: [(str, str); 3] = [
+    ("When do payouts arrive?", "Payouts arrive within two business days. The first one to a new account can take three, because your bank confirms the account first."),
+    ("Can I change my plan later?", "Yes. An upgrade starts right away and you pay the difference. A downgrade starts with your next invoice."),
+    ("Who can see my invoices?", "Owners and admins of your workspace."),
+]
+const MEMBERS: [(str, str); 5] = [("Ada Lovelace", "AL"), ("Grace Hopper", "GH"), ("Alan Turing", "AT"), ("Katherine Johnson", "KJ"), ("Edsger Dijkstra", "ED")]
+const FIRST_MEMBERS: u64 = 2
+
+fn draw_collapsible_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example(mut v, t, "Default") { mut v =>
+        bloodyui.collapsible(mut v, t, "details", "Payment details", s.is_details_open, .ToggleDetails) { mut v =>
+            v.col("rows", ui.Box { gap: 8.0 }) { mut v =>
+                bloodyui.text(mut v, t, "bank", "First National, account ending in 4821", BODY_MUTED)
+                bloodyui.text(mut v, t, "schedule", "Paid out every Friday", BODY_MUTED)
+                bloodyui.badge(mut v, t, "status", "Verified", .Success)
+            }
+        }
+    }
+    example(mut v, t, "One at a time") { mut v =>
+        v.col("questions", ui.Box {}) { mut v =>
+            for i in 0..QUESTIONS.len() {
+                let (question, answer) = QUESTIONS[i]
+                if i > 0 { bloodyui.separator(mut v, t, "line-${i}") }
+                bloodyui.collapsible(mut v, t, "question-${i}", question, s.question == .Some(i), .ToggleQuestion(i)) { mut v =>
+                    bloodyui.text(mut v, t, "answer", answer, BODY_MUTED)
+                }
+            }
+        }
+    }
+    example(mut v, t, "Custom button") { mut v =>
+        v.col("members", ui.Box {}) { mut v =>
+            for i in 0..FIRST_MEMBERS { draw_member(mut v, t, i) }
+            bloodyui.expandable(mut v, "rest", s.shows_all_members) { mut v =>
+                for i in FIRST_MEMBERS..MEMBERS.len() { draw_member(mut v, t, i) }
+            }
+        }
+        let label = if s.shows_all_members { "Show less" } else { "Show ${MEMBERS.len() - FIRST_MEMBERS} more" }
+        bloodyui.button(mut v, t, "more", label, bloodyui.ButtonOptions { variant: .Outline, size: .Small }, .ToggleMembers)
+    }
+}
+
+fn draw_member(mut v: ui.View<Msg>, t: bloodyui.Theme, i: u64) {
+    let (name, initials) = MEMBERS[i]
+    v.row(name, ui.Box { h: .Fixed { pt: 36.0 }, gap: 10.0, align: .Center }) { mut v =>
+        bloodyui.avatar(mut v, t, "avatar", name, initials, 24.0)
+        bloodyui.text(mut v, t, "name", name, BODY)
     }
 }
 

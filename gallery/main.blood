@@ -30,6 +30,9 @@ pub enum Msg {
     ToggleSidebarFloat
     SetSidebarOpacity(f32)
     SetPageOpacity(f32)
+    ToggleDetails
+    ToggleQuestion(u64)
+    ToggleMembers
     StepSetup { is_forward: bool }
     Command(bloodyui.CommandEvent)
     Invoices(bloodyui.TableEvent)
@@ -49,6 +52,10 @@ pub struct State {
     pub select: u64 = 1
     pub is_select_open: bool = false
     pub tab: u64 = 0
+    pub is_details_open: bool = false
+    /// The open question, as only one of them opens at a time.
+    pub question: Option<u64> = .Some(0)
+    pub shows_all_members: bool = false
     pub inputs: Inputs = Inputs {}
     pub has_dialog: bool = false
     pub toast_corner: u64 = 3
@@ -186,6 +193,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .PickTab(index) => s.tab = index
         .Inputs(edit) => s.inputs.update(move edit, mut cmds)
         .SetSidebarOpacity(opacity) => s.nav.opacity = opacity
+        .ToggleDetails => s.is_details_open = !s.is_details_open
+        .ToggleQuestion(i) => s.question = if s.question == .Some(i) { .None } else { .Some(i) }
+        .ToggleMembers => s.shows_all_members = !s.shows_all_members
         .SetPageOpacity(opacity) => s.page_opacity = opacity
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .PickToastCorner(index) => s.toast_corner = index
