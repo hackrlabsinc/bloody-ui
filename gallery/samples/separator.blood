@@ -1,0 +1,11 @@
+namespace gallery.samples.separator
+
+const NAME: bloodyui.Class = bloodyui.css("text-sm")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("accounts", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.text(mut v, t, "checking", "Checking", NAME)
+        bloodyui.separator(mut v, t, "line")
+        bloodyui.text(mut v, t, "savings", "Savings", NAME)
+    }
+}

@@ -1,0 +1,282 @@
+/// Blocks of Blood code, and buttons that copy text.
+namespace bloodyui
+
+/// Whether a `copy_button` has just copied its text.
+@derive(Copy)
+pub struct CopyState {
+    copies: u64 = 0
+    is_done: bool = false
+}
+
+@derive(Copy)
+pub enum CopyEvent {
+    Copy
+    /// Some time after the copy with this number, the button goes back to normal.
+    Rest(u64)
+}
+
+priv const COPIED_MS: i64 = 1600
+
+pub fn CopyState.update<Msg>(mut s: CopyState, event: CopyEvent, send: (CopyEvent) -> Msg, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Copy => {
+            s.copies += 1
+            s.is_done = true
+            cmds.after(std.time.millis(COPIED_MS), send(.Rest(s.copies)))
+        }
+        .Rest(copy) => if copy == s.copies { s.is_done = false }
+    }
+}
+
+/// `run` copies the text of a node with one of these keys when it appears. They take turns, so that
+/// a second click copies again.
+priv const COPY_MARKERS: [str; 2] = ["bloodyui-copy-even", "bloodyui-copy-odd"]
+
+/// A button that copies `value`, and says so for a moment. Its icon and label are its own. The app
+/// has to run with `run`.
+pub fn copy_button<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, value: str, options: ButtonOptions, s: CopyState, send: (CopyEvent) -> Msg,
+) {
+    let shown = ButtonOptions { icon: .Some(if s.is_done { .Check } else { .Copy }), ..options }
+    v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        // Wide enough for both labels, so that nothing moves when they change.
+        let width: Length = .Points(button_width(mut v, "Copied", options.size))
+        draw_label_button(mut v, t, "button", if s.is_done { "Copied" } else { "Copy" }, width, shown, send(.Copy))
+        if s.is_done {
+            v.spacer(COPY_MARKERS[s.copies % 2], .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+            v.decorative()
+            v.describe(0, value)
+        }
+    }
+}
+
+/// The copies that `run` already made of the buttons in view.
+struct Copies { made: Vec<ui.Id> = [] }
+
+/// The text to copy since the last frame, if any. Call it after every rebuild.
+fn Copies.next<Msg>(mut c: Copies, scene: ui.Scene<Msg>) -> Option<str> {
+    let decl = scene.slab.v.decl
+    let shown: Vec<ui.Id> = []
+    let copied: Option<str> = .None
+    for mark in decl.marks {
+        if mark.value_len == 0 { continue }
+        let row = mark.node.to_u64()
+        let parent = decl.id[decl.parent[row].to_u64()]
+        let id = decl.id[row]
+        if id != parent.child(COPY_MARKERS[0]) && id != parent.child(COPY_MARKERS[1]) { continue }
+        shown.push(id)
+        if c.made.contains(id) { continue }
+        let at = mark.value_at.to_u64()
+        copied = .Some(std.text.from_utf8_lossy(decl.bytes.view_of()[at..at + mark.value_len.to_u64()]))
+    }
+    c.made = move shown
+    move copied
+}
+
+/// Whether a `code_block` is open, and its copy button.
+@derive(Copy)
+pub struct CodeBlockState {
+    pub is_open: bool = false
+    pub copy: CopyState = CopyState {}
+}
+
+@derive(Copy)
+pub enum CodeBlockEvent {
+    Toggle
+    Copy(CopyEvent)
+}
+
+pub fn CodeBlockState.update<Msg>(mut s: CodeBlockState, event: CodeBlockEvent, send: (CodeBlockEvent) -> Msg, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Toggle => s.is_open = !s.is_open
+        .Copy(copy) => s.copy.update(copy, { copy => send(.Copy(copy)) }, mut cmds)
+    }
+}
+
+priv const CODE_BLOCK: Class = css("w-full rounded-xl border bg-card overflow-hidden")
+priv const CODE_HEADER: Class = css("w-full h-14 pl-4 pr-2 gap-3 items-center")
+priv const CODE_TITLE_ROW: Class = css("w-full h-10 gap-2.5 items-center rounded-md")
+priv const CODE_TITLE: Class = css("text-[13px] font-medium")
+priv const CODE_LINES: Class = css("w-full py-3")
+priv const CODE_TEXT: Class = css("text-[12.5px] font-mono")
+
+priv const CODE_LINE: f32 = 20.0
+priv const CODE_PAD: f32 = 16.0
+/// Between the line numbers and the code.
+priv const CODE_GUTTER_GAP: f32 = 16.0
+
+/// Blood code under a title, which opens and closes it, next to a button that copies all of it.
+pub fn code_block<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, title: str, code: str, s: CodeBlockState, send: (CodeBlockEvent) -> Msg,
+) {
+    let frame = CODE_BLOCK.frame(mut v, t)
+    let header = CODE_HEADER.frame(mut v, t)
+    let row = CODE_TITLE_ROW.frame(mut v, t)
+    v.col(key, frame) { mut v =>
+        v.row("header", header) { mut v =>
+            let is_hovered = v.hover_within(v.scope_id().child("title"))
+            v.row("title", row) { mut v =>
+                v.on_click(send(.Toggle))
+                v.describe_label(title)
+                v.describe(if s.is_open { ui.EXPANDED } else { 0 }, "")
+                let turned = progress_to(mut v, "turned", s.is_open)
+                turning_chevron(mut v, "icon", 16.0, if is_hovered { t.foreground } else { t.muted_foreground }, turned)
+                text(mut v, t, "label", title, CODE_TITLE)
+                v.decorative()
+            }
+            copy_button(mut v, t, "copy", code, ButtonOptions { size: .Large }, s.copy, { copy => send(.Copy(copy)) })
+        }
+        expandable(mut v, "body", s.is_open) { mut v =>
+            separator(mut v, t, "line")
+            code_lines(mut v, t, "lines", code)
+        }
+    }
+}
+
+/// Blood code with colors and line numbers, and nothing around it. Lines that are too long wrap, once
+/// `run` has seen how wide the code is.
+pub fn code_lines<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, code: str) {
+    let frame = CODE_LINES.frame(mut v, t)
+    v.col(key, frame) { mut v =>
+        v.describe_label("Code")
+        v.describe(0, code)
+        let known = remembered(v.springs, v.scope_id().child(CODE_WIDTH))
+        let width = v.spring(CODE_WIDTH, known, motion.SNAP)
+        v.col(CODE_ROWS, ui.Box {}) { mut v => draw_code(mut v, t, code, width) }
+    }
+}
+
+priv fn draw_code<Msg>(mut v: ui.View<Msg>, t: Theme, code: str, width: f32) {
+    let font = CODE_TEXT.style(t).font
+    let spans = code_spans(code)
+    let count = line_count(code)
+    // Every character of ASCII is as wide in this font.
+    let advance = v.measure_text("0", font)
+    let gutter = CODE_PAD + digits(count).to_f32() * advance
+    let left = gutter + CODE_GUTTER_GAP
+    let room = if width > 0.0 { width - left - CODE_PAD } else { std.f32.MAX }
+    let start: u64 = 0
+    let next: u64 = 0
+    let row: u64 = 0
+    for line in 0..count {
+        let end = line_end(code, start)
+        let from = start
+        let indent: f32 = 0.0
+        // One row for each part of a line that wraps.
+        loop {
+            let to = wrap_code(mut v, code, from, end, font, advance, room - indent)
+            v.row_ix(row, ui.Box { h: .Fixed { pt: CODE_LINE } }) { mut v =>
+                if from == start {
+                    let number = "${line + 1}"
+                    let _ = paint_code(mut v, number, font, t.muted_foreground.scale_alpha(0.6), gutter - number.len().to_f32() * advance, advance)
+                }
+                let x = left + indent
+                let at = from
+                while next < spans.len() && spans[next].from < to {
+                    let span = spans[next]
+                    let (low, high) = (if span.from > at { span.from } else { at }, if span.to < to { span.to } else { to })
+                    x = paint_code(mut v, code[at..low], font, t.foreground, x, advance)
+                    x = paint_code(mut v, code[low..high], font, t.code_color(span.kind), x, advance)
+                    at = high
+                    // The rest of it is on the next row.
+                    if span.to > to { break }
+                    next += 1
+                }
+                let _ = paint_code(mut v, code[at..to], font, t.foreground, x, advance)
+            }
+            v.decorative()
+            row += 1
+            if to >= end { break }
+            if from == start { indent = wrapped_indent(code, start, end, advance, room) }
+            from = to
+        }
+        start = end + 1
+    }
+}
+
+/// Where the row that starts at `from` ends: after the last space or comma that fits in `room`, or
+/// in the middle of something longer.
+priv fn wrap_code<Msg>(mut v: ui.View<Msg>, code: str, from: u64, end: u64, font: ui.Font, advance: f32, room: f32) -> u64 {
+    if (end - from).to_f32() * advance <= room && code[from..end].is_ascii() { return end }
+    let x: f32 = 0.0
+    let at = from
+    let split = from
+    let has_text = false
+    while at < end {
+        let byte = code.byte(at)
+        let next = if byte < 128 { at + 1 } else { ui.edit_step(code, 0, code.len(), at, true, .Grapheme) }
+        let width = if byte < 128 { advance } else { v.measure_text(code[at..next], font) }
+        // Spaces may stick out, since nobody sees them there.
+        if x + width > room && byte != ' ' && at > from { return if split > from { split } else { at } }
+        x += width
+        at = next
+        if byte != ' ' { has_text = true }
+        // Not in the indent, which would leave an empty row.
+        if has_text && (byte == ' ' || byte == ',') { split = at }
+    }
+    end
+}
+
+/// How far the rest of a line that wraps is from the left: a bit more than its start.
+priv fn wrapped_indent(code: str, start: u64, end: u64, advance: f32, room: f32) -> f32 {
+    let at = start
+    while at < end && code.byte(at) == ' ' { at += 1 }
+    let indent = (at - start + 4).to_f32() * advance
+    if indent > room * 0.5 { room * 0.5 } else { indent }
+}
+
+/// `run` finds the rows of code by this key, and remembers their width under the other.
+priv const CODE_ROWS: str = "bloodyui-code-rows"
+priv const CODE_WIDTH: str = "bloodyui-code-width"
+
+/// Remembers how wide each piece of code is, and draws again when that changed. A view can't know
+/// before its layout. Call it after every rebuild.
+fn measure_code<Msg>(mut scene: ui.Scene<Msg>) {
+    let has_changed = false
+    for i in 1..scene.slab.v.decl.id.len() {
+        let outer = scene.slab.v.decl.id[scene.slab.v.decl.parent[i].to_u64()]
+        if scene.slab.v.decl.id[i] != outer.child(CODE_ROWS) { continue }
+        let width = scene.slab.laid.target[i].w
+        let id = outer.child(CODE_WIDTH)
+        if std.f32.abs(remembered(scene.slab.v.springs, id) - width) < 0.5 { continue }
+        for spring in mut scene.slab.v.springs.items {
+            if spring.id == id { spring.track = ui.motion.Track.rest(width) }
+        }
+        has_changed = true
+    }
+    if has_changed { scene.invalidate() }
+}
+
+/// Paints a part of a row from `x`, and returns where it ends. These aren't nodes, so that long
+/// code stays cheap.
+priv fn paint_code<Msg>(mut v: ui.View<Msg>, part: str, font: ui.Font, color: ui.Color, x: f32, advance: f32) -> f32 {
+    if part.is_empty() { return x }
+    let width = if part.is_ascii() { part.len().to_f32() * advance } else { v.measure_text(part, font) }
+    // Some room at the end, as text that doesn't fit gets an ellipsis.
+    let _ = v.paint_text(part, ui.PaintText { at: ui.Rect { x, y: 0.0, w: width + advance, h: CODE_LINE }, color, font })
+    x + width
+}
+
+priv fn Theme.code_color(t: Theme, kind: CodeKind) -> ui.Color {
+    match kind {
+        .Comment => t.muted_foreground
+        .Keyword => t.code_keyword
+        .Type => t.code_type
+        .Function => t.code_function
+        .Text => t.code_string
+        .Constant => t.code_constant
+    }
+}
+
+/// The lines in `code`. A line break at its end doesn't start another one.
+fn line_count(code: str) -> u64 {
+    let count: u64 = 0
+    let start: u64 = 0
+    while start < code.len() { start = line_end(code, start) + 1; count += 1 }
+    count
+}
+
+/// Where the line that starts at `start` ends, without its line break.
+priv fn line_end(code: str, start: u64) -> u64 { std.text.find_byte_in(code, start, code.len(), '\n') }
+
+priv fn digits(number: u64) -> u64 { if number < 10 { 1 } else { 1 + digits(number / 10) } }

@@ -1,0 +1,20 @@
+namespace gallery.samples.slider
+
+@derive(Copy)
+pub struct State { volume: f32 = 40.0 }
+
+@derive(Copy)
+pub enum Msg { Volume(f32) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.SliderOptions { min: 0.0, max: 100.0, step: 5.0 }
+    v.col("form", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        bloodyui.slider(mut v, t, "volume", "Volume", "${s.volume}%", s.volume, options, { volume => .Volume(volume) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Volume(volume) => s.volume = volume
+    }
+}

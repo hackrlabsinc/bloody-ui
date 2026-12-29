@@ -1,0 +1,31 @@
+namespace gallery.samples.autocomplete
+
+pub struct State {
+    people: bloodyui.OptionList = bloodyui.OptionList.of(["Ada Lovelace", "Alan Turing", "Grace Hopper"])
+    // Remove `is_multiple` to pick only one.
+    members: bloodyui.AutocompleteState = bloodyui.AutocompleteState { is_multiple: true }
+}
+
+pub enum Msg {
+    Members(bloodyui.AutocompleteEvent)
+    CloseMenu
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Members", placeholder: "Add people" }
+    v.stack("page", ui.Box {}) { mut v =>
+        if s.members.is_open() { bloodyui.click_away(mut v, "away", .CloseMenu) }
+        bloodyui.autocomplete(mut v, t, "members", field, s.members, s.people, 320.0, { move event => .Members(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        // `s.members.picked` has the rows of the people.
+        .Members(event) => {
+            let field = ui.key("page").child("members")
+            s.members.update(move event, s.people, field, { move event => Msg.Members(move event) }, mut cmds)
+        }
+        .CloseMenu => s.members.close(s.people)
+    }
+}

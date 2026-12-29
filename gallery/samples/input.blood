@@ -1,0 +1,33 @@
+namespace gallery.samples.input
+
+pub struct State {
+    email: str = ""
+    search: str = ""
+    password: bloodyui.PasswordState = bloodyui.PasswordState {}
+}
+
+pub enum Msg {
+    Email(str)
+    Search(str)
+    Password(bloodyui.PasswordEvent)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let error = if s.email.contains("@") { "" } else { "Enter an address like ada@example.com" }
+    let email = bloodyui.Field { label: "Email", value: s.email.clone(), icon: .Some(.Mail), error }
+    let search = bloodyui.Field { value: s.search.clone(), placeholder: "Search customers" }
+    let password = bloodyui.Field { label: "Password", placeholder: "At least 12 characters" }
+    v.col("form", ui.Box { w: .Fixed { pt: 320.0 }, gap: 16.0 }) { mut v =>
+        bloodyui.input(mut v, t, "email", email, { move email => .Email(move email) })
+        bloodyui.search_input(mut v, t, "search", search, { move search => .Search(move search) })
+        bloodyui.password_input(mut v, t, "password", password, s.password, { move event => .Password(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Email(email) => s.email = move email
+        .Search(search) => s.search = move search
+        .Password(event) => s.password.update(move event)
+    }
+}

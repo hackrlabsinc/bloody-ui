@@ -1,0 +1,19 @@
+namespace gallery.samples.radio_group
+
+const ACCESS: [str; 3] = ["Everyone", "Workspace members", "Only me"]
+
+@derive(Copy)
+pub struct State { access: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { PickAccess(u64) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.radio_group(mut v, t, "access", ACCESS, s.access, { index => .PickAccess(index) })
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .PickAccess(index) => s.access = index
+    }
+}

@@ -1,0 +1,15 @@
+namespace gallery.samples.window_blur
+
+const BAR: bloodyui.Class = bloodyui.css("w-full h-12 bg-background")
+const CONTENT: bloodyui.Class = bloodyui.css("w-full h-full px-4 items-center")
+const TITLE: bloodyui.Class = bloodyui.css("text-sm font-medium")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let bar = BAR.frame(mut v, t)
+    let content = CONTENT.frame(mut v, t)
+    v.stack("bar", bar) { mut v =>
+        // First in the stack, so that it is behind everything else.
+        bloodyui.window_blur(mut v, t.background, 0.8)
+        v.row("content", content) { mut v => bloodyui.text(mut v, t, "title", "Inbox", TITLE) }
+    }
+}

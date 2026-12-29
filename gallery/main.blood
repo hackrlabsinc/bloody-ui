@@ -36,6 +36,10 @@ pub enum Msg {
     StepSetup { is_forward: bool }
     Command(bloodyui.CommandEvent)
     Invoices(bloodyui.TableEvent)
+    /// The example code of the page.
+    Sample(bloodyui.CodeBlockEvent)
+    Code(bloodyui.CodeBlockEvent)
+    Link(bloodyui.CopyEvent)
 }
 
 const SETUP_STEPS: u64 = 4
@@ -56,6 +60,9 @@ pub struct State {
     /// The open question, as only one of them opens at a time.
     pub question: Option<u64> = .Some(0)
     pub shows_all_members: bool = false
+    pub sample: bloodyui.CodeBlockState = bloodyui.CodeBlockState {}
+    pub code: bloodyui.CodeBlockState = bloodyui.CodeBlockState { is_open: true }
+    pub link: bloodyui.CopyState = bloodyui.CopyState {}
     pub inputs: Inputs = Inputs {}
     pub has_dialog: bool = false
     pub toast_corner: u64 = 3
@@ -126,6 +133,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 v.col("column", column) { mut v =>
                     bloodyui.text(mut v, t, "title", s.page.title(), TITLE)
                     v.describe_heading()
+                    bloodyui.code_block(mut v, t, "sample", "Example code", s.page.sample(), s.sample, { event => .Sample(event) })
                     draw_page(s, mut v, t)
                 }
             }
@@ -176,7 +184,7 @@ fn page_column(page: Page) -> ui.Id {
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
-        .ShowPage(page) => { s.page = page; s.is_select_open = false; s.inputs.close_menus(); s.invoices.menu = .None }
+        .ShowPage(page) => { s.page = page; s.is_select_open = false; s.sample.is_open = false; s.inputs.close_menus(); s.invoices.menu = .None }
         .ToggleTheme => s.is_dark = !s.is_dark
         .Press => s.presses += 1
         .ToggleCheckbox => s.is_checked = !s.is_checked
@@ -197,6 +205,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .ToggleQuestion(i) => s.question = if s.question == .Some(i) { .None } else { .Some(i) }
         .ToggleMembers => s.shows_all_members = !s.shows_all_members
         .SetPageOpacity(opacity) => s.page_opacity = opacity
+        .Sample(event) => s.sample.update(event, { event => Msg.Sample(event) }, mut cmds)
+        .Code(event) => s.code.update(event, { event => Msg.Code(event) }, mut cmds)
+        .Link(event) => s.link.update(event, { event => Msg.Link(event) }, mut cmds)
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .PickToastCorner(index) => s.toast_corner = index
         .ToggleToastStays => s.toast_stays = !s.toast_stays

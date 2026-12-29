@@ -1,0 +1,32 @@
+namespace gallery.samples.dialog
+
+const BODY: bloodyui.Class = bloodyui.css("w-full text-sm text-muted-foreground")
+
+@derive(Copy)
+pub struct State { is_open: bool = true }
+
+@derive(Copy)
+pub enum Msg { Toggle, Delete }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let destructive = bloodyui.ButtonOptions { variant: .Destructive }
+    v.stack("page", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.button(mut v, t, "open", "Delete project", bloodyui.ButtonOptions {}, .Toggle)
+        if s.is_open {
+            bloodyui.dialog(mut v, t, "dialog", "Delete Apollo?", .Toggle) { mut v =>
+                bloodyui.text(mut v, t, "body", "This deletes its 24 issues for everyone.", BODY)
+                v.row("actions", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+                    bloodyui.button(mut v, t, "cancel", "Cancel", bloodyui.ButtonOptions { variant: .Outline }, .Toggle)
+                    bloodyui.button(mut v, t, "delete", "Delete project", destructive, .Delete)
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Toggle => s.is_open = !s.is_open
+        .Delete => s.is_open = false
+    }
+}

@@ -1,0 +1,22 @@
+namespace gallery.samples.number_input
+
+// Two decimals make 125000 an amount of 1,250.00.
+const MONEY: bloodyui.NumberOptions = bloodyui.NumberOptions { min: .Some(0), decimals: 2, step: 100 }
+
+pub struct State { amount: bloodyui.NumberState = bloodyui.NumberState.of(125000, MONEY) }
+
+pub enum Msg { Amount(bloodyui.NumberEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Amount", prefix: "$$", suffix: "USD" }
+    v.col("form", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        bloodyui.number_input(mut v, t, "amount", field, s.amount, { move event => .Amount(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        // `s.amount.amount` is the number, or `.None` while the field is empty.
+        .Amount(event) => s.amount.update(move event)
+    }
+}

@@ -1,0 +1,709 @@
+/// Made from the files in `gallery/samples` by `blood run gallery.samples.main`. Don't edit it.
+namespace gallery
+
+/// A complete example of what `page` shows.
+fn Page.sample(page: Page) -> str {
+    match page {
+        .Colors => r##"const PANEL: bloodyui.Class = bloodyui.css("w-80 p-4 gap-1 rounded-lg border bg-card hover:bg-accent")
+const NAME: bloodyui.Class = bloodyui.css("text-sm text-card-foreground")
+const NOTE: bloodyui.Class = bloodyui.css("text-xs text-muted-foreground")
+
+/// Your own theme changes only the colors it names. Pass it to every component.
+pub fn violet() -> bloodyui.Theme {
+    bloodyui.Theme { primary: ui.Color.srgb(139, 92, 246, 1.0), ..bloodyui.Theme.dark() }
+}
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let panel = PANEL.frame(mut v, t)
+    v.col("panel", panel) { mut v =>
+        bloodyui.text(mut v, t, "name", "Checking", NAME)
+        bloodyui.text(mut v, t, "note", "Ends in 4821", NOTE)
+    }
+}"##
+        .Typography => r##"const TITLE: bloodyui.Class = bloodyui.css("text-2xl font-semibold")
+// `w-full` wraps the text at the width of its parent.
+const BODY: bloodyui.Class = bloodyui.css("w-full text-sm leading-6 text-muted-foreground")
+const CODE: bloodyui.Class = bloodyui.css("text-sm font-mono")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.text(mut v, t, "title", "Payouts", TITLE)
+    v.describe_heading()
+    bloodyui.text(mut v, t, "body", "Payouts arrive within two business days.", BODY)
+    bloodyui.text(mut v, t, "id", "po_1Nq8Zx", CODE)
+}"##
+        .Icons => r##"pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("icons", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        bloodyui.icon(mut v, "bell", .Bell, 16.0, t.foreground)
+        bloodyui.icon(mut v, "check", .CircleCheck, 20.0, t.success)
+        bloodyui.icon(mut v, "alert", .TriangleAlert, 24.0, t.warning)
+    }
+}"##
+        .WindowBlur => r##"const BAR: bloodyui.Class = bloodyui.css("w-full h-12 bg-background")
+const CONTENT: bloodyui.Class = bloodyui.css("w-full h-full px-4 items-center")
+const TITLE: bloodyui.Class = bloodyui.css("text-sm font-medium")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let bar = BAR.frame(mut v, t)
+    let content = CONTENT.frame(mut v, t)
+    v.stack("bar", bar) { mut v =>
+        // First in the stack, so that it is behind everything else.
+        bloodyui.window_blur(mut v, t.background, 0.8)
+        v.row("content", content) { mut v => bloodyui.text(mut v, t, "title", "Inbox", TITLE) }
+    }
+}"##
+        .Autocomplete => r##"pub struct State {
+    people: bloodyui.OptionList = bloodyui.OptionList.of(["Ada Lovelace", "Alan Turing", "Grace Hopper"])
+    // Remove `is_multiple` to pick only one.
+    members: bloodyui.AutocompleteState = bloodyui.AutocompleteState { is_multiple: true }
+}
+
+pub enum Msg {
+    Members(bloodyui.AutocompleteEvent)
+    CloseMenu
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Members", placeholder: "Add people" }
+    v.stack("page", ui.Box {}) { mut v =>
+        if s.members.is_open() { bloodyui.click_away(mut v, "away", .CloseMenu) }
+        bloodyui.autocomplete(mut v, t, "members", field, s.members, s.people, 320.0, { move event => .Members(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        // `s.members.picked` has the rows of the people.
+        .Members(event) => {
+            let field = ui.key("page").child("members")
+            s.members.update(move event, s.people, field, { move event => Msg.Members(move event) }, mut cmds)
+        }
+        .CloseMenu => s.members.close(s.people)
+    }
+}"##
+        .Button => r##"@derive(Copy)
+pub struct State { saves: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { Save, Delete }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let outline = bloodyui.ButtonOptions { variant: .Outline }
+    let with_icon = bloodyui.ButtonOptions { variant: .Destructive, size: .Small, icon: .Some(.Trash) }
+    v.row("actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        bloodyui.button(mut v, t, "save", "Save", bloodyui.ButtonOptions {}, .Save)
+        bloodyui.button(mut v, t, "count", "Saved ${s.saves} times", outline, .Save)
+        bloodyui.button(mut v, t, "delete", "Delete", with_icon, .Delete)
+        bloodyui.icon_button(mut v, t, "copy", "Copy link", .Copy, outline, .Save)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Save => s.saves += 1
+        .Delete => s.saves = 0
+    }
+}"##
+        .Checkbox => r##"@derive(Copy)
+pub struct State { is_on: bool = true, accepts: bool = false }
+
+@derive(Copy)
+pub enum Msg { ToggleEmails, ToggleTerms }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let digest = bloodyui.CheckboxOptions { description: "A summary of your projects, sent on Mondays." }
+    let terms = bloodyui.CheckboxOptions { error: if s.accepts { "" } else { "Accept the terms to continue" } }
+    v.col("form", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.checkbox(mut v, t, "digest", "Weekly digest", bloodyui.CheckState.of(s.is_on), digest, .ToggleEmails)
+        bloodyui.checkbox(mut v, t, "terms", "I accept the terms", bloodyui.CheckState.of(s.accepts), terms, .ToggleTerms)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .ToggleEmails => s.is_on = !s.is_on
+        .ToggleTerms => s.accepts = !s.accepts
+    }
+}"##
+        .Input => r##"pub struct State {
+    email: str = ""
+    search: str = ""
+    password: bloodyui.PasswordState = bloodyui.PasswordState {}
+}
+
+pub enum Msg {
+    Email(str)
+    Search(str)
+    Password(bloodyui.PasswordEvent)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let error = if s.email.contains("@") { "" } else { "Enter an address like ada@example.com" }
+    let email = bloodyui.Field { label: "Email", value: s.email.clone(), icon: .Some(.Mail), error }
+    let search = bloodyui.Field { value: s.search.clone(), placeholder: "Search customers" }
+    let password = bloodyui.Field { label: "Password", placeholder: "At least 12 characters" }
+    v.col("form", ui.Box { w: .Fixed { pt: 320.0 }, gap: 16.0 }) { mut v =>
+        bloodyui.input(mut v, t, "email", email, { move email => .Email(move email) })
+        bloodyui.search_input(mut v, t, "search", search, { move search => .Search(move search) })
+        bloodyui.password_input(mut v, t, "password", password, s.password, { move event => .Password(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Email(email) => s.email = move email
+        .Search(search) => s.search = move search
+        .Password(event) => s.password.update(move event)
+    }
+}"##
+        .NumberInput => r##"// Two decimals make 125000 an amount of 1,250.00.
+const MONEY: bloodyui.NumberOptions = bloodyui.NumberOptions { min: .Some(0), decimals: 2, step: 100 }
+
+pub struct State { amount: bloodyui.NumberState = bloodyui.NumberState.of(125000, MONEY) }
+
+pub enum Msg { Amount(bloodyui.NumberEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Amount", prefix: "$$", suffix: "USD" }
+    v.col("form", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        bloodyui.number_input(mut v, t, "amount", field, s.amount, { move event => .Amount(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        // `s.amount.amount` is the number, or `.None` while the field is empty.
+        .Amount(event) => s.amount.update(move event)
+    }
+}"##
+        .PhoneInput => r##"pub struct State { phone: bloodyui.PhoneState = bloodyui.PhoneState {} }
+
+pub enum Msg { Phone(bloodyui.PhoneEvent), CloseMenu }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Phone", placeholder: "Phone number", description: s.phone.number() }
+    v.stack("page", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        if s.phone.is_open() { bloodyui.click_away(mut v, "away", .CloseMenu) }
+        bloodyui.phone_input(mut v, t, "phone", field, s.phone, { move event => .Phone(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        // `s.phone.number()` is the whole number, like `+14155550123`.
+        .Phone(event) => s.phone.update(move event, ui.key("page").child("phone"), mut cmds)
+        .CloseMenu => s.phone.close_menu()
+    }
+}"##
+        .CodeInput => r##"pub struct State { code: bloodyui.CodeState = bloodyui.CodeState { length: 6 }, is_wrong: bool = false }
+
+pub enum Msg { Code(bloodyui.CodeEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let error = if s.is_wrong { "That code is wrong. Check your messages." } else { "" }
+    v.col("form", ui.Box {}) { mut v =>
+        bloodyui.code_input(mut v, t, "code", "Verification code", s.code, error, { move event => .Code(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Code(event) => {
+            let is_complete = s.code.update(move event, ui.key("form").child("code"), mut cmds)
+            s.is_wrong = is_complete && s.code.code != "123456"
+        }
+    }
+}"##
+        .DateInput => r##"/// Get `today` from `bloodyui.today()`.
+pub fn new_state(today: std.time.Date) -> State {
+    let next_60_days = bloodyui.CalendarOptions { min: .Some(today), max: .Some(std.time.add_days(today, 60)) }
+    State {
+        due: bloodyui.DateState.new(today, next_60_days)
+        period: bloodyui.DateRangeState.new(today, bloodyui.CalendarOptions {})
+    }
+}
+
+pub struct State {
+    due: bloodyui.DateState
+    period: bloodyui.DateRangeState
+}
+
+pub enum Msg {
+    Due(bloodyui.DateEvent)
+    Period(bloodyui.DateRangeEvent)
+    CloseMenus
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let due = bloodyui.Field { label: "Due date" }
+    let period = bloodyui.Field { label: "Period", placeholder: "Pick dates" }
+    v.stack("page", ui.Box {}) { mut v =>
+        if s.due.is_open() || s.period.is_open() { bloodyui.click_away(mut v, "away", .CloseMenus) }
+        v.col("form", ui.Box { w: .Fixed { pt: 320.0 }, gap: 16.0 }) { mut v =>
+            bloodyui.date_input(mut v, t, "due", due, s.due, { move event => .Due(move event) })
+            bloodyui.date_range_input(mut v, t, "period", period, s.period, { event => .Period(event) })
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        // `s.due.date` has the date.
+        .Due(event) => s.due.update(move event)
+        .Period(event) => s.period.update(event)
+        .CloseMenus => { s.due.update(.Close); s.period.update(.Close) }
+    }
+}"##
+        .TimeInput => r##"pub struct State {
+    // Minutes since midnight, so this is 9:30. Pass `true` for AM and PM.
+    start: bloodyui.TimeState = bloodyui.TimeState.of(.Some(570), false)
+}
+
+pub enum Msg { Start(bloodyui.TimeEvent), CloseMenu }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Start", error: if s.start.is_wrong() { "Enter a time like 21:30" } else { "" } }
+    v.stack("page", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        if s.start.is_open() { bloodyui.click_away(mut v, "away", .CloseMenu) }
+        bloodyui.time_input(mut v, t, "start", field, s.start, { move event => .Start(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Start(event) => s.start.update(move event, ui.key("page").child("start"), mut cmds)
+        .CloseMenu => s.start.close_menu()
+    }
+}"##
+        .RadioGroup => r##"const ACCESS: [str; 3] = ["Everyone", "Workspace members", "Only me"]
+
+@derive(Copy)
+pub struct State { access: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { PickAccess(u64) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.radio_group(mut v, t, "access", ACCESS, s.access, { index => .PickAccess(index) })
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .PickAccess(index) => s.access = index
+    }
+}"##
+        .Select => r##"const STATUSES: [str; 4] = ["Backlog", "In progress", "In review", "Done"]
+
+@derive(Copy)
+pub struct State { status: u64 = 1, is_open: bool = false }
+
+@derive(Copy)
+pub enum Msg { ToggleMenu, PickStatus(u64) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("page", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        if s.is_open { bloodyui.click_away(mut v, "away", .ToggleMenu) }
+        bloodyui.select(mut v, t, "status", "Status", STATUSES, s.status, s.is_open, .ToggleMenu, { index => .PickStatus(index) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .ToggleMenu => s.is_open = !s.is_open
+        .PickStatus(index) => { s.status = index; s.is_open = false }
+    }
+}"##
+        .Slider => r##"@derive(Copy)
+pub struct State { volume: f32 = 40.0 }
+
+@derive(Copy)
+pub enum Msg { Volume(f32) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.SliderOptions { min: 0.0, max: 100.0, step: 5.0 }
+    v.col("form", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        bloodyui.slider(mut v, t, "volume", "Volume", "${s.volume}%", s.volume, options, { volume => .Volume(volume) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Volume(volume) => s.volume = volume
+    }
+}"##
+        .Switch => r##"@derive(Copy)
+pub struct State { is_on: bool = true }
+
+@derive(Copy)
+pub enum Msg { Toggle }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("form", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        bloodyui.switch(mut v, t, "two-factor", "Two-factor authentication", s.is_on, .Toggle)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Toggle => s.is_on = !s.is_on
+    }
+}"##
+        .TagsInput => r##"pub struct State { labels: bloodyui.TagsState = bloodyui.TagsState { tags: ["design", "windows"] } }
+
+pub enum Msg { Labels(bloodyui.TagsEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Labels", placeholder: "Add labels" }
+    bloodyui.tags_input(mut v, t, "labels", field, s.labels, 320.0, { move event => .Labels(move event) })
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Labels(event) => s.labels.update(move event)
+    }
+}"##
+        .TextArea => r##"pub struct State { note: bloodyui.TextAreaState = bloodyui.TextAreaState.of("Call the bank") }
+
+pub enum Msg { Note(bloodyui.TextAreaEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Note", placeholder: "Add a note" }
+    let rows = bloodyui.TextAreaRows { min: 3, max: 10 }
+    bloodyui.text_area(mut v, t, "note", field, s.note, 400.0, rows, { move event => .Note(move event) })
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        // `s.note.value` has the text.
+        .Note(event) => s.note.update(move event, ui.key("note"), mut cmds)
+    }
+}"##
+        .Avatar => r##"pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("people", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        bloodyui.avatar(mut v, t, "ada", "Ada Lovelace", "AL", 32.0)
+        // Get an image from `window.upload_image`. Without one, this shows the initials too.
+        bloodyui.picture_avatar(mut v, t, "grace", "Grace Hopper", "GH", ui.ImageId.none(), 32.0)
+    }
+}"##
+        .Badge => r##"pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("statuses", ui.Box { gap: 8.0 }) { mut v =>
+        bloodyui.badge(mut v, t, "draft", "Draft", .Neutral)
+        bloodyui.badge(mut v, t, "paid", "Paid", .Success)
+        bloodyui.badge(mut v, t, "due", "Due soon", .Warning)
+        bloodyui.badge(mut v, t, "failed", "Failed", .Destructive)
+    }
+}"##
+        .Card => r##"const AMOUNT: bloodyui.Class = bloodyui.css("text-3xl font-semibold")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    // Use `.Points(320.0)` for a fixed width.
+    bloodyui.card(mut v, t, "balance", "Balance", .Full) { mut v =>
+        bloodyui.text(mut v, t, "amount", "$$12,480.50", AMOUNT)
+        bloodyui.badge(mut v, t, "change", "Up 2.4% this month", .Success)
+    }
+}"##
+        .Collapsible => r##"const BODY: bloodyui.Class = bloodyui.css("w-full text-sm text-muted-foreground")
+
+@derive(Copy)
+pub struct State { is_open: bool = false, shows_all: bool = false }
+
+@derive(Copy)
+pub enum Msg { Toggle, ToggleAll }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.collapsible(mut v, t, "details", "Payment details", s.is_open, .Toggle) { mut v =>
+        bloodyui.text(mut v, t, "bank", "First National, account ending in 4821", BODY)
+    }
+    // With a button of your own:
+    let label = if s.shows_all { "Show less" } else { "Show more" }
+    bloodyui.button(mut v, t, "more", label, bloodyui.ButtonOptions { variant: .Outline }, .ToggleAll)
+    bloodyui.expandable(mut v, "rest", s.shows_all) { mut v =>
+        bloodyui.text(mut v, t, "schedule", "Paid out every Friday", BODY)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Toggle => s.is_open = !s.is_open
+        .ToggleAll => s.shows_all = !s.shows_all
+    }
+}"##
+        .CodeBlock => r##"const EXAMPLE: str = "fn double(n: u64) -> u64 { n * 2 }"
+
+@derive(Copy)
+pub struct State { code: bloodyui.CodeBlockState = bloodyui.CodeBlockState {}, link: bloodyui.CopyState = bloodyui.CopyState {} }
+
+@derive(Copy)
+pub enum Msg { Code(bloodyui.CodeBlockEvent), Link(bloodyui.CopyEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let small = bloodyui.ButtonOptions { variant: .Outline, size: .Small }
+    v.col("page", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.code_block(mut v, t, "code", "Example", EXAMPLE, s.code, { event => .Code(event) })
+        // A copy button for any other text:
+        bloodyui.copy_button(mut v, t, "link", "https://example.com", small, s.link, { event => .Link(event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Code(event) => s.code.update(event, { event => Msg.Code(event) }, mut cmds)
+        .Link(event) => s.link.update(event, { event => Msg.Link(event) }, mut cmds)
+    }
+}"##
+        .Kbd => r##"pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("keys", ui.Box { gap: 4.0 }) { mut v =>
+        // ⌘ on a Mac, and Ctrl elsewhere.
+        bloodyui.kbd(mut v, t, "modifier", bloodyui.command_key())
+        bloodyui.kbd(mut v, t, "k", "K")
+    }
+}"##
+        .Separator => r##"const NAME: bloodyui.Class = bloodyui.css("text-sm")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("accounts", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.text(mut v, t, "checking", "Checking", NAME)
+        bloodyui.separator(mut v, t, "line")
+        bloodyui.text(mut v, t, "savings", "Savings", NAME)
+    }
+}"##
+        .DataTable => r##"const CUSTOMERS: [str; 3] = ["Northwind", "Acme", "Globex"]
+const AMOUNTS: [u64; 3] = [1250, 480, 9900]
+const CELL: bloodyui.Class = bloodyui.css("text-sm")
+
+fn new_table() -> bloodyui.TableState {
+    let columns: Vec<bloodyui.TableColumn> = [
+        bloodyui.TableColumn { title: "Customer", weight: 2.0, filter: .Text }
+        bloodyui.TableColumn { title: "Amount", is_right: true, filter: .Range }
+    ]
+    let options = bloodyui.TableOptions { height: 320.0, can_select: true, can_move_rows: true }
+    bloodyui.TableState.new(move columns, move options, CUSTOMERS.len(), value)
+}
+
+/// What the table sorts and filters by.
+fn value(row: u64, column: u64) -> bloodyui.TableValue {
+    if column == 0 { .Text(CUSTOMERS[row].clone()) } else { .Number(AMOUNTS[row].to_f64()) }
+}
+
+/// A cell can hold any component.
+fn draw_cell(mut v: ui.View<Msg>, t: bloodyui.Theme, row: u64, column: u64) {
+    let label = if column == 0 { CUSTOMERS[row].clone() } else { "$$${bloodyui.grouped(AMOUNTS[row])}" }
+    bloodyui.text(mut v, t, "label", label, CELL)
+}
+
+pub struct State { invoices: bloodyui.TableState = new_table() }
+
+pub enum Msg { Invoices(bloodyui.TableEvent), CloseMenu }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("page", ui.Box {}) { mut v =>
+        if s.invoices.has_menu() { bloodyui.click_away(mut v, "away", .CloseMenu) }
+        bloodyui.data_table(
+            mut v, t, "invoices", s.invoices,
+            { mut v, row, column => draw_cell(mut v, t, row, column) },
+            // Under an expanded row, when `TableOptions` has a `detail_height`.
+            { mut v, row => bloodyui.text(mut v, t, "detail", CUSTOMERS[row], CELL) },
+            { move event => .Invoices(move event) },
+        )
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Invoices(event) => {
+            let table = ui.key("page").child("invoices")
+            s.invoices.update(move event, table, value, { move event => Msg.Invoices(move event) }, mut cmds)
+        }
+        .CloseMenu => s.invoices.menu = .None
+    }
+}"##
+        .Alert => r##"pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("alerts", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.alert(mut v, t, "holiday", .Neutral, "Payouts pause on public holidays", "")
+        bloodyui.alert(mut v, t, "failed", .Destructive, "Payment failed", "Try another card.")
+    }
+}"##
+        .Progress => r##"@derive(Copy)
+pub struct State { steps: u64 = 1 }
+
+@derive(Copy)
+pub enum Msg { Next }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("setup", ui.Box { gap: 12.0 }) { mut v =>
+        // A share from 0 to 1. The bar moves there when it changes.
+        bloodyui.progress(mut v, t, "progress", "Setup", s.steps.to_f32() / 4.0)
+        bloodyui.button(mut v, t, "next", "Next", bloodyui.ButtonOptions {}, .Next)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Next => if s.steps < 4 { s.steps += 1 }
+    }
+}"##
+        .Skeleton => r##"const AVATAR: bloodyui.Class = bloodyui.css("size-10 rounded-full")
+const NAME: bloodyui.Class = bloodyui.css("w-40 h-3 rounded-sm")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("person", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        bloodyui.skeleton(mut v, t, "avatar", AVATAR)
+        bloodyui.skeleton(mut v, t, "name", NAME)
+    }
+    // Three lines, the last one shorter.
+    bloodyui.skeleton_text(mut v, t, "text", 3)
+}"##
+        .Spinner => r##"pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.spinner(mut v, t, "spinner", "Loading invoices", 24.0)
+}"##
+        .Toast => r##"pub struct State { toasts: bloodyui.ToastState = bloodyui.ToastState {}, undone: u64 = 0 }
+
+pub enum Msg { Toasts(bloodyui.ToastEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let undo = bloodyui.ToastAction { name: "undo", label: "Undo" }
+    let toast = bloodyui.Toast { tone: .Success, title: "Invoice archived", action: .Some(move undo) }
+    v.stack("page", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.button(mut v, t, "archive", "Archive", bloodyui.ButtonOptions {}, .Toasts(.Show(move toast)))
+        // Last, so that they are above everything else.
+        bloodyui.toasts(mut v, t, "toasts", s.toasts, { move event => .Toasts(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Toasts(event) => {
+            if event is .Act { name, .. } && name == "undo" { s.undone += 1 }
+            s.toasts.update(move event, { move event => Msg.Toasts(move event) }, mut cmds)
+        }
+    }
+}"##
+        .Sidebar => r##"const NAV: bloodyui.Class = bloodyui.css("w-full h-full p-2 gap-3")
+const TITLE: bloodyui.Class = bloodyui.css("text-sm font-medium")
+
+pub struct State { sidebar: bloodyui.SidebarState = bloodyui.SidebarState {}, page: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { Sidebar(bloodyui.SidebarEvent), Open(u64) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("app", ui.Box { h: .Fill }) { mut v =>
+        // ⌘B on a Mac, or Ctrl+B elsewhere.
+        bloodyui.sidebar_shortcut(mut v, .Sidebar(.Toggle))
+        bloodyui.sidebar_layout(mut v, t, "layout", s.sidebar, { event => .Sidebar(event) }, { mut v, look =>
+            bloodyui.sidebar_scroll(mut v, t, look, "nav", NAV) { mut v =>
+                bloodyui.sidebar_group(mut v, t, look, "Workspace") { mut v =>
+                    bloodyui.sidebar_item(mut v, t, look, .Inbox, "Inbox", s.page == 0, .Open(0))
+                    bloodyui.sidebar_item(mut v, t, look, .Settings, "Settings", s.page == 1, .Open(1))
+                }
+            }
+        }, { mut v => bloodyui.text(mut v, t, "title", if s.page == 0 { "Inbox" } else { "Settings" }, TITLE) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Sidebar(event) => s.sidebar.update(event, { event => Msg.Sidebar(event) }, mut cmds)
+        .Open(page) => s.page = page
+    }
+}"##
+        .Tabs => r##"const TABS: [str; 3] = ["Overview", "Activity", "Settings"]
+const BODY: bloodyui.Class = bloodyui.css("text-sm text-muted-foreground")
+
+@derive(Copy)
+pub struct State { tab: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { PickTab(u64) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("panel", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.tabs(mut v, t, "tabs", TABS, s.tab, { index => .PickTab(index) })
+        bloodyui.text(mut v, t, "content", TABS[s.tab], BODY)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .PickTab(index) => s.tab = index
+    }
+}"##
+        .Command => r##"fn commands() -> Vec<bloodyui.Command> {
+    [
+        bloodyui.Command { label: "Light theme", hint: "Appearance", icon: .Some(.Sun) }
+        bloodyui.Command { label: "Dark theme", hint: "Appearance", icon: .Some(.Moon) }
+    ]
+}
+
+pub struct State { menu: bloodyui.CommandState = bloodyui.CommandState {}, is_dark: bool = true }
+
+pub enum Msg { Menu(bloodyui.CommandEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("page", ui.Box { h: .Fill }) { mut v =>
+        // ⌘K on a Mac, or Ctrl+K elsewhere.
+        if !s.menu.is_open { bloodyui.command_shortcut(mut v, .Menu(.Open)) }
+        if s.menu.is_open {
+            bloodyui.command_menu(mut v, t, "menu", s.menu, commands(), { move event => .Menu(move event) })
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Menu(event) => {
+            // The index of the command to run, once someone picks one.
+            let picked = s.menu.update(move event, commands(), ui.key("page").child("menu"), mut cmds)
+            if picked is .Some(index) { s.is_dark = index == 1 }
+        }
+    }
+}"##
+        .Dialog => r##"const BODY: bloodyui.Class = bloodyui.css("w-full text-sm text-muted-foreground")
+
+@derive(Copy)
+pub struct State { is_open: bool = true }
+
+@derive(Copy)
+pub enum Msg { Toggle, Delete }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let destructive = bloodyui.ButtonOptions { variant: .Destructive }
+    v.stack("page", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.button(mut v, t, "open", "Delete project", bloodyui.ButtonOptions {}, .Toggle)
+        if s.is_open {
+            bloodyui.dialog(mut v, t, "dialog", "Delete Apollo?", .Toggle) { mut v =>
+                bloodyui.text(mut v, t, "body", "This deletes its 24 issues for everyone.", BODY)
+                v.row("actions", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+                    bloodyui.button(mut v, t, "cancel", "Cancel", bloodyui.ButtonOptions { variant: .Outline }, .Toggle)
+                    bloodyui.button(mut v, t, "delete", "Delete project", destructive, .Delete)
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Toggle => s.is_open = !s.is_open
+        .Delete => s.is_open = false
+    }
+}"##
+        .Tooltip => r##"@derive(Copy)
+pub struct State { reads: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { Read }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    // 32 is the height of the button, so that the tooltip goes below it.
+    bloodyui.tooltip(mut v, t, "tooltip", "${s.reads} read", 32.0) { mut v =>
+        bloodyui.icon_button(mut v, t, "bell", "Notifications", .Bell, bloodyui.ButtonOptions { variant: .Outline }, .Read)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Read => s.reads += 1
+    }
+}"##
+    }
+}

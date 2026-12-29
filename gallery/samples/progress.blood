@@ -1,0 +1,21 @@
+namespace gallery.samples.progress
+
+@derive(Copy)
+pub struct State { steps: u64 = 1 }
+
+@derive(Copy)
+pub enum Msg { Next }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("setup", ui.Box { gap: 12.0 }) { mut v =>
+        // A share from 0 to 1. The bar moves there when it changes.
+        bloodyui.progress(mut v, t, "progress", "Setup", s.steps.to_f32() / 4.0)
+        bloodyui.button(mut v, t, "next", "Next", bloodyui.ButtonOptions {}, .Next)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Next => if s.steps < 4 { s.steps += 1 }
+    }
+}

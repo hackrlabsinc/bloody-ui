@@ -10,6 +10,7 @@ Blood is pre-alpha and breaks compatibility between releases. This project uses 
 | --- | --- |
 | `lib/` | The `bloodyui` library |
 | `gallery/` | An app that shows every component |
+| `gallery/samples/` | The example code on each page of the gallery |
 
 ## Styling
 
@@ -112,6 +113,14 @@ Fill it with `sidebar_search`, `sidebar_scroll`, `sidebar_group` and `sidebar_it
 
 For a button or title of your own, draw the content in an `expandable`. It can have any height, and slides open and closed when the app runs with `bloodyui.run`.
 
+## Code
+
+`code_block` shows Blood code with colors and line numbers under a title that opens and closes it, next to a button that copies all of it. Keep a `CodeBlockState` and pass each `CodeBlockEvent` to its `update`. The colors are the `code_` fields of `Theme`. For the code alone, use `code_lines`.
+
+`copy_button` copies any text, and needs a `CopyState`. Copying, and wrapping long lines, only works in windows that run with `bloodyui.run`.
+
+All lines are drawn, not just those in view, so this is for examples and not for whole files. People can't select part of the code yet.
+
 ## Window blur
 
 `window_blur` shows the blurred desktop behind a large surface, such as a sidebar, a navbar or the whole page. Draw it first in a stack that fills the surface, with a color and how much that covers the desktop:
@@ -192,6 +201,8 @@ blood lint
 blood bench gallery
 blood run gallery.main
 ```
+
+After you change a file in `gallery/samples`, run `blood run gallery.samples.main` from the root of the checkout. It copies the examples into the gallery, and a test fails until you do.
 
 ## Update Blood
 

@@ -1,0 +1,21 @@
+namespace gallery.samples.phone_input
+
+pub struct State { phone: bloodyui.PhoneState = bloodyui.PhoneState {} }
+
+pub enum Msg { Phone(bloodyui.PhoneEvent), CloseMenu }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Phone", placeholder: "Phone number", description: s.phone.number() }
+    v.stack("page", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        if s.phone.is_open() { bloodyui.click_away(mut v, "away", .CloseMenu) }
+        bloodyui.phone_input(mut v, t, "phone", field, s.phone, { move event => .Phone(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        // `s.phone.number()` is the whole number, like `+14155550123`.
+        .Phone(event) => s.phone.update(move event, ui.key("page").child("phone"), mut cmds)
+        .CloseMenu => s.phone.close_menu()
+    }
+}

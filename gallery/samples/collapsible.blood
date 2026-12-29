@@ -1,0 +1,28 @@
+namespace gallery.samples.collapsible
+
+const BODY: bloodyui.Class = bloodyui.css("w-full text-sm text-muted-foreground")
+
+@derive(Copy)
+pub struct State { is_open: bool = false, shows_all: bool = false }
+
+@derive(Copy)
+pub enum Msg { Toggle, ToggleAll }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.collapsible(mut v, t, "details", "Payment details", s.is_open, .Toggle) { mut v =>
+        bloodyui.text(mut v, t, "bank", "First National, account ending in 4821", BODY)
+    }
+    // With a button of your own:
+    let label = if s.shows_all { "Show less" } else { "Show more" }
+    bloodyui.button(mut v, t, "more", label, bloodyui.ButtonOptions { variant: .Outline }, .ToggleAll)
+    bloodyui.expandable(mut v, "rest", s.shows_all) { mut v =>
+        bloodyui.text(mut v, t, "schedule", "Paid out every Friday", BODY)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Toggle => s.is_open = !s.is_open
+        .ToggleAll => s.shows_all = !s.shows_all
+    }
+}

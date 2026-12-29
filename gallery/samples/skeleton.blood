@@ -1,0 +1,13 @@
+namespace gallery.samples.skeleton
+
+const AVATAR: bloodyui.Class = bloodyui.css("size-10 rounded-full")
+const NAME: bloodyui.Class = bloodyui.css("w-40 h-3 rounded-sm")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("person", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        bloodyui.skeleton(mut v, t, "avatar", AVATAR)
+        bloodyui.skeleton(mut v, t, "name", NAME)
+    }
+    // Three lines, the last one shorter.
+    bloodyui.skeleton_text(mut v, t, "text", 3)
+}

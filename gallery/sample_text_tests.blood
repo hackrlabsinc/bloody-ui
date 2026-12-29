@@ -1,0 +1,62 @@
+namespace gallery
+
+priv fn sample_block(page: Page) -> ui.Id { on_page(page, ["sample"]) }
+
+/// Draws the next frame like `run`, 16 ms later.
+priv fn next_code_frame(mut scene: ui.Scene<Msg>, mut s: State) {
+    scene.input_with(mut s, .Tick { now_ns: scene.now_ns + 16_000_000 }, draw, on)
+    step(mut scene, s)
+    bloodyui.measure_expandables(mut scene)
+    bloodyui.measure_code(mut scene)
+}
+
+/// The example code on `page`, fully open.
+priv fn open_sample(mut s: State, page: Page) -> ui.Scene<Msg> {
+    let scene = open_page(mut s, page)
+    scene.input_with(mut s, .Activate { id: sample_block(page).child("header").child("title") }, draw, on)
+    for _ in 0..60 { next_code_frame(mut scene, mut s) }
+    move scene
+}
+
+priv fn code_rows(page: Page) -> ui.Id {
+    sample_block(page).child("body").child("clip").child("bloodyui-expandable").child("lines").child("bloodyui-code-rows")
+}
+
+test "the title of the example code opens it, and another page starts closed" {
+    let s = State {}
+    let scene = open_sample(mut s, .Button)
+    assert s.sample.is_open && scene.rect_of(code_rows(.Button)) is .Some(_)
+    scene.input_with(mut s, .Activate { id: nav_view().child("Inputs").child("Select") }, draw, on)
+    assert s.page == .Select && !s.sample.is_open
+}
+
+test "a long line of code wraps, and into more rows in a narrower window" {
+    let s = State {}
+    let scene = open_sample(mut s, .Sidebar)
+    let lines = bloodyui.line_count(Page.Sidebar.sample()).to_f32()
+    let .Some(narrow) = scene.rect_of(code_rows(.Sidebar)) else { assert false; return }
+    // A row is 20 points tall.
+    assert narrow.h > lines * 20.0
+    scene.input_with(mut s, .Resize { width: 700.0, height: 880.0 }, draw, on)
+    for _ in 0..60 { next_code_frame(mut scene, mut s) }
+    let .Some(narrower) = scene.rect_of(code_rows(.Sidebar)) else { assert false; return }
+    assert narrower.w < narrow.w && narrower.h > narrow.h
+}
+
+test "each click on the copy button copies once, and the button goes back to normal" {
+    let s = State {}
+    let scene = open_page(mut s, .Slider)
+    let copies = bloodyui.Copies {}
+    let button = sample_block(.Slider).child("header").child("copy").child("button")
+    assert copies.next(scene) is .None
+    for _ in 0..2 {
+        scene.input_with(mut s, .Activate { id: button }, draw, on)
+        next_code_frame(mut scene, mut s)
+        assert copies.next(scene) == .Some(Page.Slider.sample())
+        next_code_frame(mut scene, mut s)
+        assert copies.next(scene) is .None
+    }
+    assert s.sample.copy.is_done
+    for _ in 0..120 { next_code_frame(mut scene, mut s) }
+    assert !s.sample.copy.is_done && copies.next(scene) is .None
+}

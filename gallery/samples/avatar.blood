@@ -1,0 +1,9 @@
+namespace gallery.samples.avatar
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("people", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        bloodyui.avatar(mut v, t, "ada", "Ada Lovelace", "AL", 32.0)
+        // Get an image from `window.upload_image`. Without one, this shows the initials too.
+        bloodyui.picture_avatar(mut v, t, "grace", "Grace Hopper", "GH", ui.ImageId.none(), 32.0)
+    }
+}

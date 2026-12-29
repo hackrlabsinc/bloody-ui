@@ -110,6 +110,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     let skeletons = Skeletons {}
     let fading_texts = FadingTexts {}
     let window_blur = WindowBlur {}
+    let copies = Copies {}
     let was_active = false
     let shown_cursor: Cursor = .Default
     loop {
@@ -124,6 +125,8 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
                 fading_texts.collect(scene)
                 window_blur.collect(scene)
                 measure_expandables(mut scene)
+                measure_code(mut scene)
+                if copies.next(scene) is .Some(copied) { let _ = window.clipboard_write(copied) }
             }
             // Before the scrollbars, whose fades depend on it.
             window_blur.place(mut window, mut scene)

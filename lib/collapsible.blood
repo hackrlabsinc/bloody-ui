@@ -45,7 +45,7 @@ pub fn expandable<Msg>(mut v: ui.View<Msg>, key: str, is_open: bool, body: (mut 
         let faded = v.style(ui.Style { opacity: openness })
         // Asking for the height that is already there keeps it.
         let id = v.scope_id().child(EXPANDABLE_HEIGHT)
-        let known = height_in(v.springs, id)
+        let known = remembered(v.springs, id)
         let height = v.spring(EXPANDABLE_HEIGHT, known, motion.SNAP)
         let sizing: ui.Sizing = if openness == 1.0 { .Hug } else { .Fixed { pt: height * openness } }
         v.col("clip", ui.Box { style: clip, h: sizing }) { mut v =>
@@ -54,8 +54,8 @@ pub fn expandable<Msg>(mut v: ui.View<Msg>, key: str, is_open: bool, body: (mut 
     }
 }
 
-/// The remembered height under `id`, or 0 before the content was laid out for the first time.
-priv fn height_in(springs: ui.engine.SpringBook, id: ui.Id) -> f32 {
+/// The size remembered under `id`, or 0 before the content was laid out for the first time.
+fn remembered(springs: ui.engine.SpringBook, id: ui.Id) -> f32 {
     for spring in springs.items { if spring.id == id { return spring.track.sample(0).x } }
     0.0
 }

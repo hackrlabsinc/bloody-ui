@@ -1,0 +1,18 @@
+namespace gallery.samples.colors
+
+const PANEL: bloodyui.Class = bloodyui.css("w-80 p-4 gap-1 rounded-lg border bg-card hover:bg-accent")
+const NAME: bloodyui.Class = bloodyui.css("text-sm text-card-foreground")
+const NOTE: bloodyui.Class = bloodyui.css("text-xs text-muted-foreground")
+
+/// Your own theme changes only the colors it names. Pass it to every component.
+pub fn violet() -> bloodyui.Theme {
+    bloodyui.Theme { primary: ui.Color.srgb(139, 92, 246, 1.0), ..bloodyui.Theme.dark() }
+}
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let panel = PANEL.frame(mut v, t)
+    v.col("panel", panel) { mut v =>
+        bloodyui.text(mut v, t, "name", "Checking", NAME)
+        bloodyui.text(mut v, t, "note", "Ends in 4821", NOTE)
+    }
+}

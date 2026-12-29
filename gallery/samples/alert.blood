@@ -1,0 +1,8 @@
+namespace gallery.samples.alert
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("alerts", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.alert(mut v, t, "holiday", .Neutral, "Payouts pause on public holidays", "")
+        bloodyui.alert(mut v, t, "failed", .Destructive, "Payment failed", "Try another card.")
+    }
+}

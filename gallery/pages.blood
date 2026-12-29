@@ -113,6 +113,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         }
         .Card => draw_card_page(s, mut v, t)
         .Collapsible => draw_collapsible_page(s, mut v, t)
+        .CodeBlock => draw_code_block_page(s, mut v, t)
         .Kbd => example_row(mut v, t, "Keys") { mut v =>
             bloodyui.kbd(mut v, t, "ctrl", "Ctrl")
             bloodyui.kbd(mut v, t, "k", "K")
@@ -372,6 +373,23 @@ fn draw_collapsible_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         }
         let label = if s.shows_all_members { "Show less" } else { "Show ${MEMBERS.len() - FIRST_MEMBERS} more" }
         bloodyui.button(mut v, t, "more", label, bloodyui.ButtonOptions { variant: .Outline, size: .Small }, .ToggleMembers)
+    }
+}
+
+const EXAMPLE_CODE: str = r##"/// The order's total, in cents.
+pub fn Order.total(order: Order) -> u64 {
+    let total: u64 = 0
+    for line in order.lines { total += line.price * line.count }
+    // Shipping is free from $50.
+    if total >= 5_000 { total } else { total + SHIPPING }
+}"##
+
+fn draw_code_block_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.code_block(mut v, t, "code", "Order total", EXAMPLE_CODE, s.code, { event => .Code(event) })
+    example_row(mut v, t, "Copy button") { mut v =>
+        let small = bloodyui.ButtonOptions { variant: .Outline, size: .Small }
+        bloodyui.text(mut v, t, "address", "https://example.com/invite/4821", TYPE_MONO)
+        bloodyui.copy_button(mut v, t, "copy", "https://example.com/invite/4821", small, s.link, { event => .Link(event) })
     }
 }
 

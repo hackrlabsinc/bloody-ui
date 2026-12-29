@@ -1,0 +1,23 @@
+namespace gallery.samples.tabs
+
+const TABS: [str; 3] = ["Overview", "Activity", "Settings"]
+const BODY: bloodyui.Class = bloodyui.css("text-sm text-muted-foreground")
+
+@derive(Copy)
+pub struct State { tab: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { PickTab(u64) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("panel", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.tabs(mut v, t, "tabs", TABS, s.tab, { index => .PickTab(index) })
+        bloodyui.text(mut v, t, "content", TABS[s.tab], BODY)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .PickTab(index) => s.tab = index
+    }
+}

@@ -1,0 +1,23 @@
+namespace gallery.samples.time_input
+
+pub struct State {
+    // Minutes since midnight, so this is 9:30. Pass `true` for AM and PM.
+    start: bloodyui.TimeState = bloodyui.TimeState.of(.Some(570), false)
+}
+
+pub enum Msg { Start(bloodyui.TimeEvent), CloseMenu }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Start", error: if s.start.is_wrong() { "Enter a time like 21:30" } else { "" } }
+    v.stack("page", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        if s.start.is_open() { bloodyui.click_away(mut v, "away", .CloseMenu) }
+        bloodyui.time_input(mut v, t, "start", field, s.start, { move event => .Start(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Start(event) => s.start.update(move event, ui.key("page").child("start"), mut cmds)
+        .CloseMenu => s.start.close_menu()
+    }
+}

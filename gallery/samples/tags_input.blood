@@ -1,0 +1,16 @@
+namespace gallery.samples.tags_input
+
+pub struct State { labels: bloodyui.TagsState = bloodyui.TagsState { tags: ["design", "windows"] } }
+
+pub enum Msg { Labels(bloodyui.TagsEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Labels", placeholder: "Add labels" }
+    bloodyui.tags_input(mut v, t, "labels", field, s.labels, 320.0, { move event => .Labels(move event) })
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Labels(event) => s.labels.update(move event)
+    }
+}

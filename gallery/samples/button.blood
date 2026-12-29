@@ -1,0 +1,25 @@
+namespace gallery.samples.button
+
+@derive(Copy)
+pub struct State { saves: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { Save, Delete }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let outline = bloodyui.ButtonOptions { variant: .Outline }
+    let with_icon = bloodyui.ButtonOptions { variant: .Destructive, size: .Small, icon: .Some(.Trash) }
+    v.row("actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        bloodyui.button(mut v, t, "save", "Save", bloodyui.ButtonOptions {}, .Save)
+        bloodyui.button(mut v, t, "count", "Saved ${s.saves} times", outline, .Save)
+        bloodyui.button(mut v, t, "delete", "Delete", with_icon, .Delete)
+        bloodyui.icon_button(mut v, t, "copy", "Copy link", .Copy, outline, .Save)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Save => s.saves += 1
+        .Delete => s.saves = 0
+    }
+}

@@ -1,0 +1,42 @@
+namespace gallery.samples.date_input
+
+/// Get `today` from `bloodyui.today()`.
+pub fn new_state(today: std.time.Date) -> State {
+    let next_60_days = bloodyui.CalendarOptions { min: .Some(today), max: .Some(std.time.add_days(today, 60)) }
+    State {
+        due: bloodyui.DateState.new(today, next_60_days)
+        period: bloodyui.DateRangeState.new(today, bloodyui.CalendarOptions {})
+    }
+}
+
+pub struct State {
+    due: bloodyui.DateState
+    period: bloodyui.DateRangeState
+}
+
+pub enum Msg {
+    Due(bloodyui.DateEvent)
+    Period(bloodyui.DateRangeEvent)
+    CloseMenus
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let due = bloodyui.Field { label: "Due date" }
+    let period = bloodyui.Field { label: "Period", placeholder: "Pick dates" }
+    v.stack("page", ui.Box {}) { mut v =>
+        if s.due.is_open() || s.period.is_open() { bloodyui.click_away(mut v, "away", .CloseMenus) }
+        v.col("form", ui.Box { w: .Fixed { pt: 320.0 }, gap: 16.0 }) { mut v =>
+            bloodyui.date_input(mut v, t, "due", due, s.due, { move event => .Due(move event) })
+            bloodyui.date_range_input(mut v, t, "period", period, s.period, { event => .Period(event) })
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        // `s.due.date` has the date.
+        .Due(event) => s.due.update(move event)
+        .Period(event) => s.period.update(event)
+        .CloseMenus => { s.due.update(.Close); s.period.update(.Close) }
+    }
+}

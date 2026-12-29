@@ -1,0 +1,200 @@
+/// Finds the colors of Blood code, in one pass and without parsing it.
+namespace bloodyui
+
+@derive(Copy, Eq, Show)
+enum CodeKind { Comment, Keyword, Type, Function, Text, Constant }
+
+/// A colored part of the code, in bytes. It never crosses a line, and the code between two has the
+/// normal text color.
+@derive(Copy, Eq, Show)
+struct CodeSpan { from: u64, to: u64, kind: CodeKind }
+
+/// Always keywords, except after a dot and before a colon.
+priv const CODE_KEYWORDS: [str; 42] = [
+    "assert", "break", "catch", "const", "continue", "defer", "dyn", "else", "ensures", "enum", "errdefer", "fail", "fn", "for",
+    "if", "in", "is", "let", "loop", "match", "move", "mut", "namespace", "priv", "provide", "pub", "quote", "recur", "region",
+    "requires", "return", "self", "Self", "struct", "test", "trait", "try", "view", "where", "while", "impl", "_",
+]
+/// Keywords only before a name, as in `type Percent`. Elsewhere, people use them as names.
+priv const NAMING_KEYWORDS: [str; 11] = ["bundle", "copy", "default", "extern", "fails", "layer", "linear", "prop", "service", "shareable", "type"]
+/// Keywords only before a brace or a parenthesis.
+priv const BLOCK_KEYWORDS: [str; 9] = ["all", "fails", "fork", "from", "needs", "race", "race_ok", "scope", "with_timeout"]
+priv const CODE_SCALARS: [str; 14] = ["bool", "f16", "f32", "f64", "i8", "i16", "i32", "i64", "str", "u8", "u16", "u32", "u64", "char"]
+
+/// Reads code from left to right.
+priv struct CodeReader {
+    spans: Vec<CodeSpan> = []
+    at: u64 = 0
+    /// One for each `${` that is still open: how many braces are open in it, and whether its string
+    /// is one in triple quotes.
+    holes: Vec<(u64, bool)> = []
+}
+
+/// The colored parts of `code`, in order.
+fn code_spans(code: str) -> Vec<CodeSpan> {
+    let r = CodeReader {}
+    while r.at < code.len() { r.read(code) }
+    move r.spans
+}
+
+/// The byte at `at`, or 0 after the end.
+priv fn byte_at(code: str, at: u64) -> u8 { if at < code.len() { code.byte(at) } else { 0 } }
+
+priv fn is_upper(byte: u8) -> bool { byte >= 'A' && byte <= 'Z' }
+priv fn is_name_start(byte: u8) -> bool { is_upper(byte) || byte >= 'a' && byte <= 'z' || byte == '_' }
+priv fn is_name(byte: u8) -> bool { is_name_start(byte) || is_digit(byte) }
+
+priv fn name_end(code: str, from: u64) -> u64 {
+    let at = from
+    while is_name(byte_at(code, at)) { at += 1 }
+    at
+}
+
+priv fn CodeReader.add(mut r: CodeReader, from: u64, to: u64, kind: CodeKind) {
+    if to > from { r.spans.push(CodeSpan { from, to, kind }) }
+}
+
+priv fn CodeReader.read(mut r: CodeReader, code: str) {
+    let from = r.at
+    let byte = code.byte(from)
+    let next = byte_at(code, from + 1)
+    if byte == '/' && next == '/' {
+        while r.at < code.len() && code.byte(r.at) != '\n' { r.at += 1 }
+        r.add(from, r.at, .Comment)
+    } else if byte == '"' {
+        let is_block = next == '"' && byte_at(code, from + 2) == '"'
+        r.at += if is_block { 3 } else { 1 }
+        r.read_string(code, from, is_block)
+    } else if byte == 'r' && (next == '"' || next == '#') {
+        r.read_raw(code)
+    } else if (byte == 'b' || byte == 'c') && next == '"' {
+        r.at += 2
+        r.read_string(code, from, false)
+    } else if byte == '\'' {
+        let end = from + 1
+        while end < code.len() && code.byte(end) != '\'' && code.byte(end) != '\n' { end += if code.byte(end) == '\\' { 2 } else { 1 } }
+        r.at = if end + 1 < code.len() { end + 1 } else { code.len() }
+        r.add(from, r.at, .Text)
+    } else if is_digit(byte) {
+        r.at = name_end(code, from)
+        // `0..3` is a range, and `pair.0` has no name after its dot.
+        if byte_at(code, r.at) == '.' && is_digit(byte_at(code, r.at + 1)) { r.at = name_end(code, r.at + 1) }
+        r.add(from, r.at, .Constant)
+    } else if byte == '@' && is_name_start(next) {
+        r.at = name_end(code, from + 1)
+        while byte_at(code, r.at) == '.' && is_name_start(byte_at(code, r.at + 1)) { r.at = name_end(code, r.at + 1) }
+        r.add(from, r.at, .Constant)
+    } else if is_name_start(byte) {
+        r.at = name_end(code, from)
+        if name_kind(code, from, r.at) is .Some(kind) { r.add(from, r.at, kind) }
+    } else {
+        r.at += 1
+        if !r.holes.is_empty() { r.follow_brace(code, byte) }
+    }
+}
+
+/// Goes back to the string when `byte` closes its `${`.
+priv fn CodeReader.follow_brace(mut r: CodeReader, code: str, byte: u8) {
+    let last = r.holes.len() - 1
+    let (depth, is_block) = r.holes[last]
+    if byte == '{' { r.holes[last] = (depth + 1, is_block) }
+    if byte != '}' { return }
+    if depth > 0 { r.holes[last] = (depth - 1, is_block); return }
+    r.holes.truncate(last)
+    r.read_string(code, r.at - 1, is_block)
+}
+
+/// Colors the string that started at `from`, up to its end or its next `${`.
+priv fn CodeReader.read_string(mut r: CodeReader, code: str, from: u64, is_block: bool) {
+    let start = from
+    while r.at < code.len() {
+        let byte = code.byte(r.at)
+        let next = byte_at(code, r.at + 1)
+        if byte == '\n' {
+            r.add(start, r.at, .Text)
+            // Only a string in triple quotes goes on.
+            if !is_block { return }
+            r.at += 1
+            start = r.at
+        } else if byte == '\\' && next != '\n' || byte == '$' && next == '$' {
+            r.at += 2
+        } else if byte == '$' && next == '{' {
+            r.at += 2
+            r.add(start, r.at, .Text)
+            r.holes.push((0, is_block))
+            return
+        } else if byte == '$' && is_name_start(next) {
+            r.add(start, r.at + 1, .Text)
+            r.at = name_end(code, r.at + 1)
+            start = r.at
+        } else if byte == '"' && (!is_block || next == '"' && byte_at(code, r.at + 2) == '"') {
+            r.at += if is_block { 3 } else { 1 }
+            r.add(start, r.at, .Text)
+            return
+        } else { r.at += 1 }
+    }
+    r.at = code.len()
+    r.add(start, r.at, .Text)
+}
+
+/// Reads `r"..."` and `r#"..."#`, which have no escapes, or a name such as `r#test`.
+priv fn CodeReader.read_raw(mut r: CodeReader, code: str) {
+    let start = r.at
+    r.at += 1
+    let hashes: u64 = 0
+    while byte_at(code, r.at) == '#' { hashes += 1; r.at += 1 }
+    if byte_at(code, r.at) != '"' { r.at = name_end(code, r.at); return }
+    r.at += 1
+    while r.at < code.len() {
+        let byte = code.byte(r.at)
+        if byte == '\n' { r.add(start, r.at, .Text); start = r.at + 1 }
+        r.at += 1
+        if byte != '"' { continue }
+        let closing: u64 = 0
+        while closing < hashes && byte_at(code, r.at + closing) == '#' { closing += 1 }
+        if closing == hashes { r.at += hashes; break }
+    }
+    r.add(start, r.at, .Text)
+}
+
+priv fn is_one_of(word: str, words: [str]) -> bool {
+    for other in words { if word == other { return true } }
+    false
+}
+
+/// The color of the name in `from..to`, if it has one.
+priv fn name_kind(code: str, from: u64, to: u64) -> Option<CodeKind> {
+    let word = code[from..to]
+    let is_after_dot = from > 0 && code.byte(from - 1) == '.'
+    let is_label = byte_at(code, to) == ':'
+    let is_call = byte_at(code, to) == '('
+    if !is_after_dot && !is_label {
+        if word == "true" || word == "false" { return .Some(.Constant) }
+        if is_one_of(word, CODE_KEYWORDS) { return .Some(.Keyword) }
+        let next = to
+        while byte_at(code, next) == ' ' { next += 1 }
+        let after = byte_at(code, next)
+        if next > to && is_name_start(after) && is_one_of(word, NAMING_KEYWORDS) { return .Some(.Keyword) }
+        if (after == '{' || after == '(') && is_one_of(word, BLOCK_KEYWORDS) { return .Some(.Keyword) }
+        if is_one_of(word, CODE_SCALARS) { return .Some(.Type) }
+    }
+    if is_upper(code.byte(from)) {
+        // `.Some` is a variant, and `Option` in `Option.Some` a type.
+        let is_variant = is_after_dot && !(from > 1 && is_name(code.byte(from - 2)))
+        return .Some(if is_variant || is_all_upper(word) { .Constant } else { .Type })
+    }
+    if is_call || is_declared(code, from) { .Some(.Function) } else { .None }
+}
+
+/// Whether `word` is spelled like a constant. A single letter is a type parameter.
+priv fn is_all_upper(word: str) -> bool {
+    for i in 0..word.len() { if word.byte(i) >= 'a' && word.byte(i) <= 'z' { return false } }
+    word.len() > 1
+}
+
+/// Whether the name at `from` is the one in `fn name` or `fn Type.name`.
+priv fn is_declared(code: str, from: u64) -> bool {
+    let at = from
+    while at > 0 && (is_name(code.byte(at - 1)) || code.byte(at - 1) == '.') { at -= 1 }
+    at >= 3 && code[at - 3..at] == "fn " && (at == 3 || !is_name(code.byte(at - 4)))
+}

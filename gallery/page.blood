@@ -26,6 +26,7 @@ pub enum Page {
     Badge
     Card
     Collapsible
+    CodeBlock
     Kbd
     Separator
     DataTable
@@ -50,7 +51,7 @@ pub fn page_groups() -> Vec<PageGroup> {
     [
         PageGroup { title: "Foundations", pages: [.Colors, .Typography, .Icons, .WindowBlur] }
         PageGroup { title: "Inputs", pages: [.Autocomplete, .Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .Switch, .TagsInput, .TextArea] }
-        PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .Kbd, .Separator, .DataTable] }
+        PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Tabs] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
@@ -82,6 +83,7 @@ pub fn Page.title(page: Page) -> str {
         .Badge => "Badge"
         .Card => "Card"
         .Collapsible => "Collapsible"
+        .CodeBlock => "Code block"
         .Kbd => "Kbd"
         .Separator => "Separator"
         .DataTable => "Data table"
@@ -133,6 +135,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .Badge => .Tag
         .Card => .Card
         .Collapsible => .ChevronDown
+        .CodeBlock => .Code
         .Kbd => .Keyboard
         .Separator => .Rows
         .DataTable => .Table

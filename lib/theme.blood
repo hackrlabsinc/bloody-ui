@@ -36,6 +36,12 @@ pub struct Theme {
     pub ring: ui.Color
     pub sidebar: ui.Color
     pub sidebar_accent: ui.Color
+    /// The colors of a `code_block`. Comments use `muted_foreground`.
+    pub code_keyword: ui.Color
+    pub code_type: ui.Color
+    pub code_function: ui.Color
+    pub code_string: ui.Color
+    pub code_constant: ui.Color
 }
 
 priv fn hex(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
@@ -71,6 +77,11 @@ pub fn Theme.light() -> Theme {
         ring: hex(0x8b8b94)
         sidebar: hex(0xfafafa)
         sidebar_accent: hex(0xeeeef0)
+        code_keyword: hex(0xb3122a)
+        code_type: hex(0x1f5bb8)
+        code_function: hex(0x7239b5)
+        code_string: hex(0x157a3e)
+        code_constant: hex(0x94500a)
     }
 }
 
@@ -105,6 +116,11 @@ pub fn Theme.dark() -> Theme {
         ring: hex(0x71717a)
         sidebar: hex(0x0b0b0d)
         sidebar_accent: hex(0x1e1e21)
+        code_keyword: hex(0xff7f87)
+        code_type: hex(0x86bdff)
+        code_function: hex(0xcbaaff)
+        code_string: hex(0x8bd6a5)
+        code_constant: hex(0xf0b76f)
     }
 }
 

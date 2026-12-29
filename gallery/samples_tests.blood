@@ -1,0 +1,10 @@
+namespace gallery.samples
+
+test "the example code in the gallery is up to date" {
+    provide { std.sys.Host } {
+        // If this fails, run `blood run gallery.samples.main`.
+        assert std.sys.Fs.read_text(TARGET)? == collected()?
+    }
+}
+
+test "every example draws" { check_examples() }

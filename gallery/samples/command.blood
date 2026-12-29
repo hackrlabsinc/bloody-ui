@@ -1,0 +1,32 @@
+namespace gallery.samples.command
+
+fn commands() -> Vec<bloodyui.Command> {
+    [
+        bloodyui.Command { label: "Light theme", hint: "Appearance", icon: .Some(.Sun) }
+        bloodyui.Command { label: "Dark theme", hint: "Appearance", icon: .Some(.Moon) }
+    ]
+}
+
+pub struct State { menu: bloodyui.CommandState = bloodyui.CommandState {}, is_dark: bool = true }
+
+pub enum Msg { Menu(bloodyui.CommandEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("page", ui.Box { h: .Fill }) { mut v =>
+        // ⌘K on a Mac, or Ctrl+K elsewhere.
+        if !s.menu.is_open { bloodyui.command_shortcut(mut v, .Menu(.Open)) }
+        if s.menu.is_open {
+            bloodyui.command_menu(mut v, t, "menu", s.menu, commands(), { move event => .Menu(move event) })
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Menu(event) => {
+            // The index of the command to run, once someone picks one.
+            let picked = s.menu.update(move event, commands(), ui.key("page").child("menu"), mut cmds)
+            if picked is .Some(index) { s.is_dark = index == 1 }
+        }
+    }
+}

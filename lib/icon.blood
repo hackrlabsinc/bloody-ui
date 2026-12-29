@@ -21,6 +21,7 @@ pub enum Icon {
     CircleDot
     CircleUser
     Clock
+    Code
     Columns
     Command
     Copy
@@ -68,10 +69,10 @@ pub enum Icon {
     X
 }
 
-pub const ICONS: [Icon; 63] = [
+pub const ICONS: [Icon; 64] = [
     .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Calendar, .Card, .Check, .ChevronDown,
     .ChevronLeft, .ChevronRight, .ChevronUp, .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .CircleDot,
-    .CircleUser, .Clock, .Columns, .Command, .Copy, .Eye, .EyeOff, .Filter,
+    .CircleUser, .Clock, .Code, .Columns, .Command, .Copy, .Eye, .EyeOff, .Filter,
     .Grip, .Hash, .Inbox, .Info, .Keyboard, .Layers, .Loader, .Lock,
     .Mail, .Message, .Minus, .Moon, .More, .Palette, .PanelLeft, .Phone,
     .Plus, .ProgressBar, .Rectangle, .Rows, .Search, .Settings, .Shapes, .Skeleton,
@@ -96,6 +97,7 @@ priv const CHEVRON_LEFT: [Segment; 2] = [.Line(15.0, 6.0, 9.0, 12.0), .Line(9.0,
 priv const CHEVRONS_UP_DOWN: [Segment; 4] = [
     .Line(7.0, 9.0, 12.0, 4.0), .Line(12.0, 4.0, 17.0, 9.0), .Line(7.0, 15.0, 12.0, 20.0), .Line(12.0, 20.0, 17.0, 15.0),
 ]
+priv const CODE: [Segment; 4] = [.Line(8.0, 6.0, 2.0, 12.0), .Line(2.0, 12.0, 8.0, 18.0), .Line(16.0, 6.0, 22.0, 12.0), .Line(22.0, 12.0, 16.0, 18.0)]
 priv const COLUMNS: [Segment; 6] = [
     .Line(4.0, 4.0, 20.0, 4.0), .Line(20.0, 4.0, 20.0, 20.0), .Line(20.0, 20.0, 4.0, 20.0), .Line(4.0, 20.0, 4.0, 4.0),
     .Line(9.33, 4.0, 9.33, 20.0), .Line(14.67, 4.0, 14.67, 20.0),
@@ -271,6 +273,7 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui
             .Circle => paint_segments(mut c, CIRCLE, unit, stroke)
             .CircleAlert => paint_segments(mut c, CIRCLE_ALERT, unit, stroke)
             .CircleCheck => paint_segments(mut c, CIRCLE_CHECK, unit, stroke)
+            .Code => paint_segments(mut c, CODE, unit, stroke)
             .Columns => paint_segments(mut c, COLUMNS, unit, stroke)
             .Copy => paint_segments(mut c, COPY, unit, stroke)
             .Filter => paint_segments(mut c, FILTER, unit, stroke)

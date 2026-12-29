@@ -1,0 +1,19 @@
+namespace gallery.samples.switch
+
+@derive(Copy)
+pub struct State { is_on: bool = true }
+
+@derive(Copy)
+pub enum Msg { Toggle }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("form", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        bloodyui.switch(mut v, t, "two-factor", "Two-factor authentication", s.is_on, .Toggle)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Toggle => s.is_on = !s.is_on
+    }
+}

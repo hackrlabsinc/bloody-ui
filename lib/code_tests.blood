@@ -1,0 +1,69 @@
+namespace bloodyui
+
+/// The colored parts of `code`, such as `Keyword:let`.
+priv fn colored(code: str) -> str {
+    let out = ""
+    for span in code_spans(code) {
+        let kind = "${span.kind}"
+        if !out.is_empty() { out.push(" ") }
+        out.push("${kind["CodeKind.".len()..kind.len()]}:${code[span.from..span.to]}")
+    }
+    out
+}
+
+test "a function has its keywords, types and names colored" {
+    assert colored("pub fn Line.total(l: Line) -> u64 { l.qty * 3 }")
+        == "Keyword:pub Keyword:fn Type:Line Function:total Type:Line Type:u64 Constant:3"
+    assert colored("fn draw<T>(t: T)") == "Keyword:fn Function:draw Type:T Type:T"
+}
+
+test "names that are only sometimes keywords stay plain elsewhere" {
+    assert colored("type Percent = u64") == "Keyword:type Type:Percent Type:u64"
+    assert colored("let from = s.from + s.type") == "Keyword:let"
+    assert colored("fn main() needs { Host }") == "Keyword:fn Function:main Keyword:needs Type:Host"
+    assert colored("Box { default: 1, match: 2 }") == "Type:Box Constant:1 Constant:2"
+}
+
+test "variants and constants differ from types" {
+    assert colored("Option.Some(LIMIT)") == "Type:Option Type:Some Constant:LIMIT"
+    assert colored("(.Some(x), .None)") == "Constant:Some Constant:None"
+    assert colored("@derive(Copy)") == "Constant:@derive Type:Copy"
+}
+
+test "numbers end where a range starts" {
+    assert colored("0..10") == "Constant:0 Constant:10"
+    assert colored("1.5 0xff 10_000") == "Constant:1.5 Constant:0xff Constant:10_000"
+}
+
+test "code inside a string is colored as code" {
+    assert colored(r#""Hi $name, ${if ok { "a" } else { x }}!""#)
+        == r#"Text:"Hi $ Text:, ${ Keyword:if Text:"a" Keyword:else Text:}!""#
+    // An escaped quote and a doubled dollar stay in the string.
+    assert colored(r#""a\"b $${c""#) == r#"Text:"a\"b $${c""#
+}
+
+test "a slash in a string is no comment, and a quote in a comment no string" {
+    assert colored(r#"f("//") // a "b"#) == r#"Function:f Text:"//" Comment:// a "b"#
+}
+
+test "a string that never ends stops at its line, and one in triple quotes goes on" {
+    assert colored("\"open\nlet") == "Text:\"open Keyword:let"
+    assert colored("\"\"\"\na let\n\"\"\"\nlet") == "Text:\"\"\" Text:a let Text:\"\"\" Keyword:let"
+}
+
+test "raw strings ignore escapes, and raw names are no keywords" {
+    assert colored("r#\"a\"b $$x\"# let") == "Text:r#\"a\"b $$x\"# Keyword:let"
+    assert colored("std.r#test.MemFs") == "Type:MemFs"
+}
+
+test "code that is cut off anywhere still reads to its end" {
+    let code = r##"@a.b fn f() { "x ${g('\n', r#"y"#)} $z" } // é"##
+    for end in 0..code.len() {
+        if !code.is_char_boundary(end) { continue }
+        let last: u64 = 0
+        for span in code_spans(code[0..end]) {
+            assert span.from >= last && span.to > span.from && span.to <= end
+            last = span.to
+        }
+    }
+}

@@ -1,0 +1,20 @@
+namespace gallery.samples.tooltip
+
+@derive(Copy)
+pub struct State { reads: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { Read }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    // 32 is the height of the button, so that the tooltip goes below it.
+    bloodyui.tooltip(mut v, t, "tooltip", "${s.reads} read", 32.0) { mut v =>
+        bloodyui.icon_button(mut v, t, "bell", "Notifications", .Bell, bloodyui.ButtonOptions { variant: .Outline }, .Read)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Read => s.reads += 1
+    }
+}

@@ -1,0 +1,23 @@
+namespace gallery.samples.checkbox
+
+@derive(Copy)
+pub struct State { is_on: bool = true, accepts: bool = false }
+
+@derive(Copy)
+pub enum Msg { ToggleEmails, ToggleTerms }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let digest = bloodyui.CheckboxOptions { description: "A summary of your projects, sent on Mondays." }
+    let terms = bloodyui.CheckboxOptions { error: if s.accepts { "" } else { "Accept the terms to continue" } }
+    v.col("form", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.checkbox(mut v, t, "digest", "Weekly digest", bloodyui.CheckState.of(s.is_on), digest, .ToggleEmails)
+        bloodyui.checkbox(mut v, t, "terms", "I accept the terms", bloodyui.CheckState.of(s.accepts), terms, .ToggleTerms)
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .ToggleEmails => s.is_on = !s.is_on
+        .ToggleTerms => s.accepts = !s.accepts
+    }
+}

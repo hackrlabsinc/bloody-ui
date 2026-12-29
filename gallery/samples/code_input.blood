@@ -1,0 +1,21 @@
+namespace gallery.samples.code_input
+
+pub struct State { code: bloodyui.CodeState = bloodyui.CodeState { length: 6 }, is_wrong: bool = false }
+
+pub enum Msg { Code(bloodyui.CodeEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let error = if s.is_wrong { "That code is wrong. Check your messages." } else { "" }
+    v.col("form", ui.Box {}) { mut v =>
+        bloodyui.code_input(mut v, t, "code", "Verification code", s.code, error, { move event => .Code(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Code(event) => {
+            let is_complete = s.code.update(move event, ui.key("form").child("code"), mut cmds)
+            s.is_wrong = is_complete && s.code.code != "123456"
+        }
+    }
+}

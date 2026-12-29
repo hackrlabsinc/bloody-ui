@@ -1,0 +1,18 @@
+namespace gallery.samples.text_area
+
+pub struct State { note: bloodyui.TextAreaState = bloodyui.TextAreaState.of("Call the bank") }
+
+pub enum Msg { Note(bloodyui.TextAreaEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let field = bloodyui.Field { label: "Note", placeholder: "Add a note" }
+    let rows = bloodyui.TextAreaRows { min: 3, max: 10 }
+    bloodyui.text_area(mut v, t, "note", field, s.note, 400.0, rows, { move event => .Note(move event) })
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        // `s.note.value` has the text.
+        .Note(event) => s.note.update(move event, ui.key("note"), mut cmds)
+    }
+}

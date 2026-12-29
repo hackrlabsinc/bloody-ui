@@ -1,0 +1,31 @@
+namespace gallery.samples.sidebar
+
+const NAV: bloodyui.Class = bloodyui.css("w-full h-full p-2 gap-3")
+const TITLE: bloodyui.Class = bloodyui.css("text-sm font-medium")
+
+pub struct State { sidebar: bloodyui.SidebarState = bloodyui.SidebarState {}, page: u64 = 0 }
+
+@derive(Copy)
+pub enum Msg { Sidebar(bloodyui.SidebarEvent), Open(u64) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("app", ui.Box { h: .Fill }) { mut v =>
+        // ⌘B on a Mac, or Ctrl+B elsewhere.
+        bloodyui.sidebar_shortcut(mut v, .Sidebar(.Toggle))
+        bloodyui.sidebar_layout(mut v, t, "layout", s.sidebar, { event => .Sidebar(event) }, { mut v, look =>
+            bloodyui.sidebar_scroll(mut v, t, look, "nav", NAV) { mut v =>
+                bloodyui.sidebar_group(mut v, t, look, "Workspace") { mut v =>
+                    bloodyui.sidebar_item(mut v, t, look, .Inbox, "Inbox", s.page == 0, .Open(0))
+                    bloodyui.sidebar_item(mut v, t, look, .Settings, "Settings", s.page == 1, .Open(1))
+                }
+            }
+        }, { mut v => bloodyui.text(mut v, t, "title", if s.page == 0 { "Inbox" } else { "Settings" }, TITLE) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Sidebar(event) => s.sidebar.update(event, { event => Msg.Sidebar(event) }, mut cmds)
+        .Open(page) => s.page = page
+    }
+}

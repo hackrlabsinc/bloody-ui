@@ -1,0 +1,9 @@
+namespace gallery.samples.kbd
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("keys", ui.Box { gap: 4.0 }) { mut v =>
+        // ⌘ on a Mac, and Ctrl elsewhere.
+        bloodyui.kbd(mut v, t, "modifier", bloodyui.command_key())
+        bloodyui.kbd(mut v, t, "k", "K")
+    }
+}

@@ -1,0 +1,25 @@
+namespace gallery.samples.code_block
+
+const EXAMPLE: str = "fn double(n: u64) -> u64 { n * 2 }"
+
+@derive(Copy)
+pub struct State { code: bloodyui.CodeBlockState = bloodyui.CodeBlockState {}, link: bloodyui.CopyState = bloodyui.CopyState {} }
+
+@derive(Copy)
+pub enum Msg { Code(bloodyui.CodeBlockEvent), Link(bloodyui.CopyEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let small = bloodyui.ButtonOptions { variant: .Outline, size: .Small }
+    v.col("page", ui.Box { gap: 12.0 }) { mut v =>
+        bloodyui.code_block(mut v, t, "code", "Example", EXAMPLE, s.code, { event => .Code(event) })
+        // A copy button for any other text:
+        bloodyui.copy_button(mut v, t, "link", "https://example.com", small, s.link, { event => .Link(event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Code(event) => s.code.update(event, { event => Msg.Code(event) }, mut cmds)
+        .Link(event) => s.link.update(event, { event => Msg.Link(event) }, mut cmds)
+    }
+}

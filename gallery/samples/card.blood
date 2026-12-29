@@ -1,0 +1,11 @@
+namespace gallery.samples.card
+
+const AMOUNT: bloodyui.Class = bloodyui.css("text-3xl font-semibold")
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    // Use `.Points(320.0)` for a fixed width.
+    bloodyui.card(mut v, t, "balance", "Balance", .Full) { mut v =>
+        bloodyui.text(mut v, t, "amount", "$$12,480.50", AMOUNT)
+        bloodyui.badge(mut v, t, "change", "Up 2.4% this month", .Success)
+    }
+}

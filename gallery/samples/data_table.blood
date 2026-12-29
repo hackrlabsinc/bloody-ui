@@ -1,0 +1,52 @@
+namespace gallery.samples.data_table
+
+const CUSTOMERS: [str; 3] = ["Northwind", "Acme", "Globex"]
+const AMOUNTS: [u64; 3] = [1250, 480, 9900]
+const CELL: bloodyui.Class = bloodyui.css("text-sm")
+
+fn new_table() -> bloodyui.TableState {
+    let columns: Vec<bloodyui.TableColumn> = [
+        bloodyui.TableColumn { title: "Customer", weight: 2.0, filter: .Text }
+        bloodyui.TableColumn { title: "Amount", is_right: true, filter: .Range }
+    ]
+    let options = bloodyui.TableOptions { height: 320.0, can_select: true, can_move_rows: true }
+    bloodyui.TableState.new(move columns, move options, CUSTOMERS.len(), value)
+}
+
+/// What the table sorts and filters by.
+fn value(row: u64, column: u64) -> bloodyui.TableValue {
+    if column == 0 { .Text(CUSTOMERS[row].clone()) } else { .Number(AMOUNTS[row].to_f64()) }
+}
+
+/// A cell can hold any component.
+fn draw_cell(mut v: ui.View<Msg>, t: bloodyui.Theme, row: u64, column: u64) {
+    let label = if column == 0 { CUSTOMERS[row].clone() } else { "$$${bloodyui.grouped(AMOUNTS[row])}" }
+    bloodyui.text(mut v, t, "label", label, CELL)
+}
+
+pub struct State { invoices: bloodyui.TableState = new_table() }
+
+pub enum Msg { Invoices(bloodyui.TableEvent), CloseMenu }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("page", ui.Box {}) { mut v =>
+        if s.invoices.has_menu() { bloodyui.click_away(mut v, "away", .CloseMenu) }
+        bloodyui.data_table(
+            mut v, t, "invoices", s.invoices,
+            { mut v, row, column => draw_cell(mut v, t, row, column) },
+            // Under an expanded row, when `TableOptions` has a `detail_height`.
+            { mut v, row => bloodyui.text(mut v, t, "detail", CUSTOMERS[row], CELL) },
+            { move event => .Invoices(move event) },
+        )
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Invoices(event) => {
+            let table = ui.key("page").child("invoices")
+            s.invoices.update(move event, table, value, { move event => Msg.Invoices(move event) }, mut cmds)
+        }
+        .CloseMenu => s.invoices.menu = .None
+    }
+}

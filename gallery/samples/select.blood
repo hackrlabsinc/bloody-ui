@@ -1,0 +1,23 @@
+namespace gallery.samples.select
+
+const STATUSES: [str; 4] = ["Backlog", "In progress", "In review", "Done"]
+
+@derive(Copy)
+pub struct State { status: u64 = 1, is_open: bool = false }
+
+@derive(Copy)
+pub enum Msg { ToggleMenu, PickStatus(u64) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("page", ui.Box { w: .Fixed { pt: 320.0 } }) { mut v =>
+        if s.is_open { bloodyui.click_away(mut v, "away", .ToggleMenu) }
+        bloodyui.select(mut v, t, "status", "Status", STATUSES, s.status, s.is_open, .ToggleMenu, { index => .PickStatus(index) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .ToggleMenu => s.is_open = !s.is_open
+        .PickStatus(index) => { s.status = index; s.is_open = false }
+    }
+}

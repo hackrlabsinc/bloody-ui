@@ -1,0 +1,5 @@
+namespace gallery.samples.spinner
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.spinner(mut v, t, "spinner", "Loading invoices", 24.0)
+}

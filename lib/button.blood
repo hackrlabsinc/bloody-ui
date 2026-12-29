@@ -31,15 +31,31 @@ priv fn ButtonVariant.class(variant: ButtonVariant) -> Class {
     }
 }
 
-/// A button that sends `msg`. A disabled button sends nothing.
-pub fn button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, options: ButtonOptions, move msg: Msg) {
-    let (height, pad, gap, text_size, icon_size): (f32, f32, f32, f32, f32) = match options.size {
+/// The height of a button with a label, its padding, its gap, and the sizes of its text and icon.
+priv fn ButtonSize.metrics(size: ButtonSize) -> (f32, f32, f32, f32, f32) {
+    match size {
         .Small => (28.0, 10.0, 6.0, 12.0, 14.0)
         .Medium => (32.0, 12.0, 6.0, 13.0, 16.0)
         .Large => (40.0, 16.0, 8.0, 14.0, 18.0)
     }
+}
+
+/// How wide a button with an icon and `label` is.
+fn button_width<Msg>(mut v: ui.View<Msg>, label: str, size: ButtonSize) -> f32 {
+    let (_, pad, gap, text_size, icon_size) = size.metrics()
+    std.f32.ceil(v.measure_text(label, ui.Font.sized(text_size, BUTTON.face))) + 2.0 * pad + gap + icon_size + 2.0
+}
+
+/// A button that sends `msg`. A disabled button sends nothing.
+pub fn button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, options: ButtonOptions, move msg: Msg) {
+    draw_label_button(mut v, t, key, label, .Fit, options, move msg)
+}
+
+/// A `button` with a width of its own.
+fn draw_label_button<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, width: Length, options: ButtonOptions, move msg: Msg) {
+    let (height, pad, gap, text_size, icon_size) = options.size.metrics()
     let class = Class {
-        height: .Points(height), pad_left: pad, pad_right: pad, gap, text_size
+        width, height: .Points(height), pad_left: pad, pad_right: pad, gap, text_size
         ..options.variant.class()
     }
     draw_button(mut v, t, key, label, class, icon_size, options, true, move msg)

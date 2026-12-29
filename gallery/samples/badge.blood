@@ -1,0 +1,10 @@
+namespace gallery.samples.badge
+
+pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("statuses", ui.Box { gap: 8.0 }) { mut v =>
+        bloodyui.badge(mut v, t, "draft", "Draft", .Neutral)
+        bloodyui.badge(mut v, t, "paid", "Paid", .Success)
+        bloodyui.badge(mut v, t, "due", "Due soon", .Warning)
+        bloodyui.badge(mut v, t, "failed", "Failed", .Destructive)
+    }
+}

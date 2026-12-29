@@ -1,0 +1,24 @@
+namespace gallery.samples.toast
+
+pub struct State { toasts: bloodyui.ToastState = bloodyui.ToastState {}, undone: u64 = 0 }
+
+pub enum Msg { Toasts(bloodyui.ToastEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let undo = bloodyui.ToastAction { name: "undo", label: "Undo" }
+    let toast = bloodyui.Toast { tone: .Success, title: "Invoice archived", action: .Some(move undo) }
+    v.stack("page", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.button(mut v, t, "archive", "Archive", bloodyui.ButtonOptions {}, .Toasts(.Show(move toast)))
+        // Last, so that they are above everything else.
+        bloodyui.toasts(mut v, t, "toasts", s.toasts, { move event => .Toasts(move event) })
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Toasts(event) => {
+            if event is .Act { name, .. } && name == "undo" { s.undone += 1 }
+            s.toasts.update(move event, { move event => Msg.Toasts(move event) }, mut cmds)
+        }
+    }
+}
