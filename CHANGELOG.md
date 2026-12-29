@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `run_with`, a `run` that calls your function before each frame, to collect results of background tasks or upload images.
 
+### Fixed
+
+- Apps outside this repository can use the library. Its package didn't allow the clock that dates need, so give it `caps: [.Clock]`.
+
 ## [1.0.0] - 2026-12-29
 
 First release, for Blood 0.0.26.
