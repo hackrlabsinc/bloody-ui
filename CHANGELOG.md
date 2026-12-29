@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `menu`, for menus from a button or at the pointer, with icons, shortcuts, checks and menus inside menus. `menu_bar` is a row of them.
 - `dialog_with`, a `dialog` of any size, with or without space around its content.
+- `histogram`, for the tones of a picture, with buttons for clipped ones and drags.
+- `curve_editor`, a curve through points that can be moved, with a histogram, a second curve and regions. `curve_samples` makes a smooth curve.
+- `color_wheel`, a disc or a ring to pick a hue and a saturation, and `hsv`.
 - `measured_rect` is public, to open something next to a view.
 
 ## [1.1.0] - 2026-12-29

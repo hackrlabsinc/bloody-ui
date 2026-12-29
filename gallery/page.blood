@@ -43,6 +43,9 @@ pub enum Page {
     Tree
     Toolbar
     Menu
+    Histogram
+    CurveEditor
+    ColorWheel
     Tabs
     Command
     Dialog
@@ -60,7 +63,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Inputs", pages: [.Autocomplete, .Button, .Checkbox, .Input, .NumberInput, .PhoneInput, .CodeInput, .DateInput, .TimeInput, .RadioGroup, .Select, .Slider, .SliderRow, .Switch, .TagsInput, .TextArea] }
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
-        PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Tabs] }
+        PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .Tabs] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -107,6 +110,9 @@ pub fn Page.title(page: Page) -> str {
         .Tree => "Tree"
         .Toolbar => "Toolbar"
         .Menu => "Menu"
+        .Histogram => "Histogram"
+        .CurveEditor => "Curve editor"
+        .ColorWheel => "Color wheel"
         .Tabs => "Tabs"
         .Command => "Command menu"
         .Dialog => "Dialog"
@@ -166,6 +172,9 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .Tree => .ListTree
         .Toolbar => .PanelTop
         .Menu => .SquareMenu
+        .Histogram => .ChartArea
+        .CurveEditor => .Spline
+        .ColorWheel => .Palette
         .Tabs => .PanelTop
         .Command => .Command
         .Dialog => .AppWindow

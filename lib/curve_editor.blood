@@ -1,0 +1,427 @@
+/// A curve through points that can be moved, such as for the tones of a picture.
+namespace bloodyui
+
+/// A point of a curve, from 0 to 1 in both directions, with 1 at the top.
+@derive(Copy, Eq, Show)
+pub struct CurvePoint { pub x: f32, pub y: f32 }
+
+pub struct CurveOptions {
+    pub label: str = "Curve"
+    /// Its width and height, without the handles for splits.
+    pub size: f32 = 240.0
+    /// The color of the curve, such as for one channel. It is the text color otherwise.
+    pub line: Option<ui.Color> = .None
+    /// A second, faint curve, as heights like `samples`.
+    pub ghost: Vec<f32> = []
+    /// Heights of a histogram behind the curve, from 0 to 1.
+    pub histogram: Vec<f32> = []
+    /// Where to mark the curve, such as for the tone under the pointer in a picture.
+    pub marker: Option<f32> = .None
+    /// Handles below the curve that divide it into regions, from left to right.
+    pub splits: Vec<f32> = []
+    /// Whether points can be added, moved and removed.
+    pub has_points: bool = true
+    pub most_points: u64 = 16
+}
+
+/// What a `curve_editor` was changed to.
+pub struct CurveChange {
+    pub points: Vec<CurvePoint>
+    pub splits: Vec<f32>
+    /// False during a drag, so that all of it can be undone at once.
+    pub is_final: bool
+}
+
+/// What a `curve_editor` reports. Pass each one to `CurveState.update`.
+@derive(Copy)
+pub enum CurveEvent {
+    /// The pointer is at a place of the curve.
+    Hover(Option<CurvePoint>)
+    /// The pointer went down on a point, or where a new one goes.
+    Grab { index: u64, is_new: bool, at: CurvePoint }
+    /// The held point moved. One that is far outside goes away.
+    Move { at: CurvePoint, is_outside: bool }
+    GrabSplit(u64)
+    MoveSplit(f32)
+    Release
+    Remove(u64)
+    ResetSplit(u64)
+    /// A key moved the chosen point.
+    Nudge { dx: f32, dy: f32 }
+    Choose(u64)
+    /// A click gave it keyboard focus.
+    Focus
+}
+
+priv enum CurveHold {
+    Point { index: u64, before: Vec<CurvePoint> }
+    Split(u64)
+}
+
+/// What is held and chosen in a `curve_editor`, which the app keeps. Use another one for each curve.
+pub struct CurveState {
+    /// The point that keys move.
+    pub chosen: Option<u64> = .None
+    held: Option<CurveHold> = .None
+    /// Whether the held point is far enough outside to go away.
+    is_outside: bool = false
+    /// Whether this drag changed something.
+    has_changed: bool = false
+}
+
+/// Points stay this far apart, so that a curve never goes straight up.
+priv const CURVE_GAP: f32 = 0.01
+priv const SPLIT_GAP: f32 = 0.05
+
+/// Applies `event`, and returns the new points and splits if they changed.
+pub fn CurveState.update(mut s: CurveState, event: CurveEvent, points: [CurvePoint], options: CurveOptions) -> Option<CurveChange> {
+    match event {
+        .Hover(_) | .Focus => .None
+        .Grab { index, is_new, at } => {
+            let next: Vec<CurvePoint> = []
+            for i in 0..points.len() + 1 {
+                if is_new && i == index { next.push(at) }
+                if i < points.len() { next.push(points[i]) }
+            }
+            s.chosen = .Some(index)
+            s.held = .Some(.Point { index, before: next.clone() })
+            s.is_outside = false
+            s.has_changed = is_new
+            if is_new { .Some(CurveChange { points: move next, splits: options.splits.clone(), is_final: false }) } else { .None }
+        }
+        .Move { at, is_outside } => {
+            let .Some(.Point { index, before }) = s.held else { return .None }
+            // A curve keeps its ends.
+            let goes = is_outside && index > 0 && index + 1 < before.len()
+            let next = if goes { without_point(before, index) } else { with_point(before, index, at) }
+            s.is_outside = goes
+            if next == points.to_vec() { return .None }
+            s.has_changed = true
+            .Some(CurveChange { points: move next, splits: options.splits.clone(), is_final: false })
+        }
+        .GrabSplit(index) => {
+            s.held = .Some(.Split(index))
+            s.has_changed = false
+            .None
+        }
+        .MoveSplit(x) => {
+            let .Some(.Split(index)) = s.held else { return .None }
+            let next = with_split(options.splits, index, x)
+            if next == options.splits { return .None }
+            s.has_changed = true
+            .Some(CurveChange { points: points.to_vec(), splits: move next, is_final: false })
+        }
+        .Release => {
+            if s.is_outside { s.chosen = .None }
+            s.held = .None
+            s.is_outside = false
+            let has_changed = s.has_changed
+            s.has_changed = false
+            if has_changed { .Some(CurveChange { points: points.to_vec(), splits: options.splits.clone(), is_final: true }) } else { .None }
+        }
+        .Remove(index) => {
+            s.held = .None
+            if index == 0 || index + 1 >= points.len() { return .None }
+            s.chosen = .None
+            .Some(CurveChange { points: without_point(points, index), splits: options.splits.clone(), is_final: true })
+        }
+        .ResetSplit(index) => {
+            s.held = .None
+            let even = (index + 1).to_f32() / (options.splits.len() + 1).to_f32()
+            .Some(CurveChange { points: points.to_vec(), splits: with_split(options.splits, index, even), is_final: true })
+        }
+        .Nudge { dx, dy } => {
+            let .Some(index) = s.chosen else { return .None }
+            if index >= points.len() { return .None }
+            let at = CurvePoint { x: points[index].x + dx, y: points[index].y + dy }
+            .Some(CurveChange { points: with_point(points, index, at), splits: options.splits.clone(), is_final: true })
+        }
+        .Choose(index) => { s.chosen = .Some(index); .None }
+    }
+}
+
+/// `points` with one of them at `at`, or as close as its neighbors allow.
+fn with_point(points: [CurvePoint], index: u64, at: CurvePoint) -> Vec<CurvePoint> {
+    let out = points.to_vec()
+    if index >= out.len() { return out }
+    let low = if index > 0 { points[index - 1].x + CURVE_GAP } else { 0.0 }
+    let high = if index + 1 < points.len() { points[index + 1].x - CURVE_GAP } else { 1.0 }
+    out[index] = CurvePoint { x: if high > low { clamp_f32(at.x, low, high) } else { points[index].x }, y: ui.clamp01(at.y) }
+    out
+}
+
+priv fn without_point(points: [CurvePoint], index: u64) -> Vec<CurvePoint> {
+    let out: Vec<CurvePoint> = []
+    for i in 0..points.len() { if i != index { out.push(points[i]) } }
+    out
+}
+
+priv fn with_split(splits: [f32], index: u64, x: f32) -> Vec<f32> {
+    let out = splits.to_vec()
+    if index >= out.len() { return out }
+    let low = (if index > 0 { splits[index - 1] } else { 0.0 }) + SPLIT_GAP
+    let high = (if index + 1 < splits.len() { splits[index + 1] } else { 1.0 }) - SPLIT_GAP
+    out[index] = clamp_f32(x, low, high)
+    out
+}
+
+/// `count` heights of a smooth curve through `points`, evenly from left to right. It never goes above
+/// or below the points around it. For apps without a curve of their own.
+pub fn curve_samples(points: [CurvePoint], count: u64) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(count)
+    if points.len() == 0 { return out }
+    let slopes = curve_slopes(points)
+    let at: u64 = 0
+    for i in 0..count {
+        let x = if count > 1 { i.to_f32() / (count - 1).to_f32() } else { 0.0 }
+        while at + 1 < points.len() && points[at + 1].x < x { at += 1 }
+        let from = points[at]
+        if x <= from.x || at + 1 == points.len() { out.push(from.y); continue }
+        let to = points[at + 1]
+        let width = to.x - from.x
+        let u = (x - from.x) / width
+        let (u2, u3) = (u * u, u * u * u)
+        out.push(ui.clamp01((2.0 * u3 - 3.0 * u2 + 1.0) * from.y + (u3 - 2.0 * u2 + u) * width * slopes[at] + (3.0 * u2 - 2.0 * u3) * to.y + (u3 - u2) * width * slopes[at + 1]))
+    }
+    out
+}
+
+/// How steep the curve is at each point, by Fritsch and Carlson's method.
+priv fn curve_slopes(points: [CurvePoint]) -> Vec<f32> {
+    let steps: Vec<f32> = []
+    for i in 1..points.len() {
+        let width = points[i].x - points[i - 1].x
+        steps.push(if width > 0.0 { (points[i].y - points[i - 1].y) / width } else { 0.0 })
+    }
+    let out: Vec<f32> = []
+    for i in 0..points.len() {
+        if steps.len() == 0 { out.push(0.0) }
+        else if i == 0 { out.push(steps[0]) }
+        else if i == steps.len() { out.push(steps[i - 1]) }
+        else if steps[i - 1] * steps[i] <= 0.0 { out.push(0.0) }
+        else { out.push(2.0 * steps[i - 1] * steps[i] / (steps[i - 1] + steps[i])) }
+    }
+    // The ends must not go past what is next to them.
+    for i in 0..steps.len() {
+        for end in [i, i + 1] { if std.f32.abs(out[end]) > 3.0 * std.f32.abs(steps[i]) { out[end] = 3.0 * steps[i] } }
+    }
+    out
+}
+
+priv const CURVE_GRAB: f32 = 9.0
+/// How far outside a point goes away.
+priv const CURVE_AWAY: f32 = 28.0
+priv const SPLIT_ROOM: f32 = 14.0
+
+/// Edits a curve through `points`, which are sorted from left to right. `samples` are the heights of
+/// the curve itself, evenly from left to right, because only the app knows how it connects them. See
+/// `curve_samples` for a smooth one.
+///
+/// A click adds a point, and a drag moves it. A double-click removes a point, and so does dragging it
+/// out. The arrow keys move the chosen point, Page Up and Page Down choose another, and Delete removes
+/// it.
+pub fn curve_editor<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, points: [CurvePoint], samples: [f32], options: CurveOptions, s: CurveState, send: (CurveEvent) -> Msg,
+) {
+    let side = ui.Sizing.Fixed { pt: options.size }
+    v.col(key, ui.Box { w: side, h: .Hug }) { mut v =>
+        let frame = v.style(ui.Style { bg: .Some(t.background), radius: 6.0, border: .Some(t.border), border_w: 1.0, clip_children: true })
+        v.stack("curve", ui.Box { w: side, h: side }) { mut v =>
+            v.stack("plot", ui.Box { style: frame, w: side, h: side }) { mut v =>
+                draw_curve_back(mut v, t, options)
+                draw_curve_line(mut v, t, samples, options)
+            }
+            // Outside of the plot, which would cut off the points at its edges.
+            if options.has_points { draw_curve_points(mut v, t, points, options, s) }
+        }
+        v.describe_label(options.label)
+        if s.chosen is .Some(index) && index < points.len() {
+            v.describe(0, "Point ${index + 1} of ${points.len()}, ${percent(points[index].x)} to ${percent(points[index].y)}")
+        }
+        // Makes it focusable.
+        v.on_click(send(.Focus))
+        v.on_input_masked(ui.InputMask.pointer().with(.Key)) { move event => curve_reply(event, points, samples, options, s, send) }
+        if options.splits.len() > 0 { draw_curve_splits(mut v, t, options, s, send) }
+    }
+}
+
+priv fn percent(share: f32) -> str { "${std.f32.round(share * 100.0).to_i64()}%" }
+
+/// The height of the curve at `x`.
+priv fn sample_at(samples: [f32], x: f32) -> f32 {
+    if samples.len() < 2 { return x }
+    let at = ui.clamp01(x) * (samples.len() - 1).to_f32()
+    let before = at.to_u64()
+    if before + 1 >= samples.len() { samples[samples.len() - 1] } else { mix(samples[before], samples[before + 1], at - before.to_f32()) }
+}
+
+priv fn curve_reply<Msg>(
+    event: ui.InputEvent, points: [CurvePoint], samples: [f32], o: CurveOptions, s: CurveState, send: (CurveEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    let at = CurvePoint { x: event.x / o.size, y: 1.0 - event.y / o.size }
+    let is_held = s.held is .Some(.Point { .. })
+    match event.kind {
+        .Down { button: .Left, clicks } => {
+            if !o.has_points { return .Pass }
+            if nearest_point(points, event.x, event.y, o.size) is .Some(index) {
+                return .Send(send(if clicks == 2 { .Remove(index) } else { .Grab { index, is_new: false, at } }))
+            }
+            if points.len() >= o.most_points { return .Take }
+            let index: u64 = 0
+            for point in points { if point.x < at.x { index += 1 } }
+            let is_free = (index == 0 || at.x - points[index - 1].x >= CURVE_GAP) && (index == points.len() || points[index].x - at.x >= CURVE_GAP)
+            if !is_free { return .Take }
+            // A click on the curve adds a point without changing it.
+            let height = sample_at(samples, at.x)
+            let is_on_curve = std.f32.abs(height - at.y) * o.size <= CURVE_GRAB
+            .Send(send(.Grab { index, is_new: true, at: CurvePoint { x: at.x, y: if is_on_curve { height } else { at.y } } }))
+        }
+        .Move => {
+            if !is_held { return .Send(send(.Hover(.Some(CurvePoint { x: ui.clamp01(at.x), y: ui.clamp01(at.y) })))) }
+            let is_outside = event.x < -CURVE_AWAY || event.y < -CURVE_AWAY || event.x > o.size + CURVE_AWAY || event.y > o.size + CURVE_AWAY
+            .Send(send(.Move { at, is_outside }))
+        }
+        .Up { .. } | .Cancel => if is_held { .Send(send(.Release)) } else { .Pass }
+        .Leave => .Send(send(.Hover(.None)))
+        .Key { key, .. } => {
+            if !o.has_points || points.len() == 0 { return .Pass }
+            let step: f32 = (if event.mods.shift { 10.0 } else { 1.0 }) / 255.0
+            let index = s.chosen ?? 0
+            let reply: CurveEvent = match key {
+                .Left => .Nudge { dx: -step, dy: 0.0 }
+                .Right => .Nudge { dx: step, dy: 0.0 }
+                .Up => .Nudge { dx: 0.0, dy: step }
+                .Down => .Nudge { dx: 0.0, dy: -step }
+                .PageUp => .Choose(if s.chosen is .None || index == 0 { points.len() - 1 } else { index - 1 })
+                .PageDown => .Choose(if s.chosen is .None || index + 1 >= points.len() { 0 } else { index + 1 })
+                .Delete | .Backspace => .Remove(index)
+                _ => return .Pass
+            }
+            .Send(send(reply))
+        }
+        _ => .Pass
+    }
+}
+
+priv fn nearest_point(points: [CurvePoint], x: f32, y: f32, size: f32) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least = CURVE_GRAB * CURVE_GRAB
+    for i in 0..points.len() {
+        let (dx, dy) = (points[i].x * size - x, (1.0 - points[i].y) * size - y)
+        let distance = dx * dx + dy * dy
+        if distance <= least { best = .Some(i); least = distance }
+    }
+    best
+}
+
+/// The histogram, the grid and the line of a curve that changes nothing.
+priv fn draw_curve_back<Msg>(mut v: ui.View<Msg>, t: Theme, o: CurveOptions) {
+    let size = ui.Size { w: o.size, h: o.size }
+    if o.histogram.len() > 1 {
+        let ink = t.muted
+        let step = o.size / 64.0
+        v.canvas_static("histogram", size) { mut c =>
+            for i in 0..64 {
+                let (a, b) = (sample_at(o.histogram, i.to_f32() / 64.0), sample_at(o.histogram, (i + 1).to_f32() / 64.0))
+                let (x0, x1) = (i.to_f32() * step, (i + 1).to_f32() * step)
+                let (top_a, top_b) = (ui.canvas.Pt.new(x0, o.size - a * o.size * 0.9), ui.canvas.Pt.new(x1, o.size - b * o.size * 0.9))
+                c.tri_solid(ui.canvas.Pt.new(x0, o.size), top_a, top_b, ink, 0)
+                c.tri_solid(ui.canvas.Pt.new(x0, o.size), top_b, ui.canvas.Pt.new(x1, o.size), ink, 0)
+                // Triangles have jagged edges, and lines don't.
+                c.line(top_a, top_b, ui.canvas.StrokeStyle { ink, width: 1.0 })
+            }
+        }
+    }
+    let line = ui.canvas.StrokeStyle { ink: t.border, width: 1.0 }
+    v.canvas_static("grid", size) { mut c =>
+        if o.splits.len() > 0 {
+            for x in o.splits { c.line(ui.canvas.Pt.new(x * o.size, 0.0), ui.canvas.Pt.new(x * o.size, o.size), line) }
+        } else {
+            for i in 1..4 {
+                let at = std.f32.round(i.to_f32() * o.size * 0.25) + 0.5
+                c.line(ui.canvas.Pt.new(at, 0.0), ui.canvas.Pt.new(at, o.size), line)
+                c.line(ui.canvas.Pt.new(0.0, at), ui.canvas.Pt.new(o.size, at), line)
+            }
+        }
+        c.line(ui.canvas.Pt.new(0.0, o.size), ui.canvas.Pt.new(o.size, 0.0), line)
+    }
+}
+
+priv fn draw_curve_line<Msg>(mut v: ui.View<Msg>, t: Theme, samples: [f32], o: CurveOptions) {
+    let ink = o.line ?? t.foreground
+    let size = ui.Size { w: o.size, h: o.size }
+    if o.ghost.len() > 1 { draw_samples(mut v, "ghost", o.ghost, o.size, ui.canvas.StrokeStyle { ink: ink.scale_alpha(0.35), width: 1.0 }) }
+    if samples.len() > 1 { draw_samples(mut v, "line", samples, o.size, ui.canvas.StrokeStyle { ink, width: 1.5 }) }
+    if o.marker is .Some(x) {
+        let at = ui.canvas.Pt.new(ui.clamp01(x) * o.size, (1.0 - ui.clamp01(sample_at(samples, x))) * o.size)
+        let faint = ui.canvas.StrokeStyle { ink: ink.scale_alpha(0.4), width: 1.0 }
+        v.canvas("marker", size) { mut c, _ =>
+            c.line(ui.canvas.Pt.new(at.x, o.size), at, faint)
+            c.arc(at, 3.0, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { ink, width: 1.0 })
+        }
+    }
+}
+
+priv fn draw_samples<Msg>(mut v: ui.View<Msg>, key: str, samples: [f32], size: f32, line: ui.canvas.StrokeStyle) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        // Inside by half of the line, so that a flat end isn't cut off.
+        let room = size - line.width
+        let point = 0.0
+        let last = ui.canvas.Pt.new(0.0, line.width * 0.5 + (1.0 - ui.clamp01(sample_at(samples, point))) * room)
+        for i in 1..129 {
+            let x = i.to_f32() / 128.0
+            let next = ui.canvas.Pt.new(x * size, line.width * 0.5 + (1.0 - ui.clamp01(sample_at(samples, x))) * room)
+            c.line(last, next, line)
+            last = next
+        }
+    }
+}
+
+priv const CURVE_DOT: f32 = 9.0
+
+priv fn draw_curve_points<Msg>(mut v: ui.View<Msg>, t: Theme, points: [CurvePoint], o: CurveOptions, s: CurveState) {
+    let ink = o.line ?? t.foreground
+    v.canvas("points", ui.Size { w: o.size, h: o.size }) { mut c, _ =>
+        for i in 0..points.len() {
+            let at = ui.canvas.Pt.new(points[i].x * o.size, (1.0 - points[i].y) * o.size)
+            // A line without a length is a dot.
+            c.line(at, at, ui.canvas.StrokeStyle { ink, width: CURVE_DOT })
+            if s.chosen != .Some(i) { c.line(at, at, ui.canvas.StrokeStyle { ink: t.background, width: CURVE_DOT - 3.0 }) }
+        }
+    }
+    v.decorative()
+}
+
+/// The strip below the curve with a handle for each split.
+priv fn draw_curve_splits<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, o: CurveOptions, s: CurveState, send: (CurveEvent) -> Msg) {
+    let held: Option<u64> = if s.held is .Some(.Split(index)) { .Some(index) } else { .None }
+    let size = ui.Size { w: o.size, h: SPLIT_ROOM }
+    v.stack("splits", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        v.canvas("handles", size) { mut c, _ =>
+            for i in 0..o.splits.len() {
+                let x = o.splits[i] * o.size
+                let ink = if held == .Some(i) { t.foreground } else { t.muted_foreground }
+                let (top, left, right) = (ui.canvas.Pt.new(x, 3.5), ui.canvas.Pt.new(x - 4.0, 10.5), ui.canvas.Pt.new(x + 4.0, 10.5))
+                c.tri_solid(top, left, right, ink, 0)
+                let line = ui.canvas.StrokeStyle { ink, width: 1.0 }
+                c.line(top, left, line)
+                c.line(left, right, line)
+                c.line(right, top, line)
+            }
+        }
+    }
+    v.describe_label("${o.label}, regions")
+    v.on_input_masked(ui.InputMask.pointer()) { move event =>
+        match event.kind {
+            .Down { button: .Left, clicks } => {
+                let nearest: u64 = 0
+                for i in 0..o.splits.len() { if std.f32.abs(o.splits[i] * o.size - event.x) < std.f32.abs(o.splits[nearest] * o.size - event.x) { nearest = i } }
+                if std.f32.abs(o.splits[nearest] * o.size - event.x) > CURVE_GRAB { return .Pass }
+                .Send(send(if clicks == 2 { .ResetSplit(nearest) } else { .GrabSplit(nearest) }))
+            }
+            .Move => if held is .Some(_) { .Send(send(.MoveSplit(event.x / o.size))) } else { .Pass }
+            .Up { .. } | .Cancel => if held is .Some(_) { .Send(send(.Release)) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}

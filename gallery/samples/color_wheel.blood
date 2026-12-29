@@ -1,0 +1,26 @@
+namespace gallery.samples.color_wheel
+
+@derive(Copy)
+pub struct State {
+    hue: f32 = 40.0
+    saturation: f32 = 0.3
+    wheel: bloodyui.ColorWheelState = bloodyui.ColorWheelState {}
+}
+
+@derive(Copy)
+pub enum Msg { Wheel(bloodyui.ColorWheelEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.color_wheel(mut v, t, "shadows", s.hue, s.saturation, bloodyui.ColorWheelOptions { label: "Shadows" }, s.wheel) { event =>
+        .Wheel(event)
+    }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Wheel(event) => if s.wheel.update(event) is .Some(change) {
+            s.hue = change.hue
+            s.saturation = change.saturation
+        }
+    }
+}

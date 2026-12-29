@@ -191,6 +191,16 @@ A picture can consist of several uploaded images, each with the `area` it covers
 
 For tools, set `has_tool`. The left button then sends `Pointer` events in pixels of the picture, and Space or the middle button moves it. Draw the tool in the `overlay` function, where `ViewerSpace.to_view` places a pixel of the picture. Whatever takes a click there gets it before the viewer.
 
+## Histogram, curves and colors
+
+`histogram` draws the tones of a picture. Make its `HistogramBins` once per picture with `HistogramBins.of`, not in every frame. It reports where the pointer is, drags as a share of its width, and clicks on the buttons for clipped tones.
+
+`curve_editor` edits points between 0 and 1. Your app passes the heights of the curve, because only it knows how it connects the points; `curve_samples` makes a smooth one. Click to add a point, and double-click it or drag it out to remove it. With `splits`, handles below the curve divide it into regions.
+
+`color_wheel` picks a hue and a saturation, or only a hue with `is_hue_only`. Hold Shift to change only the saturation, and Ctrl or ⌘ for only the hue. A double-click resets it.
+
+A curve and a wheel return a change with `is_final`, which is false during a drag. Add an undo step when it is true.
+
 ## Collapsible
 
 `collapsible` shows or hides content below a title. Your app keeps whether it is open, and flips that on the message it sends. To let only one of a list open at a time, keep the index of the open one instead.

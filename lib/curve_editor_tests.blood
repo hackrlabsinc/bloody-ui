@@ -1,0 +1,46 @@
+namespace bloodyui
+
+fn test_points() -> Vec<CurvePoint> { [CurvePoint { x: 0.0, y: 0.0 }, CurvePoint { x: 0.5, y: 0.5 }, CurvePoint { x: 1.0, y: 1.0 }] }
+
+test "a point moves between its neighbors, and a whole drag is one change" {
+    let s = CurveState {}
+    let o = CurveOptions {}
+    assert s.update(.Grab { index: 1, is_new: false, at: CurvePoint { x: 0.5, y: 0.5 } }, test_points(), o) is .None
+    let .Some(change) = s.update(.Move { at: CurvePoint { x: 2.0, y: 0.7 }, is_outside: false }, test_points(), o) else { assert false; return }
+    assert change.points[1] == (CurvePoint { x: 0.99, y: 0.7 }) && !change.is_final
+    let .Some(end) = s.update(.Release, change.points, o) else { assert false; return }
+    assert end.is_final && end.points.len() == 3
+}
+
+test "a point goes away outside, and comes back inside" {
+    let s = CurveState {}
+    let o = CurveOptions {}
+    let _ = s.update(.Grab { index: 1, is_new: false, at: CurvePoint { x: 0.5, y: 0.5 } }, test_points(), o)
+    let .Some(gone) = s.update(.Move { at: CurvePoint { x: 0.5, y: 1.4 }, is_outside: true }, test_points(), o) else { assert false; return }
+    assert gone.points.len() == 2
+    let .Some(back) = s.update(.Move { at: CurvePoint { x: 0.4, y: 0.6 }, is_outside: false }, gone.points, o) else { assert false; return }
+    assert back.points.len() == 3
+    // The ends stay.
+    assert s.update(.Remove(0), test_points(), o) is .None
+}
+
+test "a new point goes between the others" {
+    let s = CurveState {}
+    let .Some(change) = s.update(.Grab { index: 1, is_new: true, at: CurvePoint { x: 0.2, y: 0.3 } }, test_points(), CurveOptions {}) else { assert false; return }
+    assert change.points.len() == 4 && change.points[1].x == 0.2 && s.chosen == .Some(1)
+}
+
+test "splits keep their distance" {
+    let s = CurveState {}
+    let o = CurveOptions { splits: [0.25, 0.5, 0.75] }
+    let _ = s.update(.GrabSplit(1), [], o)
+    let .Some(change) = s.update(.MoveSplit(0.1), [], o) else { assert false; return }
+    assert std.f32.abs(change.splits[1] - 0.3) < 0.001
+}
+
+test "a smooth curve goes through its points without going past them" {
+    let points = [CurvePoint { x: 0.0, y: 0.0 }, CurvePoint { x: 0.25, y: 0.1 }, CurvePoint { x: 0.5, y: 0.9 }, CurvePoint { x: 1.0, y: 0.9 }]
+    let samples = curve_samples(points, 101)
+    assert std.f32.abs(samples[25] - 0.1) < 0.001 && std.f32.abs(samples[50] - 0.9) < 0.001
+    for i in 1..101 { assert samples[i] >= samples[i - 1] - 0.0001 && samples[i] <= 0.9001 }
+}

@@ -1,0 +1,24 @@
+namespace gallery.samples.histogram
+
+pub struct State {
+    /// Made with `HistogramBins.of` from 256 counts for each color.
+    bins: bloodyui.HistogramBins = bloodyui.HistogramBins {}
+    tones: bloodyui.HistogramState = bloodyui.HistogramState {}
+    exposure: f32 = 0.0
+}
+
+@derive(Copy)
+pub enum Msg { Tones(bloodyui.HistogramEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.histogram(mut v, t, "tones", s.bins, bloodyui.HistogramOptions {}, s.tones) { event => .Tones(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Tones(event) => {
+            if event is .Drag { share, is_final: true, .. } { s.exposure += share }
+            s.tones.update(event)
+        }
+    }
+}

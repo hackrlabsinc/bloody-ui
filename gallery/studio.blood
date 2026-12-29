@@ -15,6 +15,10 @@ pub enum StudioMsg {
     Menu(bloodyui.MenuEvent)
     MenuBar(bloodyui.MenuBarEvent)
     Picked(str)
+    Tones(bloodyui.HistogramEvent)
+    Curve(bloodyui.CurveEvent)
+    Regions(bloodyui.CurveEvent)
+    Wheel { index: u64, event: bloodyui.ColorWheelEvent }
     Layout(u64)
     Period(u64)
     Tool(u64)
@@ -43,6 +47,18 @@ pub struct Studio {
     pub menu_bar: bloodyui.MenuBarState = bloodyui.MenuBarState {}
     /// The menu item that was picked last.
     pub picked: str = ""
+    pub tones: bloodyui.HistogramState = bloodyui.HistogramState {}
+    pub bins: bloodyui.HistogramBins = sample_bins()
+    pub tone: Option<f32> = .None
+    pub shows_shadows: bool = false
+    pub shows_highlights: bool = false
+    pub curve: bloodyui.CurveState = bloodyui.CurveState {}
+    pub points: Vec<bloodyui.CurvePoint> = sample_points()
+    pub regions: bloodyui.CurveState = bloodyui.CurveState {}
+    pub splits: Vec<f32> = [0.25, 0.5, 0.75]
+    pub wheels: bloodyui.ColorWheelState = bloodyui.ColorWheelState {}
+    /// The hue and saturation of each wheel.
+    pub colors: [(f32, f32); 3] = sample_colors()
     pub layout: u64 = 0
     pub period: u64 = 1
     /// Which tools are on.
@@ -74,6 +90,24 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
         .Menu(event) => s.menu.update(event, photo_menu(), mut cmds)
         .MenuBar(event) => s.menu_bar.update(event, app_menus(), mut cmds)
         .Picked(name) => s.picked = move name
+        .Tones(event) => {
+            match event {
+                .Hover(tone) => s.tone = tone
+                .ToggleShadows => s.shows_shadows = !s.shows_shadows
+                .ToggleHighlights => s.shows_highlights = !s.shows_highlights
+                _ => ()
+            }
+            s.tones.update(event)
+        }
+        .Curve(event) => if s.curve.update(event, s.points, bloodyui.CurveOptions {}) is .Some(change) {
+            s.points = change.points.clone()
+            if change.is_final { s.steps += 1 }
+        }
+        .Regions(event) => if s.regions.update(event, [], region_options(s)) is .Some(change) { s.splits = change.splits.clone() }
+        .Wheel { index, event } => if s.wheels.update(event) is .Some(change) {
+            s.colors[index] = (change.hue, change.saturation)
+            if change.is_final { s.steps += 1 }
+        }
         .Layout(index) => s.layout = index
         .Period(index) => s.period = index
         .Tool(index) => s.tools[index] = !s.tools[index]
@@ -425,4 +459,91 @@ const HINT: bloodyui.Class = bloodyui.css("text-[13px] text-muted-foreground")
 fn draw_open_menus(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     bloodyui.menu(mut v, t, "menu", photo_menu(), s.menu) { event => .Studio(.Menu(event)) }
     bloodyui.menu_bar_menu(mut v, t, "menu-bar", app_menus(), s.menu_bar) { event => .Studio(.MenuBar(event)) }
+}
+
+fn sample_colors() -> [(f32, f32); 3] { [(218.0, 0.42), (38.0, 0.3), (150.0, 0.0)] }
+
+/// Counts like those of the landscape in `upload_landscape`.
+fn sample_bins() -> bloodyui.HistogramBins {
+    let hills: [[(f32, f32, f32); 3]; 3] = [
+        [(0.16, 0.05, 0.7), (0.42, 0.09, 0.55), (0.88, 0.05, 0.8)], [(0.2, 0.05, 0.75), (0.4, 0.1, 0.6), (0.68, 0.06, 0.6)], [(0.26, 0.05, 0.8), (0.47, 0.07, 0.95), (0.6, 0.08, 0.3)]
+    ]
+    let counts: [Vec<u32>; 4] = [[], [], [], []]
+    for i in 0..256 {
+        let x = i.to_f32() / 255.0
+        let all: f32 = 0.0
+        for part in 0..3 {
+            let height: f32 = 0.02
+            for (middle, width, tall) in hills[part] {
+                let away = (x - middle) / width
+                height += tall * std.f32.exp(-away * away * 0.5)
+            }
+            all += height / 3.0
+            counts[part].push((height * 10000.0).to_u32())
+        }
+        counts[3].push((all * 9000.0).to_u32())
+    }
+    bloodyui.HistogramBins.of(counts[0], counts[1], counts[2], counts[3])
+}
+
+fn sample_points() -> Vec<bloodyui.CurvePoint> {
+    [bloodyui.CurvePoint { x: 0.0, y: 0.0 }, bloodyui.CurvePoint { x: 0.25, y: 0.19 }, bloodyui.CurvePoint { x: 0.7, y: 0.78 }, bloodyui.CurvePoint { x: 1.0, y: 1.0 }]
+}
+
+const TOOL_PANEL: bloodyui.Class = bloodyui.css("w-72 gap-2")
+const TOOL_ROW: bloodyui.Class = bloodyui.css("w-fit gap-8 items-start")
+
+fn draw_histogram_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let panel = TOOL_PANEL.frame(mut v, t)
+    example(mut v, t, "Tones") { mut v =>
+        v.col("panel", panel) { mut v =>
+            let options = bloodyui.HistogramOptions {
+                has_clipping: true, shadows: .Some(ui.Color.from_rgb(0x4a72c9, 1.0)), shows_shadows: s.shows_shadows, shows_highlights: s.shows_highlights
+                lit: if s.tone is .Some(at) { .Some(tone_region(at)) } else { .None }
+            }
+            bloodyui.histogram(mut v, t, "tones", s.bins, options, s.tones) { event => .Studio(.Tones(event)) }
+            bloodyui.text(mut v, t, "tone", if s.tone is .Some(at) { "${(at * 255.0).to_u64()}" } else { "Move over the tones" }, HINT)
+        }
+    }
+}
+
+/// The fifth of the tones that `at` is in.
+fn tone_region(at: f32) -> (f32, f32) {
+    let fifth = std.f32.floor(ui.clamp01(at) * 4.999)
+    (fifth * 0.2, fifth * 0.2 + 0.2)
+}
+
+fn region_options(s: Studio) -> bloodyui.CurveOptions {
+    bloodyui.CurveOptions { label: "Regions", size: 200.0, has_points: false, splits: s.splits.clone(), line: .Some(ui.Color.from_rgb(0x4a72c9, 1.0)) }
+}
+
+fn draw_curve_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let row = TOOL_ROW.frame(mut v, t)
+    example(mut v, t, "Points") { mut v =>
+        let options = bloodyui.CurveOptions { histogram: s.bins.luminance.clone() }
+        bloodyui.curve_editor(mut v, t, "curve", s.points, bloodyui.curve_samples(s.points, 129), options, s.curve) { event => .Studio(.Curve(event)) }
+    }
+    example(mut v, t, "Regions") { mut v =>
+        v.row("row", row) { mut v =>
+            let bend = [bloodyui.CurvePoint { x: 0.0, y: 0.0 }, bloodyui.CurvePoint { x: s.splits[0], y: s.splits[0] - 0.05 }, bloodyui.CurvePoint { x: s.splits[2], y: s.splits[2] + 0.08 }, bloodyui.CurvePoint { x: 1.0, y: 1.0 }]
+            bloodyui.curve_editor(mut v, t, "regions", [], bloodyui.curve_samples(bend, 129), region_options(s), s.regions) { event => .Studio(.Regions(event)) }
+        }
+    }
+}
+
+fn draw_wheel_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let row = TOOL_ROW.frame(mut v, t)
+    example(mut v, t, "Hue and saturation") { mut v =>
+        v.row("row", row) { mut v =>
+            let names = ["Shadows", "Highlights"]
+            for i in 0..2 {
+                let (hue, saturation) = s.colors[i]
+                bloodyui.color_wheel(mut v, t, names[i], hue, saturation, bloodyui.ColorWheelOptions { label: names[i].clone() }, s.wheels) { event => .Studio(.Wheel { index: i, event }) }
+            }
+        }
+    }
+    example(mut v, t, "Hue only") { mut v =>
+        let (hue, saturation) = s.colors[2]
+        bloodyui.color_wheel(mut v, t, "hue", hue, saturation, bloodyui.ColorWheelOptions { label: "Hue", is_hue_only: true }, s.wheels) { event => .Studio(.Wheel { index: 2, event }) }
+    }
 }

@@ -1,0 +1,23 @@
+namespace bloodyui
+
+test "colors from hues" {
+    assert hsv(0.0, 1.0, 1.0) == ui.Color.srgb(255, 0, 0, 1.0)
+    assert hsv(60.0, 1.0, 1.0) == ui.Color.srgb(255, 255, 0, 1.0)
+    assert hsv(240.0, 1.0, 1.0) == ui.Color.srgb(0, 0, 255, 1.0)
+    assert hsv(120.0, 0.0, 1.0) == ui.Color.srgb(255, 255, 255, 1.0)
+}
+
+test "shift keeps the hue of a wheel, and ctrl its saturation" {
+    let o = ColorWheelOptions {}
+    assert wheel_color((10.0, 0.5), 0.0, o.reach(), ui.Mods {}, o) == (90.0, 1.0)
+    assert wheel_color((10.0, 0.5), 0.0, o.reach(), ui.Mods { shift: true }, o) == (10.0, 1.0)
+    assert wheel_color((10.0, 0.5), 0.0, o.reach(), ui.Mods { ctrl: true }, o) == (90.0, 0.5)
+}
+
+test "counts become heights, and clipped tones don't make the others smaller" {
+    let counts: [u32; 256] = [10; 256]
+    counts[255] = 100_000
+    let bins = HistogramBins.of(counts, counts, counts, [])
+    assert bins.red.len() == 129 && bins.red[60] > 0.9 && bins.red[128] == 1.0
+    assert bins.luminance.len() == 0
+}

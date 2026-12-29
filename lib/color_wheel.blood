@@ -1,0 +1,200 @@
+/// A disc of colors to pick a hue and how strong it is.
+namespace bloodyui
+
+pub struct ColorWheelOptions {
+    pub label: str = "Color"
+    pub size: f32 = 128.0
+    /// Whether it is only a ring, for a hue without a saturation.
+    pub is_hue_only: bool = false
+    /// The hue that a double-click goes back to, with a saturation of 0.
+    pub default_hue: f32 = 0.0
+    pub is_disabled: bool = false
+}
+
+/// A color that a `color_wheel` was moved to.
+@derive(Copy, Eq, Show)
+pub struct ColorWheelChange {
+    /// From 0 to 360 degrees, with red at 0 on the right.
+    pub hue: f32
+    /// From 0 to 1.
+    pub saturation: f32
+    /// False during a drag, so that all of it can be undone at once.
+    pub is_final: bool
+}
+
+/// What a `color_wheel` reports. Pass each one to `ColorWheelState.update`.
+@derive(Copy)
+pub enum ColorWheelEvent {
+    Grab { wheel: ui.Id, from: (f32, f32), hue: f32, saturation: f32 }
+    Slide { hue: f32, saturation: f32 }
+    Release
+    /// A key or a double-click set the color.
+    Set { hue: f32, saturation: f32 }
+}
+
+@derive(Copy)
+priv struct WheelDrag { wheel: ui.Id, from: (f32, f32), hue: f32, saturation: f32, has_changed: bool }
+
+/// The drag of a `color_wheel`. All wheels in a window can share one.
+@derive(Copy)
+pub struct ColorWheelState { drag: Option<WheelDrag> = .None }
+
+/// Applies `event`, and returns the new color if there is one.
+pub fn ColorWheelState.update(mut s: ColorWheelState, event: ColorWheelEvent) -> Option<ColorWheelChange> {
+    match event {
+        .Grab { wheel, from, hue, saturation } => {
+            let has_changed = from != (hue, saturation)
+            s.drag = .Some(WheelDrag { wheel, from, hue, saturation, has_changed })
+            if has_changed { .Some(ColorWheelChange { hue, saturation, is_final: false }) } else { .None }
+        }
+        .Slide { hue, saturation } => {
+            let .Some(drag) = s.drag else { return .None }
+            if hue == drag.hue && saturation == drag.saturation { return .None }
+            s.drag = .Some(WheelDrag { hue, saturation, has_changed: true, ..drag })
+            .Some(ColorWheelChange { hue, saturation, is_final: false })
+        }
+        .Release => {
+            let .Some(drag) = s.drag else { return .None }
+            s.drag = .None
+            if drag.has_changed { .Some(ColorWheelChange { hue: drag.hue, saturation: drag.saturation, is_final: true }) } else { .None }
+        }
+        .Set { hue, saturation } => {
+            s.drag = .None
+            .Some(ColorWheelChange { hue, saturation, is_final: true })
+        }
+    }
+}
+
+/// A color from its hue in degrees, its saturation and its value, both from 0 to 1.
+pub fn hsv(hue: f32, saturation: f32, value: f32) -> ui.Color {
+    let parts: [u8; 3] = [0; 3]
+    for i in 0..3 {
+        // How far this part's own hue is, in sixths of the wheel.
+        let turn = (hue / 60.0 + 6.0 - 2.0 * i.to_f32()) % 6.0
+        let away = if turn > 3.0 { 6.0 - turn } else { turn }
+        let full = ui.clamp01(2.0 - away)
+        parts[i] = (ui.clamp01(value * (1.0 - saturation * (1.0 - full))) * 255.0 + 0.5).to_u8()
+    }
+    ui.Color.srgb(parts[0], parts[1], parts[2], 1.0)
+}
+
+priv const WHEEL_SECTORS: u64 = 120
+priv const WHEEL_BAND: f32 = 14.0
+priv const WHEEL_HANDLE: f32 = 12.0
+
+/// A disc with every hue around it and gray in the middle. Drag its handle, or hold Shift to change
+/// only the saturation and Ctrl or ⌘ only the hue. A double-click goes back to no color. The left and
+/// right arrows change the hue, and up and down the saturation.
+pub fn color_wheel<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, hue: f32, saturation: f32, options: ColorWheelOptions, s: ColorWheelState, send: (ColorWheelEvent) -> Msg,
+) {
+    let side = ui.Sizing.Fixed { pt: options.size }
+    let wheel = v.scope_id().child(key)
+    let held: Option<WheelDrag> = if s.drag is .Some(drag) && drag.wheel == wheel { s.drag } else { .None }
+    let off = v.style(ui.Style { opacity: if options.is_disabled { 0.4 } else { 1.0 }, group_opacity: options.is_disabled })
+    v.stack(key, ui.Box { style: off, w: side, h: side }) { mut v =>
+        draw_wheel_colors(mut v, t, options)
+        draw_wheel_handle(mut v, t, hue, saturation, options, held is .Some(_))
+    }
+    v.describe_label(options.label)
+    v.describe(if options.is_disabled { ui.DISABLED } else { 0 }, "${std.f32.round(hue).to_i64()} degrees, ${std.f32.round(saturation * 100.0).to_i64()}%")
+    if options.is_disabled { return }
+    // Makes it focusable.
+    v.on_click(send(.Release))
+    v.on_input_masked(ui.InputMask.pointer().with(.Key)) { move event => wheel_reply(event, wheel, hue, saturation, options, held, send) }
+}
+
+/// How far the handle can go from the middle.
+fn ColorWheelOptions.reach(o: ColorWheelOptions) -> f32 { o.size * 0.5 - (if o.is_hue_only { WHEEL_BAND * 0.5 } else { WHEEL_HANDLE * 0.5 }) }
+
+priv fn wheel_reply<Msg>(
+    event: ui.InputEvent, wheel: ui.Id, hue: f32, saturation: f32, o: ColorWheelOptions, held: Option<WheelDrag>, send: (ColorWheelEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    let (dx, dy) = (event.x - o.size * 0.5, o.size * 0.5 - event.y)
+    let distance = std.f32.sqrt(dx * dx + dy * dy)
+    match event.kind {
+        .Down { button: .Left, clicks } => {
+            if clicks == 2 { return .Send(send(.Set { hue: o.default_hue, saturation: 0.0 })) }
+            // The corners of the square around it aren't part of it.
+            if distance > o.size * 0.5 { return .Pass }
+            let (next, strength) = wheel_color((hue, saturation), dx, dy, event.mods, o)
+            .Send(send(.Grab { wheel, from: (hue, saturation), hue: next, saturation: strength }))
+        }
+        .Move => {
+            let .Some(drag) = held else { return .Pass }
+            let (next, strength) = wheel_color(drag.from, dx, dy, event.mods, o)
+            .Send(send(.Slide { hue: next, saturation: strength }))
+        }
+        .Up { .. } | .Cancel => if held is .Some(_) { .Send(send(.Release)) } else { .Pass }
+        .Key { key, .. } => {
+            let speed: f32 = if event.mods.shift { 10.0 } else { 1.0 }
+            let (turn, more): (f32, f32) = match key { .Left => (-1.0, 0.0), .Right => (1.0, 0.0), .Up => (0.0, 0.01), .Down => (0.0, -0.01), _ => return .Pass }
+            if o.is_hue_only && more != 0.0 { return .Pass }
+            .Send(send(.Set { hue: (hue + turn * speed + 360.0) % 360.0, saturation: ui.clamp01(saturation + more * speed) }))
+        }
+        _ => .Pass
+    }
+}
+
+/// The color at a point next to the middle, with up as positive. Shift and Ctrl keep a part of `from`.
+fn wheel_color(from: (f32, f32), dx: f32, dy: f32, mods: ui.Mods, o: ColorWheelOptions) -> (f32, f32) {
+    let (hue, saturation) = from
+    let distance = std.f32.sqrt(dx * dx + dy * dy)
+    let turned = if distance < 0.5 { hue } else { (std.f32.atan2(dy, dx) * 180.0 / std.f32.PI + 360.0) % 360.0 }
+    if o.is_hue_only { return (turned, saturation) }
+    let strength = ui.clamp01(distance / o.reach())
+    if mods.shift { (hue, strength) } else if mods.ctrl || mods.cmd { (turned, saturation) } else { (turned, strength) }
+}
+
+priv fn wheel_point(o: ColorWheelOptions, hue: f32, radius: f32) -> ui.canvas.Pt {
+    let angle = hue * std.f32.PI / 180.0
+    ui.canvas.Pt.new(o.size * 0.5 + std.f32.cos(angle) * radius, o.size * 0.5 - std.f32.sin(angle) * radius)
+}
+
+priv fn draw_wheel_colors<Msg>(mut v: ui.View<Msg>, t: Theme, o: ColorWheelOptions) {
+    let size = ui.Size { w: o.size, h: o.size }
+    let outer = o.size * 0.5 - 1.0
+    let middle = ui.canvas.Pt.new(o.size * 0.5, o.size * 0.5)
+    let gray = if t.is_dark { ui.Color.from_rgb(0x55555c, 1.0) } else { ui.Color.from_rgb(0xe9e9ec, 1.0) }
+    let value: f32 = if t.is_dark { 0.72 } else { 0.86 }
+    let line = ui.canvas.StrokeStyle { ink: t.border, width: 1.0 }
+    let turn = 360.0 / WHEEL_SECTORS.to_f32()
+    if !o.is_hue_only {
+        v.canvas_static("colors", size) { mut c =>
+            for i in 0..WHEEL_SECTORS {
+                let (from, to) = (i.to_f32() * turn, (i + 1).to_f32() * turn)
+                c.tri(middle, wheel_point(o, from, outer), wheel_point(o, to, outer), gray, hsv(from, 0.72, value), hsv(to, 0.72, value), 0)
+            }
+            // A line covers the edges of the triangles.
+            c.arc(middle, outer, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { width: 2.0, ..line })
+        }
+        return
+    }
+    let inner = outer - WHEEL_BAND
+    for half in 0..2 {
+        v.canvas_static("colors-${half}", size) { mut c =>
+            for i in half * 60..(half + 1) * 60 {
+                let (from, to) = (i.to_f32() * turn, (i + 1).to_f32() * turn)
+                let (a, b) = (hsv(from, 0.72, value), hsv(to, 0.72, value))
+                let (out_a, out_b, in_a, in_b) = (wheel_point(o, from, outer), wheel_point(o, to, outer), wheel_point(o, from, inner), wheel_point(o, to, inner))
+                c.tri(in_a, out_a, out_b, a, a, b, 0)
+                c.tri(in_a, out_b, in_b, a, b, b, 0)
+            }
+        }
+    }
+    v.canvas_static("edges", size) { mut c => for radius in [inner, outer] { c.arc(middle, radius, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { width: 2.0, ..line }) } }
+}
+
+priv fn draw_wheel_handle<Msg>(mut v: ui.View<Msg>, t: Theme, hue: f32, saturation: f32, o: ColorWheelOptions, is_held: bool) {
+    let grown = progress_to(mut v, "grown", is_held)
+    let side = WHEEL_HANDLE + 2.0 * grown
+    let at = wheel_point(o, hue, if o.is_hue_only { o.reach() } else { saturation * o.reach() })
+    let place = v.style(ui.Style { pad: ui.Insets { left: at.x - side * 0.5, top: at.y - side * 0.5, right: 0.0, bottom: 0.0 } })
+    let strength: f32 = if o.is_hue_only { 1.0 } else { saturation }
+    let base = WHEEL_KNOB.style(t)
+    let knob = v.style(ui.Style { bg: .Some(hsv(hue, strength * 0.72, if t.is_dark { 0.8 } else { 0.9 })), radius: side * 0.5, border: .Some(ui.Color.from_rgb(0xffffff, 1.0)), border_w: 2.0, ..base })
+    v.col("handle", ui.Box { style: place, h: .Fill }) { mut v => v.rect("knob", ui.Box { style: knob, w: .Fixed { pt: side }, h: .Fixed { pt: side } }) }
+    v.decorative()
+}
+
+priv const WHEEL_KNOB: Class = css("shadow-md")

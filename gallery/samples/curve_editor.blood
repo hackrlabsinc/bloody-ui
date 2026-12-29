@@ -1,0 +1,23 @@
+namespace gallery.samples.curve_editor
+
+pub struct State {
+    points: Vec<bloodyui.CurvePoint> = [bloodyui.CurvePoint { x: 0.0, y: 0.0 }, bloodyui.CurvePoint { x: 1.0, y: 1.0 }]
+    curve: bloodyui.CurveState = bloodyui.CurveState {}
+}
+
+@derive(Copy)
+pub enum Msg { Curve(bloodyui.CurveEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let samples = bloodyui.curve_samples(s.points, 129)
+    bloodyui.curve_editor(mut v, t, "curve", s.points, samples, bloodyui.CurveOptions {}, s.curve) { event => .Curve(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Curve(event) => if s.curve.update(event, s.points, bloodyui.CurveOptions {}) is .Some(change) {
+            // `change.is_final` says when to add an undo step.
+            s.points = change.points.clone()
+        }
+    }
+}

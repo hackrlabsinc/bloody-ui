@@ -322,3 +322,20 @@ test "a menu opens from a button and sends what was picked" {
     press_key(mut scene, mut s, .Enter, ui.Mods {})
     assert !s.studio.menu_bar.is_open() && s.studio.picked == "Undo"
 }
+
+test "a curve takes new points, and a wheel new colors" {
+    let s = State {}
+    let scene = open_page(mut s, .CurveEditor)
+    let (x, y) = middle_of(scene, on_page(.CurveEditor, ["Points", "preview", "curve", "curve"]))
+    send(mut scene, mut s, .Down { x, y: y + 60.0 })
+    assert s.studio.points.len() == 5
+    send(mut scene, mut s, .Move { x: x + 10.0, y: y + 40.0 })
+    send(mut scene, mut s, .Up { x: x + 10.0, y: y + 40.0 })
+    assert s.studio.steps == 1 && std.f32.abs(s.studio.points[2].y - 0.333) < 0.01
+    let scene = open_page(mut s, .ColorWheel)
+    let (cx, cy) = middle_of(scene, on_page(.ColorWheel, ["Hue and saturation", "preview", "row", "Shadows"]))
+    send(mut scene, mut s, .Down { x: cx, y: cy - 29.0 })
+    send(mut scene, mut s, .Up { x: cx, y: cy - 29.0 })
+    let (hue, saturation) = s.studio.colors[0]
+    assert std.f32.abs(hue - 90.0) < 0.5 && std.f32.abs(saturation - 0.5) < 0.01 && s.studio.steps == 2
+}

@@ -86,6 +86,9 @@ fn check_examples() {
     assert draws(gallery.samples.tree.State {}, { s, mut v => gallery.samples.tree.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.toolbar.State {}, { s, mut v => gallery.samples.toolbar.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.menu.State {}, { s, mut v => gallery.samples.menu.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.histogram.State {}, { s, mut v => gallery.samples.histogram.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.curve_editor.State {}, { s, mut v => gallery.samples.curve_editor.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.color_wheel.State {}, { s, mut v => gallery.samples.color_wheel.draw(s, mut v, t) }) > 0
     assert draws((), { _, mut v => gallery.samples.spinner.draw<()>(mut v, t) }) > 0
     assert draws(gallery.samples.switch.State {}, { s, mut v => gallery.samples.switch.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.tabs.State {}, { s, mut v => gallery.samples.tabs.draw(s, mut v, t) }) > 0

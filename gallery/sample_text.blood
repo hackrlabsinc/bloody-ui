@@ -802,6 +802,73 @@ pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
 pub fn on(mut s: State, msg: Msg) {
     match msg { .Viewer(event) => s.viewer.update(event, options()) }
 }"##
+        .Histogram => r##"pub struct State {
+    /// Made with `HistogramBins.of` from 256 counts for each color.
+    bins: bloodyui.HistogramBins = bloodyui.HistogramBins {}
+    tones: bloodyui.HistogramState = bloodyui.HistogramState {}
+    exposure: f32 = 0.0
+}
+
+@derive(Copy)
+pub enum Msg { Tones(bloodyui.HistogramEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.histogram(mut v, t, "tones", s.bins, bloodyui.HistogramOptions {}, s.tones) { event => .Tones(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Tones(event) => {
+            if event is .Drag { share, is_final: true, .. } { s.exposure += share }
+            s.tones.update(event)
+        }
+    }
+}"##
+        .CurveEditor => r##"pub struct State {
+    points: Vec<bloodyui.CurvePoint> = [bloodyui.CurvePoint { x: 0.0, y: 0.0 }, bloodyui.CurvePoint { x: 1.0, y: 1.0 }]
+    curve: bloodyui.CurveState = bloodyui.CurveState {}
+}
+
+@derive(Copy)
+pub enum Msg { Curve(bloodyui.CurveEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let samples = bloodyui.curve_samples(s.points, 129)
+    bloodyui.curve_editor(mut v, t, "curve", s.points, samples, bloodyui.CurveOptions {}, s.curve) { event => .Curve(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Curve(event) => if s.curve.update(event, s.points, bloodyui.CurveOptions {}) is .Some(change) {
+            // `change.is_final` says when to add an undo step.
+            s.points = change.points.clone()
+        }
+    }
+}"##
+        .ColorWheel => r##"@derive(Copy)
+pub struct State {
+    hue: f32 = 40.0
+    saturation: f32 = 0.3
+    wheel: bloodyui.ColorWheelState = bloodyui.ColorWheelState {}
+}
+
+@derive(Copy)
+pub enum Msg { Wheel(bloodyui.ColorWheelEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.color_wheel(mut v, t, "shadows", s.hue, s.saturation, bloodyui.ColorWheelOptions { label: "Shadows" }, s.wheel) { event =>
+        .Wheel(event)
+    }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Wheel(event) => if s.wheel.update(event) is .Some(change) {
+            s.hue = change.hue
+            s.saturation = change.saturation
+        }
+    }
+}"##
         .Tabs => r##"const TABS: [str; 3] = ["Overview", "Activity", "Settings"]
 const BODY: bloodyui.Class = bloodyui.css("text-sm text-muted-foreground")
 

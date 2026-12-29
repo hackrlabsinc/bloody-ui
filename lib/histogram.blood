@@ -1,0 +1,246 @@
+/// The tones of a picture, with its colors over each other.
+namespace bloodyui
+
+/// How often each tone is in a picture, from black to white, as heights from 0 to 1. Each color needs
+/// at least two of them. `HistogramBins.of` makes them from counts.
+pub struct HistogramBins {
+    pub red: Vec<f32> = []
+    pub green: Vec<f32> = []
+    pub blue: Vec<f32> = []
+    /// Draws a line, and can be empty.
+    pub luminance: Vec<f32> = []
+}
+
+/// How many heights `HistogramBins.of` makes, and how many the histogram draws.
+priv const HISTOGRAM_POINTS: u64 = 129
+
+/// Heights from counts, such as 256 for each color. Do it once per picture, not in every frame.
+/// Clipped tones at both ends don't make the others smaller.
+pub fn HistogramBins.of(red: [u32], green: [u32], blue: [u32], luminance: [u32]) -> HistogramBins {
+    let most: f32 = 1.0
+    let parts: [Vec<f32>; 4] = [smooth_counts(red), smooth_counts(green), smooth_counts(blue), smooth_counts(luminance)]
+    for part in parts { for i in 2..part.len() { if i + 2 < part.len() && part[i] > most { most = part[i] } } }
+    HistogramBins { red: scaled_counts(parts[0], most), green: scaled_counts(parts[1], most), blue: scaled_counts(parts[2], most), luminance: scaled_counts(parts[3], most) }
+}
+
+/// One height for each point that is drawn, each an average of the counts around it.
+priv fn smooth_counts(counts: [u32]) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(HISTOGRAM_POINTS)
+    if counts.len() < 2 { return out }
+    let reach = counts.len().to_f32() / HISTOGRAM_POINTS.to_f32() * 1.5
+    for i in 0..HISTOGRAM_POINTS {
+        let middle = i.to_f32() / (HISTOGRAM_POINTS - 1).to_f32() * (counts.len() - 1).to_f32()
+        let (sum, weights): (f32, f32) = (0.0, 0.0)
+        let from = positive(std.f32.ceil(middle - reach)).to_u64()
+        for at in from..counts.len() {
+            let weight = 1.0 - std.f32.abs(at.to_f32() - middle) / reach
+            if weight <= 0.0 { if at.to_f32() > middle { break }; continue }
+            sum += counts[at].to_f32() * weight
+            weights += weight
+        }
+        out.push(if weights > 0.0 { sum / weights } else { 0.0 })
+    }
+    out
+}
+
+priv fn scaled_counts(heights: [f32], most: f32) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(heights.len())
+    for height in heights { out.push(ui.clamp01(height / most)) }
+    out
+}
+
+pub struct HistogramOptions {
+    pub label: str = "Histogram"
+    pub height: f32 = 96.0
+    /// Whether the corners have buttons for clipped shadows and highlights.
+    pub has_clipping: bool = false
+    /// The color of the button for shadows while some are clipped.
+    pub shadows: Option<ui.Color> = .None
+    pub highlights: Option<ui.Color> = .None
+    /// Whether the app shows clipped shadows in the picture.
+    pub shows_shadows: bool = false
+    pub shows_highlights: bool = false
+    /// A range of tones to light up, from 0 to 1.
+    pub lit: Option<(f32, f32)> = .None
+}
+
+/// What a `histogram` reports. Pass each one to `HistogramState.update`. Tones go from 0 to 1.
+@derive(Copy)
+pub enum HistogramEvent {
+    Hover(Option<f32>)
+    /// The pointer went down at `from`, and moved by `share` of the width since. `is_final` ends it.
+    Drag { from: f32, share: f32, is_final: bool }
+    /// A double-click.
+    Reset { at: f32 }
+    HoverShadows(bool)
+    HoverHighlights(bool)
+    ToggleShadows
+    ToggleHighlights
+    Press(f32)
+    Release
+}
+
+/// What the pointer does in a `histogram`, which the app keeps.
+@derive(Copy)
+pub struct HistogramState {
+    pressed: Option<f32> = .None
+    has_moved: bool = false
+}
+
+pub fn HistogramState.update(mut s: HistogramState, event: HistogramEvent) {
+    match event {
+        .Press(at) => { s.pressed = .Some(at); s.has_moved = false }
+        .Drag { is_final, .. } => {
+            s.has_moved = true
+            if is_final { s.pressed = .None }
+        }
+        .Release | .Reset { .. } => s.pressed = .None
+        _ => ()
+    }
+}
+
+/// The areas where one color, two or all three are, in the order they are drawn. Each covers part of
+/// the ones before, which looks like light that adds up.
+priv const HISTOGRAM_LAYERS: [(bool, bool, bool); 7] = [
+    (true, false, false), (false, true, false), (false, false, true), (true, true, false), (false, true, true), (true, false, true), (true, true, true)
+]
+
+/// Shows how often each tone is in a picture, from black on the left to white on the right.
+pub fn histogram<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, bins: HistogramBins, options: HistogramOptions, s: HistogramState, send: (HistogramEvent) -> Msg,
+) {
+    let frame = v.style(ui.Style { bg: .Some(t.background), radius: 6.0, border: .Some(t.border), border_w: 1.0, clip_children: true })
+    v.stack(key, ui.Box { style: frame, h: .Fixed { pt: options.height } }) { mut v =>
+        let room = measured_rect(mut v)
+        v.stack("tones", ui.Box { h: .Fill }) { mut v =>
+            if room.w > 0.0 { draw_tones(mut v, t, bins, options, ui.Size { w: room.w, h: options.height }) }
+        }
+        v.decorative()
+        v.rect("area", ui.Box { h: .Fill })
+        v.describe_label(options.label)
+        v.on_input_masked(ui.InputMask.pointer()) { move event => histogram_reply(event, s, send) }
+        if options.has_clipping {
+            v.row("corners", ui.Box { h: .Hug, justify: .SpaceBetween }) { mut v =>
+                draw_clip_button(mut v, t, "shadows", "Show clipped shadows", options.shadows, options.shows_shadows, send(.ToggleShadows)) { is_over => send(.HoverShadows(is_over)) }
+                draw_clip_button(mut v, t, "highlights", "Show clipped highlights", options.highlights, options.shows_highlights, send(.ToggleHighlights)) { is_over => send(.HoverHighlights(is_over)) }
+            }
+        }
+    }
+}
+
+priv fn histogram_reply<Msg>(event: ui.InputEvent, s: HistogramState, send: (HistogramEvent) -> Msg) -> ui.Reply<Msg> {
+    let at = event.x / event.rect.w
+    match event.kind {
+        .Down { button: .Left, clicks } => .Send(send(if clicks == 2 { .Reset { at } } else { .Press(at) }))
+        .Move => if s.pressed is .Some(from) { .Send(send(.Drag { from, share: at - from, is_final: false })) } else { .Send(send(.Hover(.Some(ui.clamp01(at))))) }
+        .Up { .. } | .Cancel => {
+            let .Some(from) = s.pressed else { return .Pass }
+            .Send(send(if s.has_moved { .Drag { from, share: at - from, is_final: true } } else { .Release }))
+        }
+        .Leave => .Send(send(.Hover(.None)))
+        _ => .Pass
+    }
+}
+
+priv fn draw_tones<Msg>(mut v: ui.View<Msg>, t: Theme, bins: HistogramBins, options: HistogramOptions, size: ui.Size) {
+    // A bit of space above the highest tone.
+    let tall = size.h - 8.0
+    let step = size.w / (HISTOGRAM_POINTS - 1).to_f32()
+    for layer in 0..HISTOGRAM_LAYERS.len() {
+        let (has_red, has_green, has_blue) = HISTOGRAM_LAYERS[layer]
+        let ink = tone_color(t, has_red, has_green, has_blue)
+        let heights: [f32; 129] = [0.0; 129]
+        let is_empty = true
+        for i in 0..HISTOGRAM_POINTS {
+            let height: f32 = 1.0
+            if has_red { height = least(height, height_at(bins.red, i)) }
+            if has_green { height = least(height, height_at(bins.green, i)) }
+            if has_blue { height = least(height, height_at(bins.blue, i)) }
+            heights[i] = height * tall
+            if height > 0.0 { is_empty = false }
+        }
+        if is_empty { continue }
+        // A canvas holds the triangles of 64 steps.
+        for half in 0..2 {
+            v.canvas_static("layer-${layer}-${half}", size) { mut c =>
+                for i in half * 64..(half + 1) * 64 {
+                    let (x0, x1) = (i.to_f32() * step, (i + 1).to_f32() * step)
+                    let (a, b) = (ui.canvas.Pt.new(x0, size.h), ui.canvas.Pt.new(x1, size.h))
+                    let (top_a, top_b) = (ui.canvas.Pt.new(x0, size.h - heights[i]), ui.canvas.Pt.new(x1, size.h - heights[i + 1]))
+                    if heights[i] > 0.0 { c.tri_solid(a, top_a, top_b, ink, 0) }
+                    if heights[i + 1] > 0.0 { c.tri_solid(a, top_b, b, ink, 0) }
+                    // Triangles have jagged edges, and lines don't.
+                    if heights[i] > 0.0 || heights[i + 1] > 0.0 { c.line(top_a, top_b, ui.canvas.StrokeStyle { ink, width: 1.0 }) }
+                }
+            }
+        }
+    }
+    if bins.luminance.len() > 1 {
+        let line = ui.canvas.StrokeStyle { ink: t.foreground.with_alpha(0.55), width: 1.0 }
+        v.canvas_static("luminance", size) { mut c =>
+            for i in 0..HISTOGRAM_POINTS - 1 {
+                let from = ui.canvas.Pt.new(i.to_f32() * step, size.h - height_at(bins.luminance, i) * tall)
+                c.line(from, ui.canvas.Pt.new((i + 1).to_f32() * step, size.h - height_at(bins.luminance, i + 1) * tall), line)
+            }
+        }
+    }
+    if options.lit is .Some((from, to)) {
+        let glow = v.style(ui.Style { bg: .Some(t.foreground.with_alpha(if t.is_dark { 0.025 } else { 0.08 })) })
+        v.row("lit", ui.Box { h: .Fill, pad: ui.Insets { left: from * size.w, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.rect("range", ui.Box { style: glow, w: .Fixed { pt: positive(to - from) * size.w }, h: .Fill })
+        }
+    }
+}
+
+priv fn least(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+
+/// The height at one of the drawn points, for any number of heights.
+priv fn height_at(heights: [f32], point: u64) -> f32 {
+    if heights.len() < 2 { return 0.0 }
+    let at = point.to_f32() / (HISTOGRAM_POINTS - 1).to_f32() * (heights.len() - 1).to_f32()
+    let before = at.to_u64()
+    if before + 1 >= heights.len() { return ui.clamp01(heights[heights.len() - 1]) }
+    ui.clamp01(mix(heights[before], heights[before + 1], at - before.to_f32()))
+}
+
+/// The color of light with these parts, a bit quieter than pure ones.
+priv fn tone_color(t: Theme, has_red: bool, has_green: bool, has_blue: bool) -> ui.Color {
+    if has_red && has_green && has_blue { return ui.Color.from_rgb(if t.is_dark { 0xa1a1aa } else { 0x9a9aa3 }, 1.0) }
+    let rgb: u32 = match (has_red, has_green, has_blue) {
+        (true, true, _) => 0xc9ad4b
+        (_, true, true) => 0x4ba9b8
+        (true, _, true) => 0xb560b4
+        (true, _, _) => 0xc4504f
+        (_, true, _) => 0x4c9e5b
+        _ => 0x4a72c9
+    }
+    ui.Color.from_rgb(rgb, 1.0)
+}
+
+/// A small triangle in an upper corner.
+priv fn draw_clip_button<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, clipped: Option<ui.Color>, is_on: bool, move toggle: Msg, hover: (bool) -> Msg,
+) {
+    let side = ui.Sizing.Fixed { pt: 22.0 }
+    let is_over = v.hover_within(v.scope_id().child(key))
+    let frame = v.style(ui.Style { bg: .Some(if is_on { t.accent } else { ui.Color.clear() }), border: .Some(if is_on { t.ring } else { ui.Color.clear() }), border_w: 1.0, radius: 4.0 })
+    let ink = clipped ?? (if is_on || is_over { t.muted_foreground } else { t.input })
+    v.row(key, ui.Box { w: side, h: side, pad: ui.Insets.all(2.0) }) { mut v =>
+        v.row("frame", ui.Box { style: frame, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.canvas("mark", ui.Size { w: 10.0, h: 10.0 }) { mut c, _ =>
+                let (top, left, right) = (ui.canvas.Pt.new(5.0, 1.5), ui.canvas.Pt.new(1.0, 8.5), ui.canvas.Pt.new(9.0, 8.5))
+                c.tri_solid(top, left, right, ink, 0)
+                // Its lines are smooth, and round the corners a bit.
+                let line = ui.canvas.StrokeStyle { ink, width: 1.0 }
+                c.line(top, left, line)
+                c.line(left, right, line)
+                c.line(right, top, line)
+            }
+        }
+        v.decorative()
+    }
+    v.on_click(move toggle)
+    v.describe_label(label)
+    v.describe(if is_on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, if clipped is .Some(_) { "Some are clipped" } else { "" })
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move event => .Send(hover(event.kind is .Move)) }
+}
