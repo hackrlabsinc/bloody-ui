@@ -438,3 +438,37 @@ test "a menu blurs the page, but is solid over a dialog" {
     click(mut scene, mut page, on_page(.Menu, ["From a button", "preview", "button", "button"]))
     assert menu_panel_style(scene).frost == 1.0
 }
+
+@derive(Copy)
+priv enum PanelMsg { Viewer(bloodyui.ViewerEvent) }
+
+priv struct PanelState { viewer: bloodyui.ImageViewerState = bloodyui.ImageViewerState {}, ignores_wheel: bool = true, zooms: u64 = 0 }
+
+/// A small viewer at the top of a panel that is taller than its window.
+priv fn draw_scrolling_viewer(s: PanelState, mut v: ui.View<PanelMsg>) {
+    let options = bloodyui.ViewerOptions { picture: LANDSCAPE, ignores_wheel: s.ignores_wheel }
+    v.scroll("panel", ui.Box { h: .Fill }) { mut v =>
+        v.col("box", ui.Box { h: .Fixed { pt: 200.0 } }) { mut v =>
+            bloodyui.image_viewer(mut v, bloodyui.Theme.dark(), "viewer", [], options, s.viewer, { _, move _ => () }) { event => .Viewer(event) }
+        }
+        v.rect("rest", ui.Box { h: .Fixed { pt: 1000.0 } })
+    }
+}
+
+priv fn count_zooms(mut s: PanelState, move msg: PanelMsg, move cmds: ui.Cmds<PanelMsg>) -> ui.Cmds<PanelMsg> {
+    if msg is .Viewer(.ZoomAt { .. }) { s.zooms += 1 }
+    move cmds
+}
+
+test "the wheel over an image viewer that ignores it scrolls the panel around it" {
+    for ignores_wheel in [true, false] {
+        let s = PanelState { ignores_wheel }
+        let scene = ui.Scene.new<PanelMsg>(300.0, 400.0)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_scrolling_viewer)
+        scene.input_with(mut s, .Wheel { x: 100.0, y: 100.0, dx: 0.0, dy: 60.0 }, draw_scrolling_viewer, count_zooms)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_scrolling_viewer)
+        assert (s.zooms == 0) == ignores_wheel
+        assert (scene.scroll_of(ui.key("panel")) > 0.0) == ignores_wheel
+    }
+}

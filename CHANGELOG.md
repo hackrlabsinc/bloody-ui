@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `ViewerOptions.ignores_wheel`, for an `image_viewer` in a panel that scrolls. The wheel scrolls the panel, and zooms only with Ctrl or ⌘.
+
 ### Fixed
 
 - Menus over a dialog have a solid background, so that the dialog no longer shines through them.

@@ -36,6 +36,9 @@ pub struct ViewerOptions {
     pub has_wheel_tool: bool = false
     /// Whether the wheel moves the picture, and zooms only with Ctrl or ⌘.
     pub wheel_pans: bool = false
+    /// Whether the wheel scrolls what is around the viewer, and zooms only with Ctrl or ⌘. The two
+    /// options above do nothing then. For a small viewer in a panel that scrolls.
+    pub ignores_wheel: bool = false
     pub max_ratio: f32 = 16.0
 }
 
@@ -325,7 +328,7 @@ priv fn pointer_reply<Msg: std.Storable>(event: ui.InputEvent, space: ViewerSpac
 }
 
 /// What the pointer and keys do to the viewer.
-priv fn viewer_reply<Msg: std.Storable>(event: ui.InputEvent, o: ViewerOptions, s: ImageViewerState, send: (ViewerEvent) -> Msg) -> ui.Reply<Msg> {
+fn viewer_reply<Msg: std.Storable>(event: ui.InputEvent, o: ViewerOptions, s: ImageViewerState, send: (ViewerEvent) -> Msg) -> ui.Reply<Msg> {
     let (x, y) = (event.x, event.y)
     let space = s.frame.get().space
     let has_command = event.mods.cmd || event.mods.ctrl
@@ -344,6 +347,7 @@ priv fn viewer_reply<Msg: std.Storable>(event: ui.InputEvent, o: ViewerOptions, 
         .Cancel => if s.grip is .Some(_) { .Send(send(.PanEnd)) } else if s.is_tool_down { pointer_reply(event, space, send, .Cancel) } else { .Pass }
         .Leave => pointer_reply(event, space, send, .Leave)
         .Wheel { dx, dy, .. } => {
+            if o.ignores_wheel && !has_command { return .Pass }
             if o.has_wheel_tool && !has_command { return pointer_reply(event, space, send, .Wheel { dy }) }
             if o.wheel_pans && !has_command { return .Send(send(.PanBy { dx, dy })) }
             .Send(send(.ZoomAt { x, y, factor: std.f32.exp(-dy * WHEEL_ZOOM) }))

@@ -70,3 +70,15 @@ test "a picture stops at its edges, and an app can show any part" {
     draw_test_viewer(s, o)
     assert is_close(s.visible_part().x, 2400.0)
 }
+
+test "a viewer that ignores the wheel still zooms with Ctrl or ⌘" {
+    let o = ViewerOptions { picture: TEST_PICTURE, ignores_wheel: true, wheel_pans: true, has_wheel_tool: true }
+    let s = test_viewer(o)
+    for (mods, zooms) in [(ui.Mods {}, false), (ui.Mods { shift: true }, false), (ui.Mods { ctrl: true }, true), (ui.Mods { cmd: true }, true)] {
+        let event = ui.InputEvent {
+            kind: .Wheel { dx: 0.0, dy: -40.0, precise: false }, x: 100.0, y: 100.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 600.0, h: 500.0 }, mods, time_ns: 0
+        }
+        let reply = viewer_reply(event, o, s, { event: ViewerEvent => event })
+        assert (reply is .Send(.ZoomAt { .. })) == zooms && (reply is .Pass) == !zooms
+    }
+}
