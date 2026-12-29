@@ -31,6 +31,18 @@ pub fn dialog<Msg: std.Clone>(
     }
 }
 
+/// Sends `close` on Escape or a click anywhere outside an open menu. Draw it first in a stack that
+/// fills the window, while the menu is open: menus drawn after it stay clickable.
+pub fn click_away<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, move close: Msg) {
+    let layer = v.style(ui.Style { overlay: true })
+    v.stack(key, ui.Box { style: layer, h: .Fill }) { mut v =>
+        v.key(.Escape, ui.Mods {}, close.clone())
+        v.rect("outside", ui.Box { h: .Fill })
+        v.on_click(move close)
+        v.decorative()
+    }
+}
+
 priv const TOOLTIP: Class = css("w-fit h-7 px-2 gap-2 items-center rounded-md bg-primary shadow-md")
 priv const TOOLTIP_LABEL: Class = css("text-xs font-medium text-primary-foreground")
 

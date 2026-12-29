@@ -119,7 +119,8 @@ priv const SELECT_MENU: Class = css("w-full p-1 rounded-lg border bg-popover sha
 priv const SELECT_OPTION: Class = css("w-full h-7 px-2 gap-2 items-center justify-between rounded-md bg-popover hover:bg-accent")
 
 /// A dropdown whose menu floats over the content below it. The app owns `is_open`: `toggle` flips
-/// it, and `pick` gets the chosen index.
+/// it, and `pick` gets the chosen index. While the select is closed and has keyboard focus, Up and
+/// Down pick its neighbors. Draw a `click_away` while it's open.
 pub fn select<Msg>(
     mut v: ui.View<Msg>, t: Theme, key: str, label: str, options: [str], selected: u64, is_open: bool,
     move toggle: Msg, pick: (u64) -> Msg,
@@ -131,6 +132,10 @@ pub fn select<Msg>(
     v.stack(key, ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
         v.row("trigger", trigger) { mut v =>
             v.on_click(move toggle)
+            if !is_open {
+                if selected > 0 { v.on_key(.Up, ui.Mods {}, pick(selected - 1)) }
+                if selected + 1 < options.len() { v.on_key(.Down, ui.Mods {}, pick(selected + 1)) }
+            }
             v.describe_label(label)
             v.describe(if is_open { ui.EXPANDED } else { 0 }, options[selected])
             text(mut v, t, "value", options[selected], CHOICE_LABEL)

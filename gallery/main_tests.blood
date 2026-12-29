@@ -87,3 +87,47 @@ test "the pointer is an arrow around an open dialog" {
     step(mut scene, s)
     assert bloodyui.cursor(scene) == .Default
 }
+
+fn click(mut scene: ui.Scene<Msg>, mut s: State, id: ui.Id) {
+    let .Some(rect) = scene.rect_of(id) else { assert false; return }
+    let (x, y) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5)
+    scene.input_with(mut s, .Down { x, y }, draw, on)
+    scene.input_with(mut s, .Up { x, y }, draw, on)
+    step(mut scene, s)
+}
+
+const SELECT: [str; 4] = ["Default", "preview", "form", "status"]
+
+test "a select picks the clicked option" {
+    let s = State {}
+    let scene = open_page(mut s, .Select)
+    let select = on_page(.Select, SELECT)
+    click(mut scene, mut s, select.child("trigger"))
+    assert s.is_select_open
+    click(mut scene, mut s, select.child("float").child("menu").index(3))
+    assert s.select == 3
+    assert !s.is_select_open
+}
+
+test "a click elsewhere closes a select" {
+    let s = State { is_select_open: true }
+    let scene = open_page(mut s, .Select)
+    click(mut scene, mut s, ui.key("root").child("layout").child("sidebar").child("nav").child("Inputs").child("Button"))
+    assert !s.is_select_open
+    assert s.page == .Select
+}
+
+test "escape closes a select" {
+    let s = State { is_select_open: true }
+    let scene = open_page(mut s, .Select)
+    scene.input_with(mut s, .Key { key: .Escape }, draw, on)
+    assert !s.is_select_open
+}
+
+test "arrow keys change a closed select that has focus" {
+    let s = State {}
+    let scene = open_page(mut s, .Select)
+    scene.input_with(mut s, .Focus { id: on_page(.Select, SELECT).child("trigger") }, draw, on)
+    scene.input_with(mut s, .Key { key: .Down }, draw, on)
+    assert s.select == 2
+}

@@ -51,6 +51,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let content = CONTENT.frame(mut v, t)
     let column = COLUMN.frame(mut v, t)
     v.stack("root", app) { mut v =>
+        if s.is_select_open { bloodyui.click_away(mut v, "away", .ToggleSelect) }
         v.row("layout", ui.Box { h: .Fill }) { mut v =>
             draw_sidebar(s, mut v, t)
             v.scroll("content-${s.page.title()}", content) { mut v =>
