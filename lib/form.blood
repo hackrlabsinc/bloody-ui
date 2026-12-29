@@ -56,7 +56,7 @@ priv fn indicator<Msg>(mut v: ui.View<Msg>, t: Theme, c: Class, amount: f32, bor
 }
 
 /// How far the change of state called `name` has come. Both ways take a quarter of a second or less.
-priv fn progress_to<Msg>(mut v: ui.View<Msg>, name: str, is_on: bool) -> f32 {
+fn progress_to<Msg>(mut v: ui.View<Msg>, name: str, is_on: bool) -> f32 {
     ui.clamp01(v.spring(name, if is_on { 1.0 } else { 0.0 }, motion.SNAP))
 }
 
@@ -88,6 +88,29 @@ priv const CHOICE_TEXT: Class = css("w-full gap-1")
 priv const CHOICE_DESCRIPTION: Class = css("w-full text-[13px] leading-5 text-muted-foreground")
 priv const DISABLED_OPACITY: f32 = 0.45
 
+/// The box of a checkbox, which fades and draws its mark when `state` changes.
+priv fn check_box<Msg>(mut v: ui.View<Msg>, t: Theme, state: CheckState, border: ui.Color, is_hovered: bool) {
+    let filled = progress_to(mut v, "filled", !(state is .Unchecked))
+    let check = progress_to(mut v, "check", state is .Checked)
+    let dash = progress_to(mut v, "dash", state is .Mixed)
+    let box = indicator(mut v, t, CHECK_BOX, filled, border, is_hovered)
+    v.row("box", ui.Box { align: .Center, justify: .Center, ..box }) { mut v =>
+        check_marks(mut v, "marks", 13.0, t.primary_foreground, check, dash)
+    }
+}
+
+/// A checkbox without its label, which only screen readers get.
+fn bare_checkbox<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, state: CheckState, move msg: Msg) {
+    let is_hovered = v.hover_within(v.scope_id().child(key))
+    v.row(key, ui.Box { w: .Fixed { pt: 16.0 }, h: .Fill, align: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.describe_switch(state is .Checked)
+        v.describe(0, if state is .Mixed { "mixed" } else { "" })
+        check_box(mut v, t, state, t.ring, is_hovered)
+    }
+}
+
 /// A checkbox. Clicking the box or its label sends `msg`. A disabled checkbox sends nothing.
 pub fn checkbox<Msg>(
     mut v: ui.View<Msg>, t: Theme, key: str, label: str, state: CheckState, options: CheckboxOptions, move msg: Msg,
@@ -103,13 +126,7 @@ pub fn checkbox<Msg>(
         v.describe_switch(state is .Checked)
         v.describe(if options.is_disabled { ui.DISABLED } else { 0 }, if state is .Mixed { "mixed" } else { "" })
         if options.is_disabled { let _ = move msg } else { v.on_click(move msg) }
-        let filled = progress_to(mut v, "filled", !(state is .Unchecked))
-        let check = progress_to(mut v, "check", state is .Checked)
-        let dash = progress_to(mut v, "dash", state is .Mixed)
-        let box = indicator(mut v, t, CHECK_BOX, filled, if has_error { t.destructive_text } else { t.ring }, is_hovered)
-        v.row("box", ui.Box { align: .Center, justify: .Center, ..box }) { mut v =>
-            check_marks(mut v, "marks", 13.0, t.primary_foreground, check, dash)
-        }
+        check_box(mut v, t, state, if has_error { t.destructive_text } else { t.ring }, is_hovered)
         if has_details {
             let lines = CHOICE_TEXT.frame(mut v, t)
             v.col("text", lines) { mut v =>

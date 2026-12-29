@@ -42,9 +42,30 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 Draw these in a stack that fills the window, from state your app keeps:
 
 - `dialog`, `command_menu` and `toast` go last.
-- `click_away` goes first in that stack while a `select` is open. It closes the menu on Escape or a click elsewhere.
+- `click_away` goes first in that stack while a `select` or a `data_table` menu is open. It closes the menu on Escape or a click elsewhere.
 
 `command_shortcut` opens the command menu on ⌘K, or Ctrl+K on Linux and Windows. Pass each `CommandEvent` to `CommandState.update`, which returns the command to run.
+
+## Data tables
+
+`data_table` sorts, filters, selects, pages and expands rows, picks columns, and reorders rows and columns by dragging or with Alt and the arrow keys. Only the rows in view are drawn, so its frame time doesn't grow with the number of rows.
+
+Keep a `TableState` and pass each `TableEvent` to its `update`:
+
+```blood
+let columns: Vec<bloodyui.TableColumn> = [
+    bloodyui.TableColumn { title: "Customer", weight: 2.0, filter: .Text }
+    bloodyui.TableColumn { title: "Amount", is_right: true, filter: .Range }
+]
+let options = bloodyui.TableOptions { height: 480.0, can_select: true, can_move_rows: true }
+let invoices = bloodyui.TableState.new(move columns, move options, rows.len(), value)
+```
+
+- `value(row, column)` returns the `TableValue` to sort and filter by. Call `set_rows` when your data changes.
+- `data_table` takes one function that draws a cell, and one that draws the content under an expanded row. A cell can hold any component.
+- To show images, upload them with `ui.Window.upload_image` and draw them with `image` or `picture_avatar`. `round_corners` rounds their pixels first.
+
+`gallery/invoices.blood` is a complete example with 10,000 rows. Use `table` for a plain table without state.
 
 ## Fonts
 

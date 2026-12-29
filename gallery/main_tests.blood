@@ -526,3 +526,105 @@ test "a checkbox drops its error once it's valid" {
     assert s.accepts_terms
     assert scene.rect_of(terms.child("text").child("error")) is .None
 }
+
+const TABLE: [str; 1] = ["invoices"]
+
+fn table_cells(row: u64) -> ui.Id { on_page(.DataTable, TABLE).child("main").child("frame").child("body").child("list").index(row).child("cells").child("row") }
+
+fn table_title(column: u64) -> ui.Id { on_page(.DataTable, TABLE).child("main").child("frame").child("head").index(column) }
+
+fn drag(mut scene: ui.Scene<Msg>, mut s: State, from: ui.Id, dx: f32, dy: f32) {
+    let .Some(rect) = scene.rect_of(from) else { assert false; return }
+    let (x, y) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5)
+    scene.input_with(mut s, .Down { x, y }, draw, on)
+    step(mut scene, s)
+    for i in 1..5 {
+        let part = i.to_f32() / 4.0
+        scene.input_with(mut s, .Move { x: x + dx * part, y: y + dy * part }, draw, on)
+        step(mut scene, s)
+    }
+}
+
+fn drop(mut scene: ui.Scene<Msg>, mut s: State, from: ui.Id, dx: f32, dy: f32) {
+    let .Some(rect) = scene.rect_of(from) else { assert false; return }
+    scene.input_with(mut s, .Up { x: rect.x + rect.w * 0.5 + dx, y: rect.y + rect.h * 0.5 + dy }, draw, on)
+    step(mut scene, s)
+}
+
+test "a click on a title sorts once, and a drag moves the column without sorting" {
+    let s = State {}
+    let scene = open_page(mut s, .DataTable)
+    click(mut scene, mut s, table_title(1))
+    assert s.invoices.sort == .Some(bloodyui.TableSort { column: 1 })
+    click(mut scene, mut s, table_title(1))
+    assert s.invoices.sort == .Some(bloodyui.TableSort { column: 1, is_descending: true })
+    drag(mut scene, mut s, table_title(1), 130.0, 0.0)
+    assert scene.rect_of(on_page(.DataTable, TABLE).child("ghost").child("across").child("down").child("title")) is .Some(_)
+    drop(mut scene, mut s, table_title(1), 130.0, 0.0)
+    assert s.invoices.column_order == [0, 2, 1, 3, 4]
+    assert s.invoices.sort == .Some(bloodyui.TableSort { column: 1, is_descending: true })
+}
+
+test "dragging a grip moves its row" {
+    let s = State {}
+    let scene = open_page(mut s, .DataTable)
+    let grip = table_cells(0).child("grip")
+    drag(mut scene, mut s, grip, 0.0, 92.0)
+    scene.input_with(mut s, .Up { x: 0.0, y: 0.0 }, draw, on)
+    assert s.invoices.row_order[0] == 1
+    assert s.invoices.row_order[2] == 0
+}
+
+test "the checkbox, expander and filter button work inside the table" {
+    let s = State {}
+    let scene = open_page(mut s, .DataTable)
+    click(mut scene, mut s, table_cells(1).child("select"))
+    assert s.invoices.selected_count() == 1
+    click(mut scene, mut s, table_cells(1).child("expand"))
+    assert s.invoices.is_expanded[1]
+    click(mut scene, mut s, table_title(0).child("filter"))
+    assert s.invoices.menu == .Some(.Filter(0))
+    assert s.invoices.sort == .None
+    scene.input_with(mut s, .Commit { text: "acme" }, draw, on)
+    step(mut scene, s)
+    let matches = s.invoices.matching_rows().len
+    assert matches > 0 && matches < INVOICE_COUNT / 2
+    scene.input_with(mut s, .Key { key: .Escape }, draw, on)
+    assert !s.invoices.has_menu()
+}
+
+test "the wheel scrolls the rows, drawing only those in view" {
+    let s = State {}
+    let scene = open_page(mut s, .DataTable)
+    let .Some(rect) = scene.rect_of(table_cells(3)) else { assert false; return }
+    scene.input_with(mut s, .Move { x: rect.x + 300.0, y: rect.y }, draw, on)
+    scene.input_with(mut s, .Wheel { x: rect.x + 300.0, y: rect.y, dx: 0.0, dy: 450.0 }, draw, on)
+    step(mut scene, s)
+    assert scene.rect_of(table_cells(3)) is .None
+    assert scene.rect_of(table_cells(12)) is .Some(_)
+    assert scene.rect_of(table_cells(40)) is .None
+}
+
+test "the pointer stays an arrow over a table's cells" {
+    let s = State {}
+    let scene = open_page(mut s, .DataTable)
+    let .Some(rect) = scene.rect_of(table_cells(3).index(3)) else { assert false; return }
+    scene.input_with(mut s, .Move { x: rect.x + 60.0, y: rect.y + 10.0 }, draw, on)
+    step(mut scene, s)
+    assert bloodyui.cursor(scene) == .Default
+}
+
+test "an open menu takes clicks and leaves a table without rows as tall as it was" {
+    let s = State {}
+    s.invoices.update(.FilterText(0, "nobody"), ui.Id.none(), invoice_value, { move event => Msg.Invoices(move event) }, mut ui.Cmds.new<Msg>())
+    let scene = open_page(mut s, .DataTable)
+    let table = on_page(.DataTable, TABLE)
+    let .Some(before) = scene.rect_of(table) else { assert false; return }
+    click(mut scene, mut s, table_title(3).child("filter"))
+    let .Some(after) = scene.rect_of(table) else { assert false; return }
+    assert before.h == after.h
+    click(mut scene, mut s, table.child("filter").child("titles").index(3).child("panel").index(4))
+    click(mut scene, mut s, table_title(0).child("filter"))
+    click(mut scene, mut s, table.child("main").child("frame").child("empty").child("clear"))
+    assert s.invoices.matching_rows().len == INVOICE_COUNT
+}

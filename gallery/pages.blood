@@ -67,6 +67,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.separator(mut v, t, "line")
             bloodyui.text(mut v, t, "below", "Savings", BODY)
         }
+        .DataTable => draw_data_table_page(s, mut v, t)
         .Table => draw_table_page(mut v, t)
         .Alert => draw_alert_page(mut v, t)
         .Progress => example(mut v, t, "Values") { mut v =>

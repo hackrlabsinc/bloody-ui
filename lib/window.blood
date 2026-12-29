@@ -6,7 +6,12 @@ namespace bloodyui
 /// `decorative`, such as the area around a dialog, keeps the arrow.
 pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> ui.PointerCursor {
     let .Some(node) = scene.a11y.node(scene.hovered()) else { return .Default }
-    if node.role is .TextField { .Text } else { .Pointer }
+    match node.role {
+        .TextField => .Text
+        // These handle the wheel or drags, not clicks.
+        .Group | .Grid | .List | .ScrollView => .Default
+        _ => .Pointer
+    }
 }
 
 /// Runs `window` until it closes. Use this instead of `ui.Window.run_with`, which never changes

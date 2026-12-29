@@ -1,0 +1,143 @@
+/// The example data and page for `bloodyui.data_table`.
+namespace gallery
+
+const INVOICE_COUNT: u64 = 10_000
+const CUSTOMERS: [str; 8] = ["Northwind", "Acme", "Globex", "Initech", "Umbrella", "Hooli", "Soylent", "Stark"]
+const INITIALS: [str; 8] = ["NW", "AC", "GX", "IT", "UM", "HO", "SO", "ST"]
+const STATUSES: [str; 4] = ["Paid", "Due soon", "Failed", "Draft"]
+const TONES: [bloodyui.Tone; 4] = [.Success, .Warning, .Destructive, .Neutral]
+const COUNTRIES: [str; 5] = ["Canada", "Japan", "Germany", "Brazil", "Kenya"]
+
+fn new_invoice_table() -> bloodyui.TableState {
+    let columns: Vec<bloodyui.TableColumn> = [
+        bloodyui.TableColumn { title: "Customer", weight: 1.7, can_hide: false, filter: .Text }
+        bloodyui.TableColumn { title: "Invoice", weight: 1.1, filter: .Text }
+        bloodyui.TableColumn { title: "Status", weight: 1.1, filter: .Choices([status.clone() for status in STATUSES]) }
+        bloodyui.TableColumn { title: "Country", filter: .Choices([country.clone() for country in COUNTRIES]) }
+        bloodyui.TableColumn { title: "Amount", weight: 1.1, is_right: true, filter: .Range }
+    ]
+    let options = bloodyui.TableOptions {
+        page_size: 100, page_sizes: [10, 100, 1000, 0], height: 480.0, detail_height: 104.0
+        can_select: true, can_move_rows: true, can_move_columns: true, can_pick_columns: true
+    }
+    bloodyui.TableState.new(move columns, move options, INVOICE_COUNT, invoice_value)
+}
+
+/// Scrambles `row`, so that neighbors differ, into a number below `limit`.
+fn pick(row: u64, salt: u64, limit: u64) -> u64 {
+    let mixed = (row * 16 + salt) * 2_654_435_761 % 4_294_967_296
+    (mixed / 65_536 + mixed % 251) % limit
+}
+
+fn cents(row: u64) -> u64 { 1_500 + pick(row, 11, 498_500) }
+
+fn invoice_number(row: u64) -> str { "INV-${10_001 + row}" }
+
+fn invoice_value(row: u64, column: u64) -> bloodyui.TableValue {
+    match column {
+        0 => .Text(CUSTOMERS[pick(row, 1, 8)].clone())
+        1 => .Text(invoice_number(row))
+        2 => .Text(STATUSES[pick(row, 2, 4)].clone())
+        3 => .Text(COUNTRIES[pick(row, 3, 5)].clone())
+        _ => .Number(cents(row).to_f64() / 100.0)
+    }
+}
+
+/// An amount such as $1,250.00.
+fn money(cents: u64) -> str {
+    let rest = cents % 100
+    let zero = if rest < 10 { "0" } else { "" }
+    "$$${bloodyui.grouped(cents / 100)}.${zero}${rest}"
+}
+
+const DETAIL: bloodyui.Class = bloodyui.css("w-full h-full px-6 gap-8 items-center")
+const FACT: bloodyui.Class = bloodyui.css("w-full gap-1")
+const FACT_LABEL: bloodyui.Class = bloodyui.css("text-xs text-muted-foreground")
+
+fn draw_data_table_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.data_table(
+        mut v, t, "invoices", s.invoices,
+        { mut v, row, column => draw_invoice_cell(s, mut v, t, row, column) },
+        { mut v, row => draw_invoice_detail(mut v, t, row) },
+        { move event => .Invoices(move event) },
+    )
+}
+
+fn draw_invoice_cell(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme, row: u64, column: u64) {
+    match column {
+        0 => {
+            let customer = pick(row, 1, 8)
+            let logo = if customer < s.logos.len() { s.logos[customer] } else { ui.ImageId.none() }
+            bloodyui.picture_avatar(mut v, t, "logo", CUSTOMERS[customer], INITIALS[customer], logo, 24.0)
+            bloodyui.text(mut v, t, "name", CUSTOMERS[customer], BODY)
+        }
+        1 => bloodyui.text(mut v, t, "number", invoice_number(row), BODY)
+        2 => {
+            let status = pick(row, 2, 4)
+            bloodyui.badge(mut v, t, "status", STATUSES[status], TONES[status])
+        }
+        3 => bloodyui.text(mut v, t, "country", COUNTRIES[pick(row, 3, 5)], BODY)
+        _ => bloodyui.text(mut v, t, "amount", money(cents(row)), BODY)
+    }
+}
+
+fn draw_invoice_detail(mut v: ui.View<Msg>, t: bloodyui.Theme, row: u64) {
+    let frame = DETAIL.frame(mut v, t)
+    let tax = cents(row) * 13 / 113
+    v.row("facts", frame) { mut v =>
+        draw_fact(mut v, t, "Subtotal", money(cents(row) - tax))
+        draw_fact(mut v, t, "Tax", money(tax))
+        draw_fact(mut v, t, "Terms", "Net 30")
+        bloodyui.button(mut v, t, "send", "Send reminder", bloodyui.ButtonOptions { variant: .Outline, size: .Small }, .Press)
+    }
+}
+
+fn draw_fact(mut v: ui.View<Msg>, t: bloodyui.Theme, label: str, value: str) {
+    let frame = FACT.frame(mut v, t)
+    v.col(label, frame) { mut v =>
+        bloodyui.text(mut v, t, "label", label, FACT_LABEL)
+        bloodyui.text(mut v, t, "value", value, BODY)
+    }
+}
+
+const LOGO_SIZE: u64 = 64
+const LOGO_COLORS: [(u8, u8, u8); 8] = [
+    (37, 99, 235), (220, 38, 38), (5, 150, 105), (217, 119, 6), (124, 58, 237), (13, 148, 136), (219, 39, 119), (71, 85, 105),
+]
+
+/// Uploads a simple mark for each customer, made here so the gallery needs no image files.
+fn upload_logos(mut window: ui.Window) -> Vec<ui.ImageId> needs { ui.WindowHost } {
+    let logos: Vec<ui.ImageId> = []
+    for i in 0..CUSTOMERS.len() {
+        let pixels: Vec<u8> = []
+        let (red, green, blue) = LOGO_COLORS[i]
+        for y in 0..LOGO_SIZE {
+            for x in 0..LOGO_SIZE {
+                let is_mark = is_in_mark(i, x, y)
+                pixels.push(if is_mark { 255 } else { red })
+                pixels.push(if is_mark { 255 } else { green })
+                pixels.push(if is_mark { 255 } else { blue })
+                pixels.push(255)
+            }
+        }
+        bloodyui.round_corners(mut pixels, LOGO_SIZE, LOGO_SIZE, LOGO_SIZE.to_f32() * 0.5)
+        logos.push(window.upload_image(pixels.view_of(), LOGO_SIZE, LOGO_SIZE))
+    }
+    move logos
+}
+
+fn is_in_mark(mark: u64, x: u64, y: u64) -> bool {
+    // Twice the distance from the center, so that it stays whole.
+    let (dx, dy) = (if x * 2 > 63 { x * 2 - 63 } else { 63 - x * 2 }, if y * 2 > 63 { y * 2 - 63 } else { 63 - y * 2 })
+    let round = dx * dx + dy * dy
+    match mark {
+        0 => dx + dy < 34
+        1 => round < 900 && round > 300
+        2 => dx < 28 && dy < 28 && (dx > 12 || dy > 12)
+        3 => dx < 30 && (dy < 5 || dy > 15 && dy < 25)
+        4 => round < 1000 && y > 31 || dx < 4 && dy < 32
+        5 => dx < 32 && dy < 32 && (dx > 20 || dy < 7)
+        6 => round < 400
+        _ => dx < 7 && dy < 32 || dy < 7 && dx < 32
+    }
+}

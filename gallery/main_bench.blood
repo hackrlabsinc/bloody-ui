@@ -38,3 +38,27 @@ pub fn bench_collect_scrollbars(mut b: std.perf.Bencher) -> u64 {
     while b.step() { bars.collect(scene) }
     bars.bars.len()
 }
+
+/// A frame of the table with 10,000 rows, which every scroll step and drag step redraws.
+pub fn bench_data_table(mut b: std.perf.Bencher) -> u64 {
+    let s = State { page: .DataTable }
+    let scene = ui.Scene.open<Msg>(1024, 1120.0, 880.0)
+    let shell = ui.FakeShell {}
+    while b.step() {
+        scene.invalidate()
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    }
+    scene.node_count()
+}
+
+/// Sorting 10,000 rows, up and then down.
+pub fn bench_sort(mut b: std.perf.Bencher) -> u64 {
+    let s = State {}
+    let is_descending = false
+    while b.step() {
+        s.invoices.sort = .Some(bloodyui.TableSort { column: 0, is_descending })
+        s.invoices.set_rows(INVOICE_COUNT, invoice_value)
+        is_descending = !is_descending
+    }
+    s.invoices.matching_rows().len
+}

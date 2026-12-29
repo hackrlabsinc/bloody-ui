@@ -1,0 +1,178 @@
+namespace bloodyui
+
+const NAMES: [str; 6] = ["Umbrella", "acme", "Globex", "Initech", "Acme West", "Northwind"]
+const AMOUNTS: [f64; 6] = [410.0, 840.0, 3920.0, 96.5, 0.0, 1250.0]
+const STATES: [str; 6] = ["Draft", "Paid", "Failed", "Paid", "Draft", "Paid"]
+
+fn sample(row: u64, column: u64) -> TableValue {
+    match column {
+        0 => .Text(NAMES[row].clone())
+        1 => .Text(STATES[row].clone())
+        _ => if row == 4 { .Empty } else { .Number(AMOUNTS[row]) }
+    }
+}
+
+fn sample_table(move options: TableOptions) -> TableState {
+    let columns: Vec<TableColumn> = [
+        TableColumn { title: "Name", weight: 2.0, can_hide: false, filter: .Text }
+        TableColumn { title: "State", filter: .Choices(["Paid", "Failed", "Draft"]) }
+        TableColumn { title: "Amount", is_right: true, filter: .Range }
+    ]
+    TableState.new(move columns, move options, 6, sample)
+}
+
+fn send_nothing(move _event: TableEvent) -> u64 { 0 }
+
+fn apply(mut s: TableState, move event: TableEvent) -> u64 {
+    let cmds = ui.Cmds.new<u64>()
+    s.update(move event, ui.Id.none(), sample, send_nothing, mut cmds)
+    cmds.len()
+}
+
+test "sorting goes up, down, then back to the user's order, with empty cells last" {
+    let s = sample_table(TableOptions {})
+    let _ = apply(mut s, .Sort(2))
+    assert s.matches == [3, 0, 1, 5, 2, 4]
+    let _ = apply(mut s, .Sort(2))
+    assert s.matches == [2, 5, 1, 0, 3, 4]
+    let _ = apply(mut s, .Sort(2))
+    assert s.matches == [0, 1, 2, 3, 4, 5]
+    let _ = apply(mut s, .Sort(0))
+    assert s.matches == [1, 4, 2, 3, 5, 0]
+}
+
+test "filters of different columns combine, and clear" {
+    let s = sample_table(TableOptions {})
+    let _ = apply(mut s, .FilterChoice(1, 0))
+    assert s.matches == [1, 3, 5]
+    let _ = apply(mut s, .FilterFrom(2, "100"))
+    assert s.matches == [1, 5]
+    let _ = apply(mut s, .FilterText(0, "AC"))
+    assert s.matches == [1]
+    let _ = apply(mut s, .ClearFilter(1))
+    let _ = apply(mut s, .ClearFilter(2))
+    assert s.matches == [1, 4]
+    let _ = apply(mut s, .ClearFilters)
+    assert s.matches.len() == 6 && !s.has_filters()
+    // A bound that isn't a number yet, such as a lone minus sign, narrows nothing down.
+    let _ = apply(mut s, .FilterTo(2, "-"))
+    assert s.matches.len() == 5
+}
+
+test "selecting all covers only the rows that pass the filters" {
+    let s = sample_table(TableOptions { can_select: true })
+    let _ = apply(mut s, .Select(0))
+    let _ = apply(mut s, .FilterChoice(1, 0))
+    assert s.selected_matches == 0
+    let _ = apply(mut s, .SelectAll)
+    assert s.selected_matches == 3
+    let _ = apply(mut s, .ClearFilters)
+    assert s.selected_count() == 4
+    let _ = apply(mut s, .SelectAll)
+    let _ = apply(mut s, .SelectAll)
+    assert s.selected_count() == 0
+}
+
+test "pages split the matches, and filtering returns to the first" {
+    let s = sample_table(TableOptions { page_size: 4 })
+    assert s.page_count() == 2
+    let _ = apply(mut s, .ShowPage(1))
+    assert s.page_bounds() == (4, 6)
+    let _ = apply(mut s, .ShowPage(9))
+    assert s.page == 1
+    let _ = apply(mut s, .FilterChoice(1, 0))
+    assert s.page == 0 && s.page_count() == 1
+    let _ = apply(mut s, .FilterText(0, "nothing"))
+    assert s.page_count() == 1 && s.page_bounds() == (0, 0)
+}
+
+test "the last shown column stays, and so do columns that can't hide" {
+    let s = sample_table(TableOptions {})
+    let _ = apply(mut s, .ToggleColumn(0))
+    let _ = apply(mut s, .ToggleColumn(1))
+    assert s.shown_columns() == [0, 2]
+    let _ = apply(mut s, .ToggleColumn(2))
+    let _ = apply(mut s, .ToggleColumn(0))
+    assert s.shown_columns() == [0]
+    let _ = apply(mut s, .ToggleColumn(2))
+    assert s.shown_columns() == [0, 2]
+}
+
+test "columns move by key and by dragging past the middle of a neighbor" {
+    let s = sample_table(TableOptions { can_move_columns: true })
+    let _ = apply(mut s, .MoveColumn { column: 0, is_right: true })
+    assert s.column_order == [1, 0, 2]
+    let _ = apply(mut s, .MoveColumn { column: 0, is_right: false })
+    assert s.column_order == [0, 1, 2]
+    // Columns are 200, 100 and 100 wide, 16 apart, so the last one's middle is at 382.
+    let _ = apply(mut s, .DragColumn { column: 0, x: 380.0, y: 0.0, unit: 100.0 })
+    assert s.drag is .Column { target, .. } && target == 2
+    let _ = apply(mut s, .DragColumn { column: 0, x: 384.0, y: 0.0, unit: 100.0 })
+    let _ = apply(mut s, .Drop)
+    assert s.column_order == [1, 2, 0]
+}
+
+test "dragging a row moves it, next to a neighbor that shows" {
+    let s = sample_table(TableOptions { can_move_rows: true })
+    let _ = apply(mut s, .GrabRow { x: 8.0, y: 10.0, width: 400.0 })
+    let _ = apply(mut s, .DragRow { x: 8.0, y: 10.0 + 45.0 * 2.0 })
+    assert s.drag is .Row { target, .. } && target == 3
+    let _ = apply(mut s, .Drop)
+    assert s.row_order == [1, 2, 0, 3, 4, 5]
+    let _ = apply(mut s, .FilterChoice(1, 0))
+    let _ = apply(mut s, .MoveRow { row: 5, is_down: false })
+    assert s.matches == [1, 5, 3]
+    assert s.row_order == [1, 5, 2, 0, 3, 4]
+    // Sorted rows can't be moved by hand.
+    let _ = apply(mut s, .Sort(0))
+    let _ = apply(mut s, .GrabRow { x: 8.0, y: 10.0, width: 400.0 })
+    assert s.drag == .None
+}
+
+test "only rows in view are drawn, counting expanded rows above them" {
+    let s = sample_table(TableOptions { height: 90.0, detail_height: 100.0 })
+    assert s.content_height() == 270.0
+    assert drawn_rows(s) == (0, 2)
+    let _ = apply(mut s, .Expand(0))
+    assert s.content_height() == 370.0
+    assert drawn_rows(s) == (0, 1)
+    let _ = apply(mut s, .ScrollBy(150.0))
+    assert drawn_rows(s) == (1, 4)
+    let _ = apply(mut s, .ScrollBy(9999.0))
+    assert s.scroll == 280.0
+    let _ = apply(mut s, .Expand(0))
+    assert s.rows_in_view({ _ => 0.0 }).scroll == 180.0
+}
+
+/// The positions of the first drawn row and of the one after the last, with no row opening.
+fn drawn_rows(s: TableState) -> (u64, u64) {
+    let rows = s.rows_in_view({ row => if s.is_expanded[row] { 1.0 } else { 0.0 } })
+    (rows.first, rows.first + rows.openness.len())
+}
+
+test "a closing row keeps the rows after it in view and moves them all" {
+    let s = sample_table(TableOptions { height: 90.0, detail_height: 100.0 })
+    let _ = apply(mut s, .Expand(0))
+    let opening = s.rows_in_view({ row => if row == 0 { 0.1 } else { 0.0 } })
+    assert opening.first == 0 && opening.openness.len() == 2
+    // At the bottom, the content moves down with the closing row instead of jumping.
+    let _ = apply(mut s, .ScrollBy(9999.0))
+    let _ = apply(mut s, .Expand(0))
+    let _ = apply(mut s, .Expand(4))
+    let _ = apply(mut s, .ScrollBy(9999.0))
+    let _ = apply(mut s, .Expand(4))
+    let closing = s.rows_in_view({ row => if row == 4 { 0.5 } else { 0.0 } })
+    assert closing.hidden == 230.0 && closing.scroll == 230.0
+    assert closing.first == 4 && closing.top == -50.0
+}
+
+test "holding a row at the edge scrolls until the end" {
+    let s = sample_table(TableOptions { height: 90.0, can_move_rows: true })
+    let _ = apply(mut s, .GrabRow { x: 8.0, y: 10.0, width: 400.0 })
+    assert apply(mut s, .DragRow { x: 8.0, y: 80.0 }) == 1
+    let rounds: u64 = 0
+    while apply(mut s, .ScrollDrag) == 1 { rounds += 1; assert rounds < 100 }
+    assert s.scroll == 180.0
+    let _ = apply(mut s, .Drop)
+    assert s.row_order[5] == 0
+}

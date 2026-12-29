@@ -114,7 +114,7 @@ pub fn matching(commands: [Command], query: str) -> Vec<u64> {
     found
 }
 
-priv fn has_word(text: str, word: str) -> bool {
+fn has_word(text: str, word: str) -> bool {
     if word.len() > text.len() { return false }
     for start in 0..text.len() - word.len() + 1 {
         let i: u64 = 0
@@ -124,7 +124,7 @@ priv fn has_word(text: str, word: str) -> bool {
     false
 }
 
-priv fn lower(byte: u8) -> u8 { if byte >= 'A' && byte <= 'Z' { byte + 32 } else { byte } }
+fn lower(byte: u8) -> u8 { if byte >= 'A' && byte <= 'Z' { byte + 32 } else { byte } }
 
 priv fn search_field(menu: ui.Id) -> ui.Id { menu.child("top").child("panel").child("search").child("field") }
 

@@ -22,6 +22,7 @@ pub enum Msg {
     ToggleDialog
     ToggleToast
     Command(bloodyui.CommandEvent)
+    Invoices(bloodyui.TableEvent)
 }
 
 pub struct State {
@@ -41,6 +42,9 @@ pub struct State {
     pub has_dialog: bool = false
     pub has_toast: bool = false
     pub command: bloodyui.CommandState = bloodyui.CommandState {}
+    pub invoices: bloodyui.TableState = new_invoice_table()
+    /// One for each of `CUSTOMERS`, or none until the window has uploaded them.
+    pub logos: Vec<ui.ImageId> = []
 }
 
 fn State.channels_on(s: State) -> u64 {
@@ -86,6 +90,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let column = COLUMN.frame(mut v, t)
     v.stack("root", app) { mut v =>
         if !s.command.is_open { bloodyui.command_shortcut(mut v, .Command(.Open)) }
+        if s.invoices.has_menu() { bloodyui.click_away(mut v, "table-away", .Invoices(.CloseMenu)) }
         if s.is_select_open { bloodyui.click_away(mut v, "away", .ToggleSelect) }
         v.row("layout", ui.Box { h: .Fill }) { mut v =>
             draw_sidebar(s, mut v, t)
@@ -137,7 +142,7 @@ fn draw_sidebar(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
-        .ShowPage(page) => { s.page = page; s.is_select_open = false }
+        .ShowPage(page) => { s.page = page; s.is_select_open = false; s.invoices.menu = .None }
         .ToggleTheme => s.is_dark = !s.is_dark
         .Press => s.presses += 1
         .ToggleCheckbox => s.is_checked = !s.is_checked
@@ -156,6 +161,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .EditEmail(email) => s.email = move email
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .ToggleToast => s.has_toast = !s.has_toast
+        .Invoices(event) => {
+            let table = ui.key("root").child("layout").child("content-${s.page.title()}").child("scroll").child("column").child("invoices")
+            s.invoices.update(move event, table, invoice_value, { move event => Msg.Invoices(move event) }, mut cmds)
+        }
         .Command(event) => {
             let menu = ui.key("root").child("command")
             if s.command.update(move event, commands(), menu, mut cmds) is .Some(index) { cmds.send(command_msg(index)) }
@@ -170,7 +179,7 @@ fn State.from_args(args: [str]) -> Option<State> {
     for i in 0..args.len() {
         match args[i] {
             "--light" => s.is_dark = false
-            "--open" => { s.is_select_open = true; s.has_dialog = true; s.has_toast = true; s.command.is_open = true }
+            "--open" => { s.is_select_open = true; s.has_dialog = true; s.has_toast = true; s.command.is_open = true; s.invoices.menu = .Some(.Columns) }
             "--page" => {
                 if i + 1 == args.len() { return .None }
                 let .Some(page) = Page.from_title(args[i + 1]) else { return .None }
@@ -183,6 +192,7 @@ fn State.from_args(args: [str]) -> Option<State> {
     s.has_dialog = s.has_dialog && s.page == .Dialog
     s.has_toast = s.has_toast && s.page == .Toast
     s.command.is_open = s.command.is_open && s.page == .Command
+    if s.page != .DataTable { s.invoices.menu = .None }
     .Some(move s)
 }
 
@@ -192,6 +202,7 @@ pub fn main() -> u8 {
         let window = ui.Window.open(1120.0, 880.0, "BloodyUI", if state.is_dark { .Dark } else { .Light }, ui.SurfaceMode.Standard {})
         if !window.is_open() { return 2 }
         defer window.close()
+        state.logos = upload_logos(mut window)
         let scene = ui.Scene.new<Msg>(1120.0, 880.0)
         bloodyui.run(mut window, mut scene, mut state, draw, on)
         0

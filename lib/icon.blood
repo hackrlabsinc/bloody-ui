@@ -3,15 +3,22 @@ namespace bloodyui
 
 @derive(Copy, Eq, Show)
 pub enum Icon {
+    ArrowDown
     ArrowRight
+    ArrowUp
     Bell
     Check
     ChevronDown
+    ChevronLeft
     ChevronRight
+    ChevronsUpDown
     Circle
     CircleAlert
     CircleCheck
+    Columns
     Copy
+    Filter
+    Grip
     Inbox
     Info
     Layers
@@ -28,10 +35,11 @@ pub enum Icon {
     X
 }
 
-pub const ICONS: [Icon; 23] = [
-    .ArrowRight, .Bell, .Check, .ChevronDown, .ChevronRight, .Circle, .CircleAlert, .CircleCheck,
-    .Copy, .Inbox, .Info, .Layers, .Minus, .Moon, .More, .Plus, .Search, .Settings, .Sun, .Trash,
-    .TriangleAlert, .User, .X,
+pub const ICONS: [Icon; 30] = [
+    .ArrowDown, .ArrowRight, .ArrowUp, .Bell, .Check, .ChevronDown, .ChevronLeft, .ChevronRight,
+    .ChevronsUpDown, .Circle, .CircleAlert, .CircleCheck, .Columns, .Copy, .Filter, .Grip,
+    .Inbox, .Info, .Layers, .Minus, .Moon, .More, .Plus, .Search,
+    .Settings, .Sun, .Trash, .TriangleAlert, .User, .X,
 ]
 
 /// One piece of an icon. Arc angles are degrees, clockwise from the right.
@@ -43,6 +51,21 @@ priv enum Segment {
 }
 
 priv const ARROW_RIGHT: [Segment; 3] = [.Line(5.0, 12.0, 19.0, 12.0), .Line(12.0, 5.0, 19.0, 12.0), .Line(19.0, 12.0, 12.0, 19.0)]
+priv const ARROW_DOWN: [Segment; 3] = [.Line(12.0, 5.0, 12.0, 19.0), .Line(5.0, 12.0, 12.0, 19.0), .Line(12.0, 19.0, 19.0, 12.0)]
+priv const ARROW_UP: [Segment; 3] = [.Line(12.0, 19.0, 12.0, 5.0), .Line(5.0, 12.0, 12.0, 5.0), .Line(12.0, 5.0, 19.0, 12.0)]
+priv const CHEVRON_LEFT: [Segment; 2] = [.Line(15.0, 6.0, 9.0, 12.0), .Line(9.0, 12.0, 15.0, 18.0)]
+priv const CHEVRONS_UP_DOWN: [Segment; 4] = [
+    .Line(7.0, 9.0, 12.0, 4.0), .Line(12.0, 4.0, 17.0, 9.0), .Line(7.0, 15.0, 12.0, 20.0), .Line(12.0, 20.0, 17.0, 15.0),
+]
+priv const COLUMNS: [Segment; 6] = [
+    .Line(4.0, 4.0, 20.0, 4.0), .Line(20.0, 4.0, 20.0, 20.0), .Line(20.0, 20.0, 4.0, 20.0), .Line(4.0, 20.0, 4.0, 4.0),
+    .Line(9.33, 4.0, 9.33, 20.0), .Line(14.67, 4.0, 14.67, 20.0),
+]
+priv const FILTER: [Segment; 3] = [.Line(3.0, 7.0, 21.0, 7.0), .Line(7.0, 12.0, 17.0, 12.0), .Line(10.0, 17.0, 14.0, 17.0)]
+priv const GRIP: [Segment; 6] = [
+    .Arc(9.0, 5.0, 0.7, 0.0, 360.0), .Arc(9.0, 12.0, 0.7, 0.0, 360.0), .Arc(9.0, 19.0, 0.7, 0.0, 360.0),
+    .Arc(15.0, 5.0, 0.7, 0.0, 360.0), .Arc(15.0, 12.0, 0.7, 0.0, 360.0), .Arc(15.0, 19.0, 0.7, 0.0, 360.0),
+]
 priv const BELL: [Segment; 6] = [
     .Arc(12.0, 9.0, 6.0, 180.0, 360.0), .Curve(6.0, 9.0, 6.0, 14.0, 4.0, 17.0), .Curve(18.0, 9.0, 18.0, 14.0, 20.0, 17.0),
     .Line(4.0, 17.0, 20.0, 17.0), .Curve(10.0, 20.5, 12.0, 22.0, 14.0, 20.5), .Line(12.0, 2.5, 12.0, 3.0),
@@ -124,15 +147,22 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui
     let stroke = ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
     v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
         match name {
+            .ArrowDown => paint_segments(mut c, ARROW_DOWN, unit, stroke)
             .ArrowRight => paint_segments(mut c, ARROW_RIGHT, unit, stroke)
+            .ArrowUp => paint_segments(mut c, ARROW_UP, unit, stroke)
             .Bell => paint_segments(mut c, BELL, unit, stroke)
             .Check => paint_segments(mut c, CHECK, unit, stroke)
             .ChevronDown => paint_segments(mut c, CHEVRON_DOWN, unit, stroke)
+            .ChevronLeft => paint_segments(mut c, CHEVRON_LEFT, unit, stroke)
             .ChevronRight => paint_segments(mut c, CHEVRON_RIGHT, unit, stroke)
+            .ChevronsUpDown => paint_segments(mut c, CHEVRONS_UP_DOWN, unit, stroke)
             .Circle => paint_segments(mut c, CIRCLE, unit, stroke)
             .CircleAlert => paint_segments(mut c, CIRCLE_ALERT, unit, stroke)
             .CircleCheck => paint_segments(mut c, CIRCLE_CHECK, unit, stroke)
+            .Columns => paint_segments(mut c, COLUMNS, unit, stroke)
             .Copy => paint_segments(mut c, COPY, unit, stroke)
+            .Filter => paint_segments(mut c, FILTER, unit, stroke)
+            .Grip => paint_segments(mut c, GRIP, unit, stroke)
             .Inbox => paint_segments(mut c, INBOX, unit, stroke)
             .Info => paint_segments(mut c, INFO, unit, stroke)
             .Layers => paint_segments(mut c, LAYERS, unit, stroke)
@@ -167,6 +197,22 @@ fn check_marks<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, c
             paint_segments(mut c, CHECK[1..2], unit, stroke.sliced(0.0, (check - CHECK_TURN) / (1.0 - CHECK_TURN)))
         }
         if dash > 0.0 { paint_segments(mut c, MINUS, unit, stroke.sliced(0.0, dash)) }
+    }
+    v.decorative()
+}
+
+/// A chevron that points right, and turns to point down as `amount` goes from 0 to 1. A rotated
+/// style doesn't turn the lines of an icon.
+fn turning_chevron<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, amount: f32) {
+    let unit = size / 24.0
+    let stroke = ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
+    let angle = 1.5707964 * amount
+    let (sin, cos) = (std.f32.sin(angle), std.f32.cos(angle))
+    v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
+        // Both lines meet at the tip, 3 points in front of the center.
+        let tip = ui.canvas.Pt.new((12.0 + 3.0 * cos) * unit, (12.0 + 3.0 * sin) * unit)
+        c.line(ui.canvas.Pt.new((12.0 - 3.0 * cos + 6.0 * sin) * unit, (12.0 - 3.0 * sin - 6.0 * cos) * unit), tip, stroke)
+        c.line(tip, ui.canvas.Pt.new((12.0 - 3.0 * cos - 6.0 * sin) * unit, (12.0 - 3.0 * sin + 6.0 * cos) * unit), stroke)
     }
     v.decorative()
 }

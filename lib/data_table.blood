@@ -1,0 +1,584 @@
+/// A table with sorting, filters, selection, pages, expandable rows, and rows and columns that can
+/// be dragged into a new order. `TableState` holds what it shows.
+namespace bloodyui
+
+/// The width of the grip, checkbox and expander in front of a row's cells.
+priv const TOOL_WIDTH: f32 = 16.0
+priv const TABLE_PAD: f32 = 16.0
+priv const HEAD_HEIGHT: f32 = 36.0
+priv const BAR_HEIGHT: f32 = 32.0
+priv const BAR_GAP: f32 = 12.0
+
+/// The part of a row, from its left edge, that a drag can start on.
+priv const GRIP_WIDTH: f32 = TABLE_PAD + TOOL_WIDTH + TABLE_GAP * 0.5
+/// The space between a control and the menu it opens.
+priv const MENU_GAP: f32 = 4.0
+/// How far a title moves before it counts as a drag instead of a click.
+priv const DRAG_START: f32 = 4.0
+
+priv const DATA_FRAME: Class = css("w-full rounded-lg border bg-card overflow-hidden")
+priv const DATA_HEAD: Class = css("w-full h-9 px-4 gap-4 items-center bg-muted/60")
+priv const DATA_ROW: Class = css("w-full px-4 gap-4 items-center")
+priv const ROW_COLOR: Class = css("w-full h-full hover:bg-muted/50")
+priv const ROW_COLOR_SELECTED: Class = css("w-full h-full bg-accent/70 hover:bg-accent")
+priv const DATA_GHOST: Class = css("w-full px-4 gap-4 items-center rounded-md border border-ring bg-popover shadow-lg")
+priv const COLUMN_GHOST: Class = css("w-fit h-9 px-3 gap-2 items-center rounded-md border border-ring bg-popover shadow-lg")
+priv const DROP_LINE: Class = css("rounded-full bg-foreground")
+priv const TITLE_ACTIVE: Class = TABLE_TITLE.with("text-foreground")
+priv const NOTE: Class = css("text-xs text-muted-foreground")
+priv const EMPTY: Class = css("w-full h-32 gap-3 items-center justify-center")
+priv const TABLE_MENU: Class = css("w-56 p-2 gap-1 rounded-lg border bg-popover shadow-lg")
+priv const MENU_ITEM: Class = css("w-full h-7 px-2 gap-2 items-center rounded-md bg-popover hover:bg-accent")
+priv const MENU_LABEL: Class = css("text-[13px] text-popover-foreground")
+priv const MENU_FIELD: Class = css("w-full h-8 rounded-md border border-input bg-background text-[13px]")
+priv const BAR: Class = css("w-full h-8 gap-2 items-center")
+priv const DETAIL: Class = css("w-full bg-muted/30 overflow-hidden")
+
+/// Draws `state`. `cell(view, row, column)` draws a cell and `detail(view, row)` the content under
+/// an expanded row. Draw a `click_away` first in the window while `state.has_menu()`.
+///
+/// Dragging a title moves its column, and dragging a grip moves its row. From the keyboard,
+/// Alt+Left and Alt+Right on a title, and Alt+Up and Alt+Down on a row's checkbox or expander, do
+/// the same.
+pub fn data_table<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, state: TableState, cell: (mut ui.View<Msg>, u64, u64) -> (),
+    detail: (mut ui.View<Msg>, u64) -> (), send: (move TableEvent) -> Msg,
+) {
+    let table = v.scope_id().child(key)
+    let columns = state.shown_columns()
+    let tracks = table_tracks(state, columns)
+    let frame = DATA_FRAME.frame(mut v, t)
+    v.stack(key, ui.Box {}) { mut v =>
+        v.col("main", ui.Box { gap: BAR_GAP }) { mut v =>
+            if has_toolbar(state) { draw_toolbar(mut v, t, state, send) }
+            v.col("frame", frame) { mut v =>
+                draw_head(mut v, t, state, columns, tracks, send)
+                separator(mut v, t, "line")
+                if state.matches.is_empty() { draw_empty(mut v, t, state, send) } else {
+                    draw_body(mut v, t, table, state, columns, tracks, cell, detail, send)
+                }
+            }
+            if has_footer(state) { draw_footer(mut v, t, state, send) }
+        }
+        match state.drag {
+            .Column { column, x, y, unit, target } => draw_column_drag(mut v, t, state, columns, column, x, y, unit, target)
+            .Row { position, width, left, top, .. } => if position < state.matches.len() {
+                draw_row_ghost(mut v, t, table, state, columns, tracks, position, width, left, top, cell)
+            }
+            _ => ()
+        }
+        if state.menu is .Some(menu) { draw_menu(mut v, t, state, columns, tracks, menu, send) }
+    }
+}
+
+priv fn has_toolbar(s: TableState) -> bool {
+    if s.options.can_pick_columns || s.options.can_select { return true }
+    for column in s.columns { if !(column.filter is .None) { return true } }
+    false
+}
+
+priv fn has_footer(s: TableState) -> bool { s.options.page_size > 0 || s.options.page_sizes.len() > 0 }
+
+/// How far the table's frame is from the top of the component.
+priv fn frame_top(s: TableState) -> f32 { if has_toolbar(s) { BAR_HEIGHT + BAR_GAP } else { 0.0 } }
+
+/// How many of the grip, checkbox and expander each row has.
+priv fn tool_count(s: TableState) -> u64 {
+    let o = s.options
+    (if o.can_move_rows { 1 } else { 0 }) + (if o.can_select { 1 } else { 0 }) + (if o.detail_height > 0.0 { 1 } else { 0 })
+}
+
+priv fn table_tracks(s: TableState, columns: [u64]) -> Vec<ui.GridTrack> {
+    let tracks: Vec<ui.GridTrack> = [ui.GridTrack.Fixed { pt: TOOL_WIDTH } for _ in 0..tool_count(s)]
+    for column in columns { tracks.push(ui.GridTrack.Fr { n: s.columns[column].weight }) }
+    tracks
+}
+
+/// How far the first column starts from the table's left edge.
+priv fn columns_left(s: TableState) -> f32 { TABLE_PAD + tool_count(s).to_f32() * (TOOL_WIDTH + TABLE_GAP) }
+
+/// The box of the cell in `column`, which slides when columns change places.
+priv fn data_cell<Msg: std.Storable>(mut v: ui.View<Msg>, s: TableState, column: u64) -> ui.Box {
+    let is_held = s.drag is .Column { column: held, .. } && held == column
+    let transition: ui.Transition = if s.motion is .Columns { .Curve(motion.SETTLE.enter) } else { .Inherit }
+    let style = v.style(ui.Style { transition, opacity: if is_held { 0.35 } else { 1.0 } })
+    ui.Box { style, ..cell_box(s.columns[column].is_right) }
+}
+
+priv fn draw_head<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TableState, columns: [u64], tracks: [ui.GridTrack], send: (move TableEvent) -> Msg,
+) {
+    let head = DATA_HEAD.frame(mut v, t)
+    v.grid("head", head, tracks) { mut v =>
+        if s.options.can_move_rows { v.space() }
+        if s.options.can_select {
+            let state = CheckState.of_group(s.selected_matches, s.matches.len())
+            bare_checkbox(mut v, t, "all", "Select all rows", state, send(.SelectAll))
+        }
+        if s.options.detail_height > 0.0 { v.space() }
+        for column in columns { draw_title(mut v, t, s, column, send) }
+    }
+}
+
+/// A column's title. Its whole cell sorts when clicked and moves the column when dragged, so the
+/// drag knows how wide the column is.
+priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, column: u64, send: (move TableEvent) -> Msg) {
+    let box = data_cell(mut v, s, column)
+    let title = s.columns[column].title
+    let can_sort = s.columns[column].can_sort
+    let weight = s.columns[column].weight
+    let is_held = s.drag is .Column { .. }
+    let sorted: Option<bool> = if s.sort is .Some(sort) && sort.column == column { .Some(sort.is_descending) } else { .None }
+    v.row_ix(column, ui.Box { gap: 4.0, ..box }) { mut v =>
+        if can_sort { v.on_click(send(.Sort(column))) }
+        if s.options.can_move_columns {
+            v.on_drag { event =>
+                match event.kind {
+                    .Start => .None
+                    .Move => if is_held || std.f32.abs(event.dx) >= DRAG_START || std.f32.abs(event.dy) >= DRAG_START {
+                        let unit = event.rect.w / weight
+                        .Some(send(.DragColumn { column, x: event.x - event.rect.x, y: event.y - event.rect.y, unit }))
+                    } else { .None }
+                    .End => if is_held { .Some(send(.Drop)) } else if can_sort { .Some(send(.Sort(column))) } else { .None }
+                    .Cancel => .Some(send(.CancelDrag))
+                }
+            }
+            v.on_key(.Left, ui.Mods { opt: true }, send(.MoveColumn { column, is_right: false }))
+            v.on_key(.Right, ui.Mods { opt: true }, send(.MoveColumn { column, is_right: true }))
+        }
+        v.describe_label(title)
+        v.describe(0, match sorted { .Some(true) => "sorted descending", .Some(false) => "sorted ascending", .None => "" })
+        // The title of a right-aligned column stays above the ends of its values.
+        let is_right = s.columns[column].is_right
+        let has_filter = !(s.columns[column].filter is .None)
+        if has_filter && is_right { draw_filter_button(mut v, t, s, column, send) }
+        text(mut v, t, "label", title, if sorted is .None { TABLE_TITLE } else { TITLE_ACTIVE })
+        v.decorative()
+        if sorted is .Some(is_descending) {
+            icon(mut v, if is_descending { "down" } else { "up" }, if is_descending { .ArrowDown } else { .ArrowUp }, 12.0, t.foreground)
+        }
+        if has_filter && !is_right {
+            v.space()
+            draw_filter_button(mut v, t, s, column, send)
+        }
+    }
+}
+
+priv fn draw_filter_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, column: u64, send: (move TableEvent) -> Msg) {
+    let is_on = s.is_filtering(column)
+    let style = v.style(ui.Style {
+        radius: 4.0
+        bg: if is_on { .Some(t.accent) } else { .None }
+        hover_bg: .Some(t.input)
+    })
+    v.row("filter", ui.Box { style, w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(send(.OpenMenu(.Filter(column))))
+        v.describe_label("Filter ${s.columns[column].title}")
+        v.describe(if s.menu == .Some(.Filter(column)) { ui.EXPANDED } else { 0 }, if is_on { "on" } else { "" })
+        icon(mut v, "icon", .Filter, 13.0, if is_on { t.foreground } else { t.muted_foreground })
+    }
+}
+
+priv fn draw_empty<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, send: (move TableEvent) -> Msg) {
+    let empty = EMPTY.frame(mut v, t)
+    v.col("empty", empty) { mut v =>
+        text(mut v, t, "label", if s.has_filters() { "No rows match the filters" } else { "No rows" }, NOTE)
+        if s.has_filters() {
+            button(mut v, t, "clear", "Clear filters", ButtonOptions { variant: .Outline, size: .Small }, send(.ClearFilters))
+        }
+    }
+    v.describe_live_polite()
+}
+
+/// The rows in view, the scrollbar and the line where a held row would drop.
+priv fn draw_body<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, table: ui.Id, s: TableState, columns: [u64], tracks: [ui.GridTrack],
+    cell: (mut ui.View<Msg>, u64, u64) -> (), detail: (mut ui.View<Msg>, u64) -> (), send: (move TableEvent) -> Msg,
+) {
+    let clip = v.style(ui.Style { clip_children: true })
+    let rows = s.rows_in_view({ row => progress_to(mut v, "open${row}", s.is_expanded[row]) })
+    let (first, height, hidden) = (rows.first, rows.height, rows.hidden)
+    let end = first + rows.openness.len()
+    let at = ui.ListAt { first, end, anchor: first, top: rows.top, sticky: .None, count: s.matches.len() }
+    v.stack("body", ui.Box { style: clip, h: .Fixed { pt: height } }) { mut v =>
+        // Under the rows, which leave their grips uncovered. It stays put while rows scroll, and a
+        // drag ends if the node it started on goes away.
+        v.rect("surface", ui.Box { h: .Fill })
+        v.on_input_masked(ui.InputMask.pointer().with(.Wheel)) { move event =>
+            let is_held = s.drag is .Row { .. }
+            match event.kind {
+                .Down { button: .Left, .. } => if s.can_move_rows() && event.x < GRIP_WIDTH {
+                    .Send(send(.GrabRow { x: event.x, y: event.y, width: event.rect.w }))
+                } else { .Pass }
+                .Move => if is_held { .Send(send(.DragRow { x: event.x, y: event.y })) } else { .Pass }
+                .Up { .. } => if is_held { .Send(send(.Drop)) } else { .Pass }
+                .Cancel => if is_held { .Send(send(.CancelDrag)) } else { .Pass }
+                // At either end, the page around the table scrolls instead.
+                .Wheel { dy, .. } => {
+                    let can_scroll = if dy > 0.0 { rows.scroll < hidden } else { rows.scroll > 0.0 }
+                    if can_scroll && dy != 0.0 { .Send(send(.ScrollBy(dy))) } else { .Pass }
+                }
+                _ => .Pass
+            }
+        }
+        let list = v.open_list("list", ui.Box { h: .Fill }, at)
+        for position in first..end {
+            draw_data_row(mut v, t, table, s, columns, tracks, position, rows.openness[position - first], cell, detail, send)
+        }
+        v.end(move list)
+        if s.drag is .Row { target, .. } { draw_row_target(mut v, t, s, target) }
+        if thumb_span(height, height, hidden, rows.scroll) is .Some((top, length)) {
+            draw_scrollbar(mut v, t, s, top, length, send)
+        }
+    }
+}
+
+priv fn draw_scrollbar<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TableState, top: f32, length: f32, send: (move TableEvent) -> Msg,
+) {
+    let thumb = v.style(thumb_style(t))
+    let inset = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
+    v.col("track", ui.Box { style: inset, h: .Fill, align: .End }) { mut v =>
+        v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: length } })
+        v.decorative()
+    }
+    v.row("grab", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.rect("strip", ui.Box { w: .Fixed { pt: GRAB_WIDTH }, h: .Fill })
+        v.on_input_masked(ui.InputMask.pointer()) { move event =>
+            let is_held = s.drag is .Thumb { .. }
+            match event.kind {
+                .Down { button: .Left, .. } => .Send(send(.GrabThumb(event.y)))
+                .Move => if is_held { .Send(send(.DragThumb(event.y))) } else { .Pass }
+                .Up { .. } | .Cancel => if is_held { .Send(send(.CancelDrag)) } else { .Pass }
+                _ => .Pass
+            }
+        }
+    }
+}
+
+priv fn draw_data_row<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, table: ui.Id, s: TableState, columns: [u64], tracks: [ui.GridTrack], position: u64, openness: f32,
+    cell: (mut ui.View<Msg>, u64, u64) -> (), detail: (mut ui.View<Msg>, u64) -> (), send: (move TableEvent) -> Msg,
+) {
+    let row = s.matches[position]
+    let is_held = s.drag is .Row { position: held, .. } && held == position
+    let transition: ui.Transition = if s.motion is .Rows { .Curve(motion.SETTLE.enter) } else { .Inherit }
+    let outer = v.style(ui.Style { transition, opacity: if is_held { 0.35 } else { 1.0 } })
+    let (_, end) = s.page_bounds()
+    // The held row's place has its own id. That makes the row new when it is let go, and only a new
+    // node slides out of the copy under the pointer.
+    let group = v.open_col_ix(if is_held { row + s.row_order.len() } else { row }, ui.Box { style: outer })
+    if s.motion is .Rows && s.dropped == .Some(row) { v.shared(row_tag(table)) }
+    draw_cells(mut v, t, s, columns, tracks, row, openness, cell, send)
+    if openness > 0.0 { draw_detail(mut v, t, row, s.options.detail_height, openness, detail) }
+    // The frame's border ends the last row.
+    if position + 1 < end { separator(mut v, t, "line") } else { v.spacer("line", .Fill, .Fixed { pt: TABLE_LINE }) }
+    v.end(move group)
+}
+
+priv fn draw_cells<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TableState, columns: [u64], tracks: [ui.GridTrack], row: u64, openness: f32,
+    cell: (mut ui.View<Msg>, u64, u64) -> (), send: (move TableEvent) -> Msg,
+) {
+    let color = if s.is_selected[row] { ROW_COLOR_SELECTED } else { ROW_COLOR }
+    let color_style = ui.Style { inherit_hover: true, ..color.style(t) }
+    let background = color.frame_with(mut v, color_style)
+    let frame = DATA_ROW.frame(mut v, t)
+    v.stack("cells", ui.Box { h: .Fixed { pt: s.options.row_height } }) { mut v =>
+        v.rect("color", background)
+        // Only a control gets hover colors, so this one lights up the row and does nothing else.
+        v.row("hover", ui.Box { h: .Fill }) { mut v =>
+            v.spacer("grip", .Fixed { pt: if s.options.can_move_rows { GRIP_WIDTH } else { 0.0 } }, .Fill)
+            v.rect("area", ui.Box { h: .Fill })
+            v.on_input_masked(ui.InputMask.of(.Leave)) { move _ => .Pass }
+        }
+        v.grid("row", ui.Box { h: .Fill, ..frame }, tracks) { mut v =>
+            draw_tools(mut v, t, s, row, openness, send)
+            for column in columns {
+                let box = data_cell(mut v, s, column)
+                v.row_ix(column, box) { mut v => cell(mut v, row, column) }
+            }
+        }
+    }
+}
+
+/// The content under a row, uncovered from its top as the row opens.
+priv fn draw_detail<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, row: u64, height: f32, openness: f32, detail: (mut ui.View<Msg>, u64) -> (),
+) {
+    let panel = DETAIL.frame(mut v, t)
+    v.col("detail", ui.Box { h: .Fixed { pt: height * openness }, ..panel }) { mut v =>
+        v.col("content", ui.Box { h: .Fixed { pt: height } }) { mut v => detail(mut v, row) }
+    }
+}
+
+/// The grip, checkbox and expander in front of a row's cells.
+priv fn draw_tools<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, row: u64, openness: f32, send: (move TableEvent) -> Msg) {
+    if s.options.can_move_rows {
+        let opacity: f32 = if s.can_move_rows() { 0.7 } else { 0.2 }
+        draw_grip(mut v, t.muted_foreground.with_alpha(opacity))
+    }
+    if s.options.can_select {
+        bare_checkbox(mut v, t, "select", "Select row", CheckState.of(s.is_selected[row]), send(.Select(row)))
+        row_keys(mut v, s, row, send)
+    }
+    if s.options.detail_height > 0.0 {
+        let is_open = s.is_expanded[row]
+        v.row("expand", ui.Box { w: .Fixed { pt: TOOL_WIDTH }, h: .Fill, align: .Center }) { mut v =>
+            v.on_click(send(.Expand(row)))
+            v.describe_label(if is_open { "Collapse row" } else { "Expand row" })
+            v.describe(if is_open { ui.EXPANDED } else { 0 }, "")
+            turning_chevron(mut v, "icon", 14.0, t.muted_foreground, openness)
+        }
+        row_keys(mut v, s, row, send)
+    }
+}
+
+priv fn draw_grip<Msg: std.Storable>(mut v: ui.View<Msg>, ink: ui.Color) {
+    v.row("grip", ui.Box { h: .Fill, align: .Center }) { mut v => icon(mut v, "icon", .Grip, TOOL_WIDTH, ink) }
+}
+
+/// Lets Alt+Up and Alt+Down on the control just drawn move its row.
+priv fn row_keys<Msg: std.Storable>(mut v: ui.View<Msg>, s: TableState, row: u64, send: (move TableEvent) -> Msg) {
+    if !s.can_move_rows() { return }
+    v.on_key(.Up, ui.Mods { opt: true }, send(.MoveRow { row, is_down: false }))
+    v.on_key(.Down, ui.Mods { opt: true }, send(.MoveRow { row, is_down: true }))
+}
+
+/// The box of a layer that the pointer goes through.
+priv fn ghost_layer<Msg: std.Storable>(mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { style: v.style(ui.Style { overlay: true, blocks_input: false }), h: .Fill }
+}
+
+/// How far a floating copy can go beyond the table's top left corner.
+priv const FLOAT_SPAN: f32 = 8192.0
+
+/// Draws `body` with its corner at `x`, `y` of the stack it is in, which can be outside of it. The
+/// pointer goes through it.
+///
+/// `ui` has no negative offsets, but a child sticks out of the start of a smaller parent that
+/// aligns it to the end.
+priv fn floating<Msg: std.Storable>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: (mut ui.View<Msg>) -> ()) {
+    let style = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col(key, ui.Box { style, w: .Fixed { pt: positive(FLOAT_SPAN + x) }, h: .Fixed { pt: 0.0 }, align: .End }) { mut v =>
+        v.row("across", ui.Box { w: .Fixed { pt: FLOAT_SPAN }, h: .Fixed { pt: positive(FLOAT_SPAN + y) }, align: .End }) { mut v =>
+            v.col("down", ui.Box { h: .Fixed { pt: FLOAT_SPAN } }) { mut v => body(mut v) }
+        }
+    }
+}
+
+/// A line that slides to where the held row would drop.
+priv fn draw_row_target<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, target: u64) {
+    let room = s.view_height() - 2.0
+    let top = v.spring("target", s.row_top(target) - s.scroll - 1.5, motion.SNAP)
+    let line = DROP_LINE.frame(mut v, t)
+    v.col("drop", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("above", .Fill, .Fixed { pt: positive(if top > room { room } else { top }) })
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 }, ..line })
+        v.decorative()
+    }
+}
+
+/// A copy of the held row under the pointer.
+priv fn draw_row_ghost<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, table: ui.Id, s: TableState, columns: [u64], tracks: [ui.GridTrack], position: u64,
+    width: f32, left: f32, top: f32, cell: (mut ui.View<Msg>, u64, u64) -> (),
+) {
+    let row = s.matches[position]
+    let ghost = DATA_GHOST.frame(mut v, t)
+    floating(mut v, "ghost", left, frame_top(s) + HEAD_HEIGHT + 2.0 * TABLE_LINE + top) { mut v =>
+        v.grid("row", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: s.options.row_height }, ..ghost }, tracks) { mut v =>
+            v.shared(row_tag(table))
+            draw_grip(mut v, t.foreground)
+            for _ in 1..tool_count(s) { v.space() }
+            for column in columns {
+                v.row_ix(column, cell_box(s.columns[column].is_right)) { mut v => cell(mut v, row, column) }
+            }
+        }
+    }
+}
+
+/// Ties the row under the pointer to its place in the table.
+priv fn row_tag(table: ui.Id) -> str { "table-row-${table.bits}" }
+
+priv fn positive(x: f32) -> f32 { if x > 0.0 { x } else { 0.0 } }
+
+/// The held title under the pointer, and a line that slides to where its column would drop.
+priv fn draw_column_drag<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TableState, columns: [u64], column: u64, x: f32, y: f32, unit: f32, target: u64,
+) {
+    let start = columns_left(s)
+    let end: f32 = if target < columns.len() { s.column_left(columns[target], unit) } else {
+        let last = columns[columns.len() - 1]
+        s.column_left(last, unit) + s.columns[last].weight * unit + TABLE_GAP
+    }
+    let line_left = v.spring("target", start + end - TABLE_GAP * 0.5 - 1.0, motion.SNAP)
+    let top = frame_top(s)
+    let line = DROP_LINE.frame(mut v, t)
+    let ghost = COLUMN_GHOST.frame(mut v, t)
+    let height = HEAD_HEIGHT + 2.0 * TABLE_LINE + (if s.matches.is_empty() { 0.0 } else { s.view_height() })
+    floating(mut v, "drop", line_left, top) { mut v =>
+        v.rect("line", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: height }, ..line })
+        v.decorative()
+    }
+    floating(mut v, "ghost", start + s.column_left(column, unit) + x - TABLE_GAP, top + y - HEAD_HEIGHT * 0.5) { mut v =>
+        v.row("title", ghost) { mut v => text(mut v, t, "label", s.columns[column].title, TITLE_ACTIVE) }
+    }
+}
+
+/// Rows selected or found on the left, and the column picker on the right.
+priv fn draw_toolbar<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, send: (move TableEvent) -> Msg) {
+    let bar = BAR.frame(mut v, t)
+    v.row("toolbar", bar) { mut v =>
+        let total = s.row_order.len()
+        let selected = s.selected_count()
+        let note = if selected > 0 { "${grouped(selected)} of ${grouped(total)} selected" } else if s.has_filters() {
+            "${grouped(s.matches.len())} of ${grouped(total)} rows"
+        } else { count_label(total) }
+        text(mut v, t, "note", note, NOTE)
+        v.describe_live_polite()
+        v.space()
+        if s.has_filters() {
+            button(mut v, t, "clear", "Clear filters", ButtonOptions { variant: .Ghost, size: .Small }, send(.ClearFilters))
+        }
+        if s.options.can_pick_columns {
+            let options = ButtonOptions { variant: .Outline, size: .Small, icon: .Some(.Columns) }
+            button(mut v, t, "columns", "Columns", options, send(.OpenMenu(.Columns)))
+        }
+    }
+}
+
+priv fn count_label(rows: u64) -> str { if rows == 1 { "1 row" } else { "${grouped(rows)} rows" } }
+
+priv fn draw_footer<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, send: (move TableEvent) -> Msg) {
+    let bar = BAR.frame(mut v, t)
+    let (first, end) = s.page_bounds()
+    let pages = s.page_count()
+    let small = ButtonOptions { variant: .Outline, size: .Small }
+    v.row("footer", bar) { mut v =>
+        if s.options.page_sizes.len() > 0 {
+            button(mut v, t, "size", page_size_label(s.options.page_size), ButtonOptions { icon: .Some(.ChevronsUpDown), ..small }, send(.OpenMenu(.PageSize)))
+        }
+        v.space()
+        let shown = if end == 0 { "0 rows" } else { "${grouped(first + 1)}–${grouped(end)} of ${grouped(s.matches.len())}" }
+        text(mut v, t, "shown", shown, NOTE)
+        icon_button(mut v, t, "previous", "Previous page", .ChevronLeft, ButtonOptions { is_disabled: s.page == 0, ..small }, send(.ShowPage(positive_page(s.page))))
+        icon_button(mut v, t, "next", "Next page", .ChevronRight, ButtonOptions { is_disabled: s.page + 1 >= pages, ..small }, send(.ShowPage(s.page + 1)))
+    }
+}
+
+/// A whole number with a comma between thousands.
+pub fn grouped(number: u64) -> str {
+    if number < 1000 { return "${number}" }
+    let rest = number % 1000
+    let zeros = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
+    "${grouped(number / 1000)},${zeros}${rest}"
+}
+
+priv fn page_size_label(size: u64) -> str { if size == 0 { "All rows" } else { "${grouped(size)} per page" } }
+
+priv fn positive_page(page: u64) -> u64 { if page > 0 { page - 1 } else { 0 } }
+
+/// The id of the text field in a column's filter menu.
+fn filter_field(table: ui.Id, column: u64) -> ui.Id {
+    table.child("filter").child("titles").index(column).child("panel").child("first")
+}
+
+/// The open menu, next to the control that opened it.
+priv fn draw_menu<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, s: TableState, columns: [u64], tracks: [ui.GridTrack], menu: TableMenu,
+    send: (move TableEvent) -> Msg,
+) {
+    let layer = ghost_layer(mut v)
+    // Without a height, a menu longer than the table doesn't make the table taller.
+    let hanging = ui.Box { h: .Fixed { pt: 0.0 }, ..layer }
+    let panel_style = ui.Style { overlay: true, blocks_input: false, ..TABLE_MENU.style(t) }
+    let panel = TABLE_MENU.frame_with(mut v, panel_style)
+    match menu {
+        .Columns => v.col("picker", ui.Box { align: .End, ..hanging }) { mut v =>
+            v.spacer("above", .Fixed { pt: 1.0 }, .Fixed { pt: BAR_HEIGHT + MENU_GAP })
+            v.col("panel", panel) { mut v =>
+                for column in s.column_order {
+                    if s.columns[column].can_hide {
+                        draw_menu_choice(mut v, t, column, s.columns[column].title, !s.is_hidden[column], send(.ToggleColumn(column)))
+                    }
+                }
+            }
+        }
+        .PageSize => v.col("sizes", ui.Box { justify: .End, ..layer }) { mut v =>
+            v.col("panel", panel) { mut v =>
+                for i in 0..s.options.page_sizes.len() {
+                    let size = s.options.page_sizes[i]
+                    draw_menu_choice(mut v, t, i, page_size_label(size), size == s.options.page_size, send(.SetPageSize(size)))
+                }
+            }
+            v.spacer("below", .Fixed { pt: 1.0 }, .Fixed { pt: BAR_HEIGHT + MENU_GAP })
+        }
+        .Filter(open) => v.col("filter", hanging) { mut v =>
+            v.spacer("above", .Fixed { pt: 1.0 }, .Fixed { pt: frame_top(s) + HEAD_HEIGHT + MENU_GAP })
+            // The same tracks as the header, so the menu lines up with its column.
+            v.grid("titles", ui.Box { pad: ui.Insets.xy(TABLE_PAD, 0.0), gap: TABLE_GAP }, tracks) { mut v =>
+                for _ in 0..tool_count(s) { v.space() }
+                for column in columns {
+                    v.row_ix(column, ui.Box { justify: if s.columns[column].is_right { .End } else { .Start } }) { mut v =>
+                        if column == open { v.col("panel", panel) { mut v => draw_filter(mut v, t, s, column, send) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A line in a menu that is on or off.
+priv fn draw_menu_choice<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, index: u64, label: str, is_on: bool, move msg: Msg) {
+    let item = MENU_ITEM.frame(mut v, t)
+    v.row_ix(index, item) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.describe_switch(is_on)
+        text(mut v, t, "label", label, MENU_LABEL)
+        v.decorative()
+        v.space()
+        if is_on { icon(mut v, "check", .Check, 14.0, t.foreground) }
+    }
+}
+
+priv fn draw_filter<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, column: u64, send: (move TableEvent) -> Msg) {
+    let filter = s.filters[column]
+    match s.columns[column].filter {
+        .None => ()
+        .Text => draw_filter_field(mut v, t, "first", "Contains", filter.text, column, .Text, send)
+        .Range => {
+            draw_filter_field(mut v, t, "first", "At least", filter.from, column, .From, send)
+            draw_filter_field(mut v, t, "last", "At most", filter.to, column, .To, send)
+        }
+        .Choices(choices) => for i in 0..choices.len() {
+            let is_on = i < filter.picked.len() && filter.picked[i]
+            draw_menu_choice(mut v, t, i, choices[i], is_on, send(.FilterChoice(column, i)))
+        }
+    }
+    if s.is_filtering(column) {
+        button(mut v, t, "clear", "Clear", ButtonOptions { variant: .Ghost, size: .Small }, send(.ClearFilter(column)))
+    }
+}
+
+@derive(Copy)
+priv enum FilterPart { Text, From, To }
+
+priv fn draw_filter_field<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: str, column: u64, part: FilterPart,
+    send: (move TableEvent) -> Msg,
+) {
+    let style = v.style(ui.Style {
+        color: .Some(field_ink(t, value)), caret_ink: .Some(t.foreground), pad: ui.Insets.xy(10.0, 7.0)
+        ..MENU_FIELD.style(t)
+    })
+    v.field(key, label, value, ui.FieldSpec { h: .Fixed { pt: 32.0 }, style }) { move text =>
+        match part {
+            .Text => send(.FilterText(column, move text))
+            .From => send(.FilterFrom(column, move text))
+            .To => send(.FilterTo(column, move text))
+        }
+    }
+    v.describe_label(label)
+}
