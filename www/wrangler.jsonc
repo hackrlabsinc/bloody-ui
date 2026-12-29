@@ -3,6 +3,7 @@
   "account_id": "3384f0c121186684d1ff5ba91cb5b23a",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "routes": [{ "pattern": "bloodyui.com", "custom_domain": true }],
   "assets": {
     "directory": "dist",
     "not_found_handling": "404-page",

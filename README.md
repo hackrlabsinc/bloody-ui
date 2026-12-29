@@ -1,6 +1,6 @@
 # BloodyUI
 
-UI components for [Blood](https://blood-lang.org) apps, built on Blood's native `ui` package. [Try them in your browser](https://bloodyui.mo-384.workers.dev).
+UI components for [Blood](https://blood-lang.org) apps, built on Blood's native `ui` package. [Try them in your browser](https://bloodyui.com).
 
 Blood is pre-alpha and breaks compatibility between releases. This project uses Blood 0.0.26.
 
