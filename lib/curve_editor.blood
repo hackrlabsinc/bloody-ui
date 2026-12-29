@@ -245,7 +245,7 @@ pub fn curve_editor<Msg: std.Storable>(
     }
 }
 
-priv fn percent(share: f32) -> str { "${std.f32.round(share * 100.0).to_i64()}%" }
+fn percent(share: f32) -> str { "${std.f32.round(share * 100.0).to_i64()}%" }
 
 /// The height of the curve at `x`.
 priv fn sample_at(samples: [f32], x: f32) -> f32 {

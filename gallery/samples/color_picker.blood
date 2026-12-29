@@ -1,0 +1,23 @@
+namespace gallery.samples.color_picker
+
+pub struct State {
+    ink: u32 = 0x4a72c9
+    picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState {}
+}
+
+pub enum Msg { Open(ui.Rect), Picker(bloodyui.ColorPickerEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.color_swatch(mut v, t, "ink", "Text color", s.ink, bloodyui.ColorSwatchOptions {}) { rect => .Open(rect) }
+        // Last, so that it is on top of everything.
+        bloodyui.color_picker(mut v, t, "picker", s.picker) { move event => .Picker(move event) }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Open(rect) => s.picker.open_under(rect, s.ink)
+        .Picker(event) => if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+    }
+}

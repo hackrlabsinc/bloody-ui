@@ -339,3 +339,38 @@ test "a curve takes new points, and a wheel new colors" {
     let (hue, saturation) = s.studio.colors[0]
     assert std.f32.abs(hue - 90.0) < 0.5 && std.f32.abs(saturation - 0.5) < 0.01 && s.studio.steps == 2
 }
+
+test "stars and labels are picked and taken away" {
+    let s = State {}
+    let scene = open_page(mut s, .Rating)
+    let stars = on_page(.Rating, ["Stars", "preview", "stars"])
+    click(mut scene, mut s, stars.index(3))
+    assert s.studio.stars == 4
+    click(mut scene, mut s, stars.index(3))
+    assert s.studio.stars == 0
+    focus(mut scene, mut s, stars.index(0))
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    assert s.studio.stars == 1
+    let marks = on_page(.Rating, ["Color labels", "preview", "marks"])
+    click(mut scene, mut s, marks.index(0))
+    assert s.studio.mark == .Some(0)
+    click(mut scene, mut s, marks.index(0))
+    assert s.studio.mark is .None
+}
+
+test "a swatch opens a color picker, which a drag, keys and Escape work in" {
+    let s = State {}
+    let scene = open_page(mut s, .ColorPicker)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    click(mut scene, mut s, on_page(.ColorPicker, ["Swatch", "preview", "row", "ink", "color"]))
+    assert s.studio.picker.is_open() && s.studio.picker.rgb() == 0x4a72c9
+    let field = ui.key("root").child("picker").child("place").child("panel").child("field")
+    let (x, y) = middle_of(scene, field)
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + 20.0, y: y - 500.0 })
+    send(mut scene, mut s, .Up { x: x + 20.0, y: y - 500.0 })
+    assert s.studio.ink != 0x4a72c9 && s.studio.ink == s.studio.picker.rgb()
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert !s.studio.picker.is_open()
+}

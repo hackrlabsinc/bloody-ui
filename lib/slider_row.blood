@@ -176,7 +176,7 @@ priv fn SliderRowState.drag_in(s: SliderRowState, row: ui.Id) -> Option<RowDrag>
 
 const LINE_HEIGHT: f32 = 24.0
 priv const ROW_THUMB: f32 = 10.0
-priv const ROW_VALUE_WIDTH: f32 = 46.0
+priv const ROW_VALUE_WIDTH: f32 = 54.0
 priv const ROW_PAD: f32 = 5.0
 /// How far the pointer scrubs from one end to the other.
 priv const SCRUB_LENGTH: f32 = 240.0

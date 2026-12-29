@@ -199,7 +199,13 @@ For tools, set `has_tool`. The left button then sends `Pointer` events in pixels
 
 `color_wheel` picks a hue and a saturation, or only a hue with `is_hue_only`. Hold Shift to change only the saturation, and Ctrl or ⌘ for only the hue. A double-click resets it.
 
-A curve and a wheel return a change with `is_final`, which is false during a drag. Add an undo step when it is true.
+`color_picker` is a panel for any color. Open it from a `color_swatch` with `s.picker.open_under(rect, rgb)`, and draw it last, in a stack that fills the window. Its colors are numbers like `0x3366FF`.
+
+A curve, a wheel and a picker return a change with `is_final`, which is false during a drag. Add an undo step when it is true.
+
+## Ratings and labels
+
+`rating` shows up to five stars, and `color_dots` a choice of colors. Clicking what is already picked takes it away: `rating` sends 0, and `color_dots` sends `None`.
 
 ## Collapsible
 

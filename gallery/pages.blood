@@ -67,6 +67,13 @@ fn draw_progress_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         bloodyui.progress(mut v, t, "high", "Import", 0.7)
         bloodyui.progress(mut v, t, "full", "Export", 1.0)
     }
+    example(mut v, t, "Rings") { mut v =>
+        v.row("rings", ui.Box { w: .Hug, h: .Hug, gap: 16.0, align: .Center }) { mut v =>
+            bloodyui.progress_ring(mut v, t, "low", "Upload", 0.2, 16.0)
+            bloodyui.progress_ring(mut v, t, "high", "Import", 0.7, 16.0)
+            bloodyui.progress_ring(mut v, t, "steps", "Setup", s.setup_steps.to_f32() / SETUP_STEPS.to_f32(), 24.0)
+        }
+    }
     example(mut v, t, "Changing") { mut v =>
         bloodyui.progress(mut v, t, "steps", "Setup", s.setup_steps.to_f32() / SETUP_STEPS.to_f32())
         v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
@@ -103,6 +110,8 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .Histogram => draw_histogram_page(s.studio, mut v, t)
         .CurveEditor => draw_curve_page(s.studio, mut v, t)
         .ColorWheel => draw_wheel_page(s.studio, mut v, t)
+        .ColorPicker => draw_picker_page(s.studio, mut v, t)
+        .Rating => draw_rating_page(s.studio, mut v, t)
         .CodeInput => draw_code_page(s.inputs, mut v, t)
         .RadioGroup => example(mut v, t, "Default") { mut v =>
             bloodyui.radio_group(mut v, t, "radio", ["Everyone", "Workspace members", "Only me"], s.radio, { i => .PickRadio(i) })

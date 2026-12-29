@@ -1,0 +1,26 @@
+namespace gallery.samples.rating
+
+@derive(Copy)
+pub struct State {
+    stars: u64 = 3
+    label: Option<u64> = .None
+}
+
+@derive(Copy)
+pub enum Msg { Rate(u64), Label(Option<u64>) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let labels = [
+        bloodyui.ColorMark { label: "Red", color: ui.Color.from_rgb(0xd05452, 1.0) }
+        bloodyui.ColorMark { label: "Green", color: ui.Color.from_rgb(0x57a65f, 1.0) }
+    ]
+    bloodyui.rating(mut v, t, "stars", "Rating", s.stars, bloodyui.RatingOptions {}) { stars => .Rate(stars) }
+    bloodyui.color_dots(mut v, t, "label", "Color label", labels, s.label) { label => .Label(label) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Rate(stars) => s.stars = stars
+        .Label(label) => s.label = label
+    }
+}

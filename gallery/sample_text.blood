@@ -869,6 +869,51 @@ pub fn on(mut s: State, msg: Msg) {
         }
     }
 }"##
+        .ColorPicker => r##"pub struct State {
+    ink: u32 = 0x4a72c9
+    picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState {}
+}
+
+pub enum Msg { Open(ui.Rect), Picker(bloodyui.ColorPickerEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.color_swatch(mut v, t, "ink", "Text color", s.ink, bloodyui.ColorSwatchOptions {}) { rect => .Open(rect) }
+        // Last, so that it is on top of everything.
+        bloodyui.color_picker(mut v, t, "picker", s.picker) { move event => .Picker(move event) }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Open(rect) => s.picker.open_under(rect, s.ink)
+        .Picker(event) => if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+    }
+}"##
+        .Rating => r##"@derive(Copy)
+pub struct State {
+    stars: u64 = 3
+    label: Option<u64> = .None
+}
+
+@derive(Copy)
+pub enum Msg { Rate(u64), Label(Option<u64>) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let labels = [
+        bloodyui.ColorMark { label: "Red", color: ui.Color.from_rgb(0xd05452, 1.0) }
+        bloodyui.ColorMark { label: "Green", color: ui.Color.from_rgb(0x57a65f, 1.0) }
+    ]
+    bloodyui.rating(mut v, t, "stars", "Rating", s.stars, bloodyui.RatingOptions {}) { stars => .Rate(stars) }
+    bloodyui.color_dots(mut v, t, "label", "Color label", labels, s.label) { label => .Label(label) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Rate(stars) => s.stars = stars
+        .Label(label) => s.label = label
+    }
+}"##
         .Tabs => r##"const TABS: [str; 3] = ["Overview", "Activity", "Settings"]
 const BODY: bloodyui.Class = bloodyui.css("text-sm text-muted-foreground")
 

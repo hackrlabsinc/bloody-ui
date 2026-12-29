@@ -11,7 +11,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `histogram`, for the tones of a picture, with buttons for clipped ones and drags.
 - `curve_editor`, a curve through points that can be moved, with a histogram, a second curve and regions. `curve_samples` makes a smooth curve.
 - `color_wheel`, a disc or a ring to pick a hue and a saturation, and `hsv`.
+- `color_picker`, a panel to pick any color, and `color_swatch`, a button that opens it.
+- `rating`, five stars, and `color_dots`, a choice of color labels. `color_dot` is one of them on its own.
+- `progress_ring`, a small circle that fills up.
 - `measured_rect` is public, to open something next to a view.
+
+### Changed
+
+- The number of a `slider_row` has room for seven characters, such as `-10.23`.
 
 ## [1.1.0] - 2026-12-29
 

@@ -19,6 +19,10 @@ pub enum StudioMsg {
     Curve(bloodyui.CurveEvent)
     Regions(bloodyui.CurveEvent)
     Wheel { index: u64, event: bloodyui.ColorWheelEvent }
+    OpenPicker(ui.Rect)
+    Picker(bloodyui.ColorPickerEvent)
+    Rate(u64)
+    Mark(Option<u64>)
     Layout(u64)
     Period(u64)
     Tool(u64)
@@ -59,6 +63,10 @@ pub struct Studio {
     pub wheels: bloodyui.ColorWheelState = bloodyui.ColorWheelState {}
     /// The hue and saturation of each wheel.
     pub colors: [(f32, f32); 3] = sample_colors()
+    pub picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState {}
+    pub ink: u32 = 0x4a72c9
+    pub stars: u64 = 3
+    pub mark: Option<u64> = .Some(2)
     pub layout: u64 = 0
     pub period: u64 = 1
     /// Which tools are on.
@@ -108,6 +116,10 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
             s.colors[index] = (change.hue, change.saturation)
             if change.is_final { s.steps += 1 }
         }
+        .OpenPicker(rect) => s.picker.open_under(rect, s.ink)
+        .Picker(event) => if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+        .Rate(stars) => s.stars = stars
+        .Mark(mark) => s.mark = mark
         .Layout(index) => s.layout = index
         .Period(index) => s.period = index
         .Tool(index) => s.tools[index] = !s.tools[index]
@@ -458,6 +470,7 @@ const HINT: bloodyui.Class = bloodyui.css("text-[13px] text-muted-foreground")
 /// The menus of the page, which need the whole window.
 fn draw_open_menus(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     bloodyui.menu(mut v, t, "menu", photo_menu(), s.menu) { event => .Studio(.Menu(event)) }
+    bloodyui.color_picker(mut v, t, "picker", s.picker) { move event => .Studio(.Picker(move event)) }
     bloodyui.menu_bar_menu(mut v, t, "menu-bar", app_menus(), s.menu_bar) { event => .Studio(.MenuBar(event)) }
 }
 
@@ -546,4 +559,32 @@ fn draw_wheel_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         let (hue, saturation) = s.colors[2]
         bloodyui.color_wheel(mut v, t, "hue", hue, saturation, bloodyui.ColorWheelOptions { label: "Hue", is_hue_only: true }, s.wheels) { event => .Studio(.Wheel { index: 2, event }) }
     }
+}
+
+const SWATCH_ROW: bloodyui.Class = bloodyui.css("w-fit gap-3 items-center")
+
+fn draw_picker_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let row = SWATCH_ROW.frame(mut v, t)
+    example(mut v, t, "Swatch") { mut v =>
+        v.row("row", row) { mut v =>
+            bloodyui.color_swatch(mut v, t, "ink", "Text color", s.ink, bloodyui.ColorSwatchOptions {}) { rect => .Studio(.OpenPicker(rect)) }
+            bloodyui.text(mut v, t, "hint", "Text color", HINT)
+        }
+    }
+}
+
+const LABEL_COLORS: [(str, u32); 5] = [("Red", 0xd05452), ("Yellow", 0xd6b341), ("Green", 0x57a65f), ("Blue", 0x4f7fd1), ("Purple", 0x9464c4)]
+
+fn label_marks() -> Vec<bloodyui.ColorMark> { [bloodyui.ColorMark { label: name.clone(), color: ui.Color.from_rgb(rgb, 1.0) } for (name, rgb) in LABEL_COLORS] }
+
+fn draw_rating_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let row = SWATCH_ROW.frame(mut v, t)
+    example(mut v, t, "Stars") { mut v => bloodyui.rating(mut v, t, "stars", "Rating", s.stars, bloodyui.RatingOptions {}) { stars => .Studio(.Rate(stars)) } }
+    example(mut v, t, "Large, and disabled") { mut v =>
+        v.row("row", row) { mut v =>
+            bloodyui.rating(mut v, t, "large", "Rating", s.stars, bloodyui.RatingOptions { size: 20.0 }) { stars => .Studio(.Rate(stars)) }
+            bloodyui.rating(mut v, t, "off", "Rating", s.stars, bloodyui.RatingOptions { size: 20.0, is_disabled: true }) { stars => .Studio(.Rate(stars)) }
+        }
+    }
+    example(mut v, t, "Color labels") { mut v => bloodyui.color_dots(mut v, t, "marks", "Color label", label_marks(), s.mark) { mark => .Studio(.Mark(mark)) } }
 }

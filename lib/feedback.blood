@@ -201,3 +201,19 @@ pub fn spinner<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, size: f
     }
     v.describe_image(label)
 }
+
+/// A small circle that fills up, for work in a bar or a list. `value` runs from 0 to 1.
+pub fn progress_ring<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f32, size: f32) {
+    let share = ui.clamp01(value)
+    let filled = ui.clamp01(spring_from_zero(mut v, key, share, FILL))
+    let stroke = ui.canvas.StrokeStyle { width: size / 8.0, caps: ui.CAP_ROUND }
+    v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
+        let center = ui.canvas.Pt.new(size * 0.5, size * 0.5)
+        let radius = size * 0.42
+        let top = -0.5 * std.f32.PI
+        c.arc(center, radius, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { ink: t.input, ..stroke })
+        if filled > 0.0 { c.arc(center, radius, top, top + filled * 2.0 * std.f32.PI, ui.canvas.StrokeStyle { ink: t.foreground, ..stroke }) }
+    }
+    v.describe_label(label)
+    v.describe_range(share * 100.0, 0.0, 100.0)
+}

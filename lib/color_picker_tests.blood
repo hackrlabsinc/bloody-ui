@@ -1,0 +1,25 @@
+namespace bloodyui
+
+test "colors survive the way through hue, saturation and lightness" {
+    for rgb in [0x3366ffu32, 0xc4504f, 0x000000, 0xffffff, 0x808080, 0x00ff00, 0x123456] {
+        let (hue, saturation, light) = rgb_hsl(rgb)
+        assert hsl_rgb(hue, saturation, light) == rgb
+    }
+}
+
+test "hex colors can be short and start with a number sign" {
+    assert read_hex("#36f") == .Some(0x3366ff)
+    assert read_hex(" 3366FF ") == .Some(0x3366ff)
+    assert read_hex("3366f") is .None && read_hex("33 6ff") is .None && read_hex("#") is .None
+    assert hex_text(0x00ff0a) == "00FF0A"
+}
+
+test "a color picker keeps its hue through gray and black" {
+    let s = ColorPickerState {}
+    s.open_under(ui.Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, 0x3366ff)
+    let hue = s.hue
+    let _ = s.update(.Light { light: 0.0, is_grab: true })
+    let .Some(end) = s.update(.Release) else { assert false; return }
+    assert end == (ColorPick { rgb: 0, is_final: true })
+    assert s.hue == hue && s.saturation > 0.9
+}

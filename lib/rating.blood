@@ -1,0 +1,98 @@
+/// Marks that people give to things: stars and colors.
+namespace bloodyui
+
+@derive(Copy)
+pub struct RatingOptions {
+    /// The width and height of one star.
+    pub size: f32 = 14.0
+    pub is_disabled: bool = false
+}
+
+priv const RATING_STARS: u64 = 5
+/// How much of a star is around its middle, for the corners between its points.
+priv const STAR_INNER: f32 = 0.45
+
+/// Five stars, of which the first `stars` are filled. A click on a star gives as many, and on the
+/// last filled one it takes all of them away. The left and right arrows change it by one. `label`
+/// names it for screen readers.
+pub fn rating<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, stars: u64, options: RatingOptions, pick: (u64) -> Msg) {
+    let row = v.scope_id().child(key)
+    let previewed: Option<u64> = .None
+    if !options.is_disabled { for i in 0..RATING_STARS { if v.hover_within(row.index(i)) { previewed = .Some(i + 1) } } }
+    let shown = previewed ?? stars
+    // The space between stars is part of them, so that the preview never flickers.
+    let cell = ui.Sizing.Fixed { pt: options.size + 4.0 }
+    v.row(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        for i in 0..RATING_STARS {
+            let is_filled = i < shown
+            // Not see-through, as the lines and areas of a star are over each other.
+            let ink = if options.is_disabled { ui.Color.mix_srgb(t.background, t.foreground, if is_filled { 0.35 } else { 0.2 }) }
+                else if !is_filled { t.muted_foreground.scale_alpha(0.55) } else if previewed is .Some(_) && previewed != .Some(stars) { t.muted_foreground } else { t.foreground }
+            v.row_ix(i, ui.Box { w: cell, h: cell, align: .Center, justify: .Center }) { mut v => draw_star(mut v, options.size, ink, is_filled) }
+            v.describe_label(if i == 0 { "1 star" } else { "${i + 1} stars" })
+            let states = if i + 1 == stars { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+            if options.is_disabled { v.describe(states | ui.DISABLED, ""); continue }
+            v.describe(states, "")
+            v.on_click(pick(if i + 1 == stars { 0 } else { i + 1 }))
+            if stars > 0 { v.on_key(.Left, ui.Mods {}, pick(stars - 1)) }
+            if stars < RATING_STARS { v.on_key(.Right, ui.Mods {}, pick(stars + 1)) }
+        }
+    }
+    v.describe_label(label)
+}
+
+priv fn draw_star<Msg>(mut v: ui.View<Msg>, size: f32, ink: ui.Color, is_filled: bool) {
+    let line = ui.canvas.StrokeStyle { ink, width: 1.2, caps: ui.CAP_ROUND }
+    v.canvas("star", ui.Size { w: size, h: size }) { mut c, _ =>
+        // A star's points reach less far down than up, so its middle is a bit lower.
+        let middle = ui.canvas.Pt.new(size * 0.5, size * 0.53)
+        for i in 0..10 {
+            let (a, b) = (star_corner(middle, size, i), star_corner(middle, size, i + 1))
+            if is_filled { c.tri_solid(middle, a, b, ink, 0) }
+            c.line(a, b, line)
+        }
+    }
+    v.decorative()
+}
+
+priv fn star_corner(middle: ui.canvas.Pt, size: f32, index: u64) -> ui.canvas.Pt {
+    let angle = index.to_f32() * std.f32.PI * 0.2
+    let radius = size * 0.46 * (if index % 2 == 0 { 1.0 } else { STAR_INNER })
+    ui.canvas.Pt.new(middle.x + std.f32.sin(angle) * radius, middle.y - std.f32.cos(angle) * radius)
+}
+
+/// A color with a name, such as a label.
+pub struct ColorMark {
+    pub label: str
+    pub color: ui.Color
+}
+
+/// A small round color, such as for the label of a photo.
+pub fn color_dot<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, color: ui.Color, size: f32) {
+    let edge = t.foreground.with_alpha(0.12)
+    let dot = v.style(ui.Style { bg: .Some(color), radius: size * 0.5, border_w: 1.0, border: .Some(edge) })
+    let side = ui.Sizing.Fixed { pt: size }
+    v.rect(key, ui.Box { style: dot, w: side, h: side })
+    v.describe_label(label)
+}
+
+/// A row of colors to pick one of, or none. A click on the `active` one sends `None`. `label` names
+/// the whole choice for screen readers.
+pub fn color_dots<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, marks: [ColorMark], active: Option<u64>, pick: (Option<u64>) -> Msg) {
+    let side = ui.Sizing.Fixed { pt: 20.0 }
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+        for i in 0..marks.len() {
+            let is_active = active == .Some(i)
+            let is_hovered = v.hover_within(v.scope_id().index(i))
+            let ring = v.style(ui.Style { radius: 10.0, border_w: 1.5, border: .Some(if is_active { t.foreground } else if is_hovered { t.input } else { ui.Color.clear() }) })
+            v.row_ix(i, ui.Box { style: ring, w: side, h: side, align: .Center, justify: .Center }) { mut v =>
+                color_dot(mut v, t, "dot", marks[i].label, marks[i].color, 12.0)
+                v.decorative()
+            }
+            v.on_click(pick(if is_active { .None } else { .Some(i) }))
+            v.describe_label(marks[i].label)
+            v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        }
+    }
+    v.describe_label(label)
+}

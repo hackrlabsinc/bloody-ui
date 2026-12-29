@@ -1,0 +1,322 @@
+/// A panel to pick any color. Colors are `0xRRGGBB` numbers, as in `ui.Color.from_rgb`.
+namespace bloodyui
+
+/// What a `color_picker` reports. Pass each one to `ColorPickerState.update`.
+pub enum ColorPickerEvent {
+    /// Goes to a hue and a saturation, both from 0 to 1.
+    Field { hue: f32, saturation: f32, is_grab: bool }
+    Light { light: f32, is_grab: bool }
+    Release
+    /// Keys move by these parts.
+    Nudge { hue: f32, saturation: f32, light: f32 }
+    EditHex(ui.FieldChange)
+    /// Writes the hex number in full again.
+    Settle
+    Close
+    /// A click gave a part of it keyboard focus.
+    Focus
+}
+
+/// A color that a `color_picker` was moved to.
+@derive(Copy, Eq, Show)
+pub struct ColorPick {
+    pub rgb: u32
+    /// False during a drag, so that all of it can be undone at once.
+    pub is_final: bool
+}
+
+@derive(Copy, Eq)
+priv enum PickerHold { Field, Light }
+
+/// The color and place of a `color_picker`, which the app keeps. One is enough for a window.
+pub struct ColorPickerState {
+    is_shown: bool = false
+    anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    /// From 0 to 1. Kept apart from the color, because gray has no hue.
+    hue: f32 = 0.0
+    saturation: f32 = 0.0
+    light: f32 = 0.5
+    hex: ui.TextField = ui.TextField {}
+    held: Option<PickerHold> = .None
+}
+
+pub fn ColorPickerState.is_open(s: ColorPickerState) -> bool { s.is_shown }
+
+pub fn ColorPickerState.rgb(s: ColorPickerState) -> u32 { hsl_rgb(s.hue, s.saturation, s.light) }
+
+/// Opens the panel under something, such as a `color_swatch`, with a color to start from.
+pub fn ColorPickerState.open_under(mut s: ColorPickerState, anchor: ui.Rect, rgb: u32) {
+    s.is_shown = true
+    s.anchor = anchor
+    s.held = .None
+    s.take(rgb)
+    s.hex.set(hex_text(rgb))
+}
+
+priv fn ColorPickerState.take(mut s: ColorPickerState, rgb: u32) {
+    let (hue, saturation, light) = rgb_hsl(rgb)
+    if saturation > 0.0 { s.hue = hue }
+    // Black and white have no saturation either.
+    if light > 0.0 && light < 1.0 { s.saturation = saturation }
+    s.light = light
+}
+
+/// Applies `event`, and returns the new color if there is one.
+pub fn ColorPickerState.update(mut s: ColorPickerState, move event: ColorPickerEvent) -> Option<ColorPick> {
+    match move event {
+        .Field { hue, saturation, is_grab } => {
+            if is_grab { s.held = .Some(.Field) }
+            s.hue = ui.clamp01(hue)
+            s.saturation = ui.clamp01(saturation)
+            s.changed(false)
+        }
+        .Light { light, is_grab } => {
+            if is_grab { s.held = .Some(.Light) }
+            s.light = ui.clamp01(light)
+            s.changed(false)
+        }
+        .Release => {
+            if s.held is .None { return .None }
+            s.held = .None
+            s.changed(true)
+        }
+        .Nudge { hue, saturation, light } => {
+            s.hue = ui.clamp01(s.hue + hue)
+            s.saturation = ui.clamp01(s.saturation + saturation)
+            s.light = ui.clamp01(s.light + light)
+            s.changed(true)
+        }
+        .EditHex(change) => {
+            let _ = s.hex.apply_change(change)
+            let .Some(rgb) = read_hex(s.hex.value) else { return .None }
+            if rgb == s.rgb() { return .None }
+            s.take(rgb)
+            .Some(ColorPick { rgb, is_final: true })
+        }
+        .Settle => {
+            if read_hex(s.hex.value) != .Some(s.rgb()) || s.hex.value.len() != 6 { s.hex.set(hex_text(s.rgb())) }
+            .None
+        }
+        .Close => { s.is_shown = false; s.held = .None; .None }
+        .Focus => .None
+    }
+}
+
+priv fn ColorPickerState.changed(mut s: ColorPickerState, is_final: bool) -> Option<ColorPick> {
+    let rgb = s.rgb()
+    s.hex.set(hex_text(rgb))
+    .Some(ColorPick { rgb, is_final })
+}
+
+fn hex_text(rgb: u32) -> str { std.text.fmt_hex_u64_upper(rgb.to_u64(), 6) }
+
+/// Reads `3366FF`, `#3366ff` or the short `36F`.
+fn read_hex(typed: str) -> Option<u32> {
+    let text = typed.trim()
+    let start: u64 = if text.starts_with("#") { 1 } else { 0 }
+    let length = text.len() - start
+    if length != 6 && length != 3 { return .None }
+    let rgb: u32 = 0
+    for i in start..text.len() {
+        let byte = std.text.ascii_lower(text.byte(i))
+        if !std.text.is_ascii_hexdigit(byte) { return .None }
+        let digit = (if byte >= 'a' { byte - 'a' + 10 } else { byte - '0' }).to_u32()
+        rgb = rgb * 16 + digit
+        if length == 3 { rgb = rgb * 16 + digit }
+    }
+    .Some(rgb)
+}
+
+/// The red, green and blue of a hue, a saturation and a lightness, all from 0 to 1.
+priv fn hsl_parts(hue: f32, saturation: f32, light: f32) -> [u8; 3] {
+    let parts: [u8; 3] = [0; 3]
+    let reach = saturation * (1.0 - std.f32.abs(2.0 * light - 1.0))
+    for i in 0..3 {
+        // How far this part's own hue is, in sixths of all hues.
+        let turn = (hue * 6.0 + 6.0 - 2.0 * i.to_f32()) % 6.0
+        let away = if turn > 3.0 { 6.0 - turn } else { turn }
+        parts[i] = (ui.clamp01(light + reach * (ui.clamp01(2.0 - away) - 0.5)) * 255.0 + 0.5).to_u8()
+    }
+    parts
+}
+
+fn hsl_rgb(hue: f32, saturation: f32, light: f32) -> u32 {
+    let parts = hsl_parts(hue, saturation, light)
+    parts[0].to_u32() * 65536 + parts[1].to_u32() * 256 + parts[2].to_u32()
+}
+
+fn rgb_hsl(rgb: u32) -> (f32, f32, f32) {
+    let (r, g, b) = (((rgb >> 16) & 255).to_f32() / 255.0, ((rgb >> 8) & 255).to_f32() / 255.0, (rgb & 255).to_f32() / 255.0)
+    let high = if r > g && r > b { r } else if g > b { g } else { b }
+    let low = if r < g && r < b { r } else if g < b { g } else { b }
+    let (light, spread) = ((high + low) * 0.5, high - low)
+    if spread == 0.0 { return (0.0, 0.0, light) }
+    let sixths = if high == r { ((g - b) / spread + 6.0) % 6.0 } else if high == g { (b - r) / spread + 2.0 } else { (r - g) / spread + 4.0 }
+    (sixths / 6.0, ui.clamp01(spread / (1.0 - std.f32.abs(2.0 * light - 1.0))), light)
+}
+
+@derive(Copy)
+pub struct ColorSwatchOptions {
+    pub size: f32 = 24.0
+    pub is_disabled: bool = false
+}
+
+/// A button that shows a color. `open` gets its place in the window, for
+/// `ColorPickerState.open_under`.
+pub fn color_swatch<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, rgb: u32, options: ColorSwatchOptions, open: (ui.Rect) -> Msg) {
+    let side = ui.Sizing.Fixed { pt: options.size }
+    v.stack(key, ui.Box { w: side, h: side }) { mut v =>
+        let rect = measured_rect(mut v)
+        let is_hovered = v.hover_within(v.scope_id()) && !options.is_disabled
+        let look = v.style(ui.Style {
+            bg: .Some(ui.Color.from_rgb(rgb, 1.0)), radius: 6.0, border_w: 1.0, border: .Some(t.foreground.with_alpha(if is_hovered { 0.4 } else { 0.15 }))
+            opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }
+        })
+        v.rect("color", ui.Box { style: look, h: .Fill })
+        v.describe_label(label)
+        v.describe(if options.is_disabled { ui.DISABLED } else { 0 }, "#${hex_text(rgb)}")
+        if !options.is_disabled { v.on_click(open(rect)) }
+    }
+}
+
+priv const PICKER_PANEL: Class = css("p-3 gap-3 rounded-lg border bg-popover shadow-lg")
+priv const PICKER_SIZE: ui.Size = ui.Size { w: 232.0, h: 228.0 }
+/// The field of hues and saturations.
+priv const PICKER_FIELD: ui.Size = ui.Size { w: 208.0, h: 136.0 }
+priv const PICKER_STRIP: f32 = 12.0
+
+/// Draws the open panel, or nothing. Draw it last, in a stack that fills the window. Escape and a
+/// click outside close it, and the arrow keys move its handles.
+pub fn color_picker<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, s: ColorPickerState, send: (move ColorPickerEvent) -> Msg) {
+    if !s.is_shown { return }
+    let layer = modal_box(mut v)
+    let at = menu_corner(s.anchor, PICKER_SIZE, ui.Size { w: v.width(), h: v.height() })
+    let place = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
+    let look = v.style(ui.Style { overlay: true, blocks_input: false, ..PICKER_PANEL.style(t) })
+    v.stack(key, layer) { mut v =>
+        v.key(.Escape, ui.Mods {}, send(.Close))
+        v.rect("outside", ui.Box { h: .Fill })
+        v.on_click(send(.Close))
+        v.decorative()
+        v.col("place", ui.Box { style: place, h: .Fill }) { mut v =>
+            v.col("panel", ui.Box { style: look, w: .Fixed { pt: PICKER_SIZE.w }, h: .Fixed { pt: PICKER_SIZE.h }, gap: 12.0 }) { mut v =>
+                v.describe_dialog()
+                draw_picker_field(mut v, t, s, send)
+                draw_picker_strip(mut v, t, s, send)
+                draw_picker_hex(mut v, t, s, send)
+            }
+            keep_clicks(mut v)
+        }
+    }
+}
+
+priv fn draw_picker_field<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: ColorPickerState, send: (move ColorPickerEvent) -> Msg) {
+    let size = PICKER_FIELD
+    let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(t.muted) })
+    v.stack("field", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        v.stack("clip", ui.Box { style: frame, h: .Fill }) { mut v =>
+            v.canvas_static("colors", size) { mut c =>
+                let gray = ui.Color.from_rgb(0x808080, 1.0)
+                for i in 0..48 {
+                    let (from, to) = (i.to_f32() / 48.0, (i + 1).to_f32() / 48.0)
+                    let (left, right) = (ui.Color.from_rgb(hsl_rgb(from, 1.0, 0.5), 1.0), ui.Color.from_rgb(hsl_rgb(to, 1.0, 0.5), 1.0))
+                    let (a, b) = (ui.canvas.Pt.new(from * size.w, 0.0), ui.canvas.Pt.new(to * size.w, 0.0))
+                    let (under_a, under_b) = (ui.canvas.Pt.new(from * size.w, size.h), ui.canvas.Pt.new(to * size.w, size.h))
+                    c.tri(a, b, under_b, left, right, gray, 0)
+                    c.tri(a, under_b, under_a, left, gray, gray, 0)
+                }
+            }
+        }
+        draw_picker_handle(mut v, size, s.hue * size.w, (1.0 - s.saturation) * size.h, hsl_rgb(s.hue, s.saturation, 0.5))
+    }
+    v.describe_label("Hue and saturation")
+    v.describe(0, "${std.f32.round(s.hue * 360.0).to_i64()} degrees, ${percent(s.saturation)}")
+    v.on_click(send(.Focus))
+    let is_held = s.held == .Some(.Field)
+    v.on_input_masked(ui.InputMask.pointer().with(.Key)) { move event =>
+        let (hue, saturation) = (event.x / size.w, 1.0 - event.y / size.h)
+        match event.kind {
+            .Down { button: .Left, .. } => .Send(send(.Field { hue, saturation, is_grab: true }))
+            .Move => if is_held { .Send(send(.Field { hue, saturation, is_grab: false })) } else { .Pass }
+            .Up { .. } | .Cancel => if is_held { .Send(send(.Release)) } else { .Pass }
+            .Key { key, .. } => {
+                let step: f32 = if event.mods.shift { 0.1 } else { 0.01 }
+                let (turn, more): (f32, f32) = match key { .Left => (-step, 0.0), .Right => (step, 0.0), .Up => (0.0, step), .Down => (0.0, -step), _ => return .Pass }
+                .Send(send(.Nudge { hue: turn, saturation: more, light: 0.0 }))
+            }
+            _ => .Pass
+        }
+    }
+}
+
+priv fn draw_picker_strip<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: ColorPickerState, send: (move ColorPickerEvent) -> Msg) {
+    let size = ui.Size { w: PICKER_FIELD.w, h: PICKER_STRIP }
+    let frame = v.style(ui.Style { radius: PICKER_STRIP * 0.5, clip_children: true, bg: .Some(t.muted) })
+    v.stack("light", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        v.stack("clip", ui.Box { style: frame, h: .Fill }) { mut v =>
+            v.canvas_static("colors", size) { mut c =>
+                for i in 0..32 {
+                    let (from, to) = (i.to_f32() / 32.0, (i + 1).to_f32() / 32.0)
+                    let (left, right) = (ui.Color.from_rgb(hsl_rgb(s.hue, s.saturation, from), 1.0), ui.Color.from_rgb(hsl_rgb(s.hue, s.saturation, to), 1.0))
+                    let (a, b) = (ui.canvas.Pt.new(from * size.w, 0.0), ui.canvas.Pt.new(to * size.w, 0.0))
+                    let (under_a, under_b) = (ui.canvas.Pt.new(from * size.w, size.h), ui.canvas.Pt.new(to * size.w, size.h))
+                    c.tri(a, b, under_b, left, right, right, 0)
+                    c.tri(a, under_b, under_a, left, right, left, 0)
+                }
+            }
+        }
+        // Black and white ends would vanish in the panel.
+        let edge = v.style(ui.Style { radius: PICKER_STRIP * 0.5, border_w: 1.0, border: .Some(t.foreground.with_alpha(0.15)) })
+        v.rect("edge", ui.Box { style: edge, h: .Fill })
+        v.decorative()
+        // Its middle stays inside the round ends.
+        let inset = PICKER_STRIP * 0.5
+        draw_picker_handle(mut v, size, inset + s.light * (size.w - 2.0 * inset), inset, s.rgb())
+    }
+    v.describe_label("Lightness")
+    v.describe_range(s.light * 100.0, 0.0, 100.0, true)
+    v.on_click(send(.Focus))
+    let is_held = s.held == .Some(.Light)
+    v.on_input_masked(ui.InputMask.pointer().with(.Key)) { move event =>
+        let light = (event.x - PICKER_STRIP * 0.5) / (size.w - PICKER_STRIP)
+        match event.kind {
+            .Down { button: .Left, .. } => .Send(send(.Light { light, is_grab: true }))
+            .Move => if is_held { .Send(send(.Light { light, is_grab: false })) } else { .Pass }
+            .Up { .. } | .Cancel => if is_held { .Send(send(.Release)) } else { .Pass }
+            .Key { key, .. } => {
+                let step: f32 = if event.mods.shift { 0.1 } else { 0.01 }
+                let more: f32 = match key { .Left | .Down => -step, .Right | .Up => step, _ => return .Pass }
+                .Send(send(.Nudge { hue: 0.0, saturation: 0.0, light: more }))
+            }
+            _ => .Pass
+        }
+    }
+}
+
+/// A white ring around the color, with a thin dark edge that shows on white.
+priv fn draw_picker_handle<Msg>(mut v: ui.View<Msg>, size: ui.Size, x: f32, y: f32, rgb: u32) {
+    v.canvas("handle", size) { mut c, _ =>
+        let at = ui.canvas.Pt.new(x, y)
+        // Lines without a length are dots.
+        c.line(at, at, ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(0x000000, 0.35), width: 17.0 })
+        c.line(at, at, ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(0xffffff, 1.0), width: 15.0 })
+        c.line(at, at, ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(rgb, 1.0), width: 11.0 })
+    }
+    v.decorative()
+}
+
+priv fn draw_picker_hex<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: ColorPickerState, send: (move ColorPickerEvent) -> Msg) {
+    let shown = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(s.rgb(), 1.0)), radius: 6.0, border_w: 1.0, border: .Some(t.foreground.with_alpha(0.15)) })
+    v.row("number", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.rect("color", ui.Box { style: shown, w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 } })
+        v.decorative()
+        let field = Field { prefix: "#" }
+        field_frame(mut v, t, "hex", field, ControlRoom {}) { mut v =>
+            let spec = field_spec(mut v, t, field, s.hex.value, ControlRoom {})
+            v.text_field("input", "", s.hex, spec) { move change => send(.EditHex(move change)) }
+            v.describe_label("Hex color")
+            v.on_key(.Enter, ui.Mods {}, send(.Settle))
+            v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Settle)) }
+        }
+    }
+}
