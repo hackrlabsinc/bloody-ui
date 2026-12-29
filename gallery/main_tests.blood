@@ -468,3 +468,18 @@ test "a radio button's dot grows when picked" {
     assert growing[0] < growing[3] && growing[3] < 6.0
     assert growing[39] == 6.0
 }
+
+test "a switch's thumb is not a scrollbar, and slides when switched" {
+    let s = State { is_switched: false }
+    let scene = open_page(mut s, .Switch)
+    let bars = bloodyui.ScrollBars {}
+    bars.collect(scene)
+    assert bars.bars.len() == 2
+    let toggle = on_page(.Switch, ["Default", "preview", "form", "switch"])
+    let thumb = toggle.child("track").child("thumb")
+    let .Some(off) = scene.rect_of(thumb) else { assert false; return }
+    let _ = widths_after_click(mut scene, mut s, toggle, thumb)
+    assert s.is_switched
+    let .Some(end) = scene.rect_of(thumb) else { assert false; return }
+    assert end.x == off.x + 12.0
+}

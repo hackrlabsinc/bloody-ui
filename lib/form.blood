@@ -115,28 +115,28 @@ pub fn radio_group<Msg>(
     }
 }
 
-priv const SWITCH_THUMB: Class = css("size-3.5 rounded-full transition")
+priv const SWITCH_TRAVEL: f32 = 12.0
 
 /// An on/off switch with its label on the left.
 pub fn switch<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, is_on: bool, move msg: Msg) {
     let frame = SWITCH_ROW.frame(mut v, t)
-    let track = v.style(ui.Style {
-        corners: .Capsule
-        pad: ui.Insets.all(2.0)
-        bg: .Some(if is_on { t.primary } else { t.input })
-    })
-    let thumb_color = if is_on { t.primary_foreground } else if t.is_dark { t.foreground } else { t.background }
-    let thumb_style = SWITCH_THUMB.style(t).with_bg(thumb_color)
-    let thumb = SWITCH_THUMB.frame_with(mut v, thumb_style)
-    let justify: ui.Justify = if is_on { .End } else { .Start }
+    let thumb_off = if t.is_dark { t.foreground } else { t.background }
     v.row(key, frame) { mut v =>
         v.on_click(move msg)
         v.describe_label(label)
         v.describe_switch(is_on)
         text(mut v, t, "label", label, CHOICE_LABEL)
         v.decorative()
-        v.row("track", ui.Box { style: track, w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify }) { mut v =>
-            v.rect("thumb", thumb)
+        let amount = progress_to(mut v, is_on)
+        let track = v.style(ui.Style {
+            corners: .Capsule
+            pad: ui.Insets.all(2.0)
+            bg: .Some(ui.Color.mix_srgb(t.input, t.primary, amount))
+        })
+        let thumb = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.mix_srgb(thumb_off, t.primary_foreground, amount)) })
+        v.row("track", ui.Box { style: track, w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 18.0 }, align: .Center }) { mut v =>
+            v.spacer("offset", .Fixed { pt: SWITCH_TRAVEL * amount }, .Fill)
+            v.rect("thumb", ui.Box { style: thumb, w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 } })
         }
     }
 }

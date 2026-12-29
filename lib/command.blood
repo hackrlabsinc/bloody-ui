@@ -218,7 +218,7 @@ priv fn draw_matches<Msg>(
         if thumb_span(height, rows, hidden, state.scroll) is .Some((top, length)) {
             let inset = v.style(ui.Style { pad: ui.Insets { left: 0.0, top, right: THUMB_INSET, bottom: 0.0 } })
             v.col("track", ui.Box { style: inset, h: .Fill, align: .End }) { mut v =>
-                v.rect("thumb", ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: length } })
+                v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: THUMB_WIDTH }, h: .Fixed { pt: length } })
                 v.decorative()
             }
         }

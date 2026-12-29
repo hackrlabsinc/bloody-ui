@@ -38,11 +38,13 @@ pub fn skeleton<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class) {
     let frame = Class { bg: Tint { token: .Secondary }, ..c.clone() }.frame(mut v, t)
     v.stack(key, ui.Box { w: frame.w, h: frame.h, min_w: frame.min_w, max_w: frame.max_w, min_h: frame.min_h, max_h: frame.max_h }) { mut v =>
         v.decorative()
-        v.rect("skeleton", ui.Box { style: frame.style, w: .Fill, h: .Fill })
+        v.rect(SKELETON_BLOCK, ui.Box { style: frame.style, w: .Fill, h: .Fill })
         v.decorative()
     }
 }
 
+/// `run` finds skeletons by this key, so nothing else may use it.
+priv const SKELETON_BLOCK: str = "bloodyui-skeleton"
 priv const PULSE_NS: u64 = 2_000_000_000
 priv const PULSE_LOW: f32 = 0.5
 
@@ -58,7 +60,7 @@ fn Skeletons.collect<Msg>(mut k: Skeletons, scene: ui.Scene<Msg>) {
     let decl = scene.slab.v.decl
     for i in 0..decl.id.len() {
         let parent = decl.parent[i].to_u64()
-        if parent < i && decl.id[i] == decl.id[parent].child("skeleton") { k.rows.push(i) }
+        if parent < i && decl.id[i] == decl.id[parent].child(SKELETON_BLOCK) { k.rows.push(i) }
     }
 }
 
