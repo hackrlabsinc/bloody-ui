@@ -1,0 +1,393 @@
+/// A bar to edit the colors of a gradient, and a plain one that only shows them.
+namespace bloodyui
+
+/// A color of a gradient. The stops of a gradient are sorted by `at`.
+@derive(Copy, Eq)
+pub struct GradientStop {
+    /// From 0 to 1.
+    pub at: f32
+    /// Its alpha is how opaque the gradient is there.
+    pub color: ui.Color
+    /// Where the color is halfway to the next one, from 0 at this stop to 1 at the next.
+    pub middle: f32 = 0.5
+}
+
+/// The color of a gradient at a place from 0 to 1. Colors are mixed as sRGB, like in most editors.
+pub fn gradient_color(stops: [GradientStop], at: f32) -> ui.Color {
+    if stops.len() == 0 { return ui.Color.clear() }
+    let next: u64 = 0
+    while next < stops.len() && stops[next].at <= at { next += 1 }
+    if next == 0 { return stops[0].color }
+    if next == stops.len() { return stops[next - 1].color }
+    let from = stops[next - 1]
+    from.color.mix_srgb(stops[next].color, bent_share((at - from.at) / (stops[next].at - from.at), from.middle))
+}
+
+/// How much of the next color there is after `share` of the way, which is half of it at `middle`.
+priv fn bent_share(share: f32, middle: f32) -> f32 {
+    if middle == 0.5 || share <= 0.0 || share >= 1.0 { return share }
+    std.f32.pow(share, std.f32.ln(0.5) / std.f32.ln(clamp_f32(middle, LEAST_MIDDLE, 1.0 - LEAST_MIDDLE)))
+}
+
+/// How close a midpoint gets to a stop.
+priv const LEAST_MIDDLE: f32 = 0.05
+
+/// How many boxes a gradient is drawn with, which is all that a canvas has room for.
+priv const GRADIENT_PARTS: u64 = 64
+
+/// Shows a gradient from left to right, over a checkerboard. For swatches and lists.
+pub fn gradient_bar<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, stops: [GradientStop], size: ui.Size) {
+    let radius = least(6.0, size.h * 0.25)
+    let clip = v.style(ui.Style { radius, clip_children: true })
+    let edge = v.style(ui.Style { radius, border_w: 1.0, border: .Some(t.foreground.with_alpha(0.15)) })
+    let is_opaque = true
+    for stop in stops { if stop.color.a < 1.0 { is_opaque = false } }
+    v.stack(key, ui.Box { style: clip, w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        if !is_opaque || stops.len() == 0 { checkerboard(mut v, t, "squares", size, 6.0) }
+        v.canvas_static("colors", size) { mut c =>
+            let cuts = gradient_cuts(stops)
+            for i in 1..cuts.len() {
+                let (from, to) = (cuts[i - 1], cuts[i])
+                if to <= from { continue }
+                // Colors just inside of the box, so that two stops at one place make a hard edge.
+                let near = (to - from) * 0.001
+                fill_between(mut c, ui.Rect { x: from * size.w, y: 0.0, w: (to - from) * size.w, h: size.h }, gradient_color(stops, from + near), gradient_color(stops, to - near))
+            }
+        }
+        v.decorative()
+        v.rect("edge", ui.Box { style: edge, h: .Fill })
+        v.decorative()
+    }
+}
+
+/// Where the boxes of a gradient start and end. Every stop is one of them, unless there are too many.
+fn gradient_cuts(stops: [GradientStop]) -> Vec<f32> {
+    let edges: Vec<f32> = [0.0]
+    for stop in stops { edges.push(ui.clamp01(stop.at)) }
+    edges.push(1.0)
+    let spans = edges.len() - 1
+    if spans > GRADIENT_PARTS { return [i.to_f32() / GRADIENT_PARTS.to_f32() for i in 0..GRADIENT_PARTS + 1] }
+    let spare = (GRADIENT_PARTS - spans).to_f32()
+    let out: Vec<f32> = [0.0]
+    for i in 0..spans {
+        let (from, to) = (edges[i], edges[i + 1])
+        // The color doesn't change before the first stop and after the last one.
+        let parts: u64 = if i == 0 || i + 1 == spans { 1 } else { 1 + ((to - from) * spare).to_u64() }
+        for part in 1..parts + 1 { out.push(mix(from, to, part.to_f32() / parts.to_f32())) }
+    }
+    out
+}
+
+/// A part of a `gradient_editor` that can be moved.
+@derive(Copy, Eq, Show)
+pub enum GradientHandle {
+    Stop(u64)
+    /// The midpoint between a stop, which this is the index of, and the next one.
+    Middle(u64)
+}
+
+/// What a `gradient_editor` reports. Pass each one to `GradientEditorState.update`.
+@derive(Copy)
+pub enum GradientEvent {
+    Select(GradientHandle)
+    /// The pointer went down on a handle, at a place from 0 to 1.
+    Grab { handle: GradientHandle, at: f32 }
+    /// Adds a stop and grabs it.
+    Add(f32)
+    /// The held handle moved. A stop that is far outside goes away.
+    Drag { at: f32, is_outside: bool }
+    Release
+    /// A key moved the selected handle.
+    Nudge(f32)
+    Remove(u64)
+    /// Puts a midpoint back in the middle.
+    ResetMiddle(u64)
+}
+
+/// The new stops of a `gradient_editor`.
+@derive(Eq)
+pub enum GradientChange {
+    /// During a drag, which ends with a `Commit`.
+    Change(Vec<GradientStop>)
+    /// Stops to keep, and to add an undo step for.
+    Commit(Vec<GradientStop>)
+}
+
+priv struct GradientHold {
+    handle: GradientHandle
+    /// The stops when the drag started.
+    before: Vec<GradientStop>
+    /// From the pointer to the handle.
+    offset: f32
+}
+
+/// What is selected and held in a `gradient_editor`, which the app keeps.
+pub struct GradientEditorState {
+    /// Keys move it. `selected_stop` is the one to show a color for.
+    pub selected: GradientHandle = .Stop(0)
+    held: Option<GradientHold> = .None
+    is_outside: bool = false
+    /// Whether this drag changed something.
+    has_changed: bool = false
+}
+
+/// The index of the selected stop, or of the one before the selected midpoint.
+pub fn GradientEditorState.selected_stop(s: GradientEditorState) -> u64 {
+    match s.selected { .Stop(index) | .Middle(index) => index }
+}
+
+/// Applies `event`, and returns the new stops if they changed.
+pub fn GradientEditorState.update(mut s: GradientEditorState, event: GradientEvent, stops: [GradientStop]) -> Option<GradientChange> {
+    match event {
+        .Select(handle) => { s.selected = handle; .None }
+        .Grab { handle, at } => {
+            s.selected = handle
+            s.held = .Some(GradientHold { handle, before: stops.to_vec(), offset: handle_place(stops, handle) - at })
+            s.has_changed = false
+            s.is_outside = false
+            .None
+        }
+        .Add(at) => {
+            let (next, index) = with_stop(stops, GradientStop { at: ui.clamp01(at), color: gradient_color(stops, at) })
+            s.selected = .Stop(index)
+            s.held = .Some(GradientHold { handle: .Stop(index), before: next.clone(), offset: 0.0 })
+            s.has_changed = true
+            s.is_outside = false
+            .Some(.Change(next))
+        }
+        .Drag { at, is_outside } => {
+            let .Some(held) = s.held else { return .None }
+            let place = at + held.offset
+            let next: Vec<GradientStop> = match held.handle {
+                .Stop(index) => {
+                    let rest = without_stop(held.before, index)
+                    s.is_outside = is_outside && rest.len() >= 2
+                    if s.is_outside { rest } else {
+                        let (moved, now) = with_stop(rest, GradientStop { at: ui.clamp01(place), ..held.before[index] })
+                        s.selected = .Stop(now)
+                        moved
+                    }
+                }
+                .Middle(index) => with_middle(held.before, index, place)
+            }
+            if next == stops.to_vec() { return .None }
+            s.has_changed = true
+            .Some(.Change(next))
+        }
+        .Release => {
+            if s.is_outside { s.selected = .Stop(nearest_left(stops.len(), s.selected_stop())) }
+            s.held = .None
+            s.is_outside = false
+            let has_changed = s.has_changed
+            s.has_changed = false
+            if has_changed { .Some(.Commit(stops.to_vec())) } else { .None }
+        }
+        .Nudge(by) => {
+            let index = s.selected_stop()
+            if index >= stops.len() { return .None }
+            let next: Vec<GradientStop> = if s.selected is .Stop(_) {
+                let (moved, now) = with_stop(without_stop(stops, index), GradientStop { at: ui.clamp01(stops[index].at + by), ..stops[index] })
+                s.selected = .Stop(now)
+                moved
+            } else { with_middle(stops, index, handle_place(stops, s.selected) + by) }
+            if next == stops.to_vec() { .None } else { .Some(.Commit(next)) }
+        }
+        .Remove(index) => {
+            if index >= stops.len() || stops.len() <= 2 { return .None }
+            s.held = .None
+            s.selected = .Stop(nearest_left(stops.len() - 1, index))
+            .Some(.Commit(without_stop(stops, index)))
+        }
+        .ResetMiddle(index) => {
+            s.held = .None
+            if index >= stops.len() { return .None }
+            let next = stops.to_vec()
+            next[index].middle = 0.5
+            .Some(.Commit(next))
+        }
+    }
+}
+
+/// What to select after the stop at `index` went away.
+priv fn nearest_left(count: u64, index: u64) -> u64 { if index > 0 && index >= count { count - 1 } else { index } }
+
+/// `stops` with one more in its place, and its index.
+fn with_stop(stops: [GradientStop], stop: GradientStop) -> (Vec<GradientStop>, u64) {
+    let index: u64 = 0
+    for other in stops { if other.at <= stop.at { index += 1 } }
+    let out: Vec<GradientStop> = []
+    for i in 0..stops.len() + 1 {
+        if i == index { out.push(stop) }
+        if i < stops.len() { out.push(stops[i]) }
+    }
+    (out, index)
+}
+
+priv fn without_stop(stops: [GradientStop], index: u64) -> Vec<GradientStop> { [stops[i] for i in 0..stops.len() if i != index] }
+
+/// `stops` with the midpoint after `index` at a place from 0 to 1.
+priv fn with_middle(stops: [GradientStop], index: u64, at: f32) -> Vec<GradientStop> {
+    let out = stops.to_vec()
+    if index + 1 >= out.len() || out[index + 1].at <= out[index].at { return out }
+    out[index].middle = clamp_f32((at - out[index].at) / (out[index + 1].at - out[index].at), LEAST_MIDDLE, 1.0 - LEAST_MIDDLE)
+    out
+}
+
+/// Where a handle is, from 0 to 1.
+fn handle_place(stops: [GradientStop], handle: GradientHandle) -> f32 {
+    match handle {
+        .Stop(index) => if index < stops.len() { stops[index].at } else { 0.0 }
+        .Middle(index) => if index + 1 < stops.len() { mix(stops[index].at, stops[index + 1].at, stops[index].middle) } else { 0.0 }
+    }
+}
+
+priv const GRADIENT_HEIGHT: f32 = 24.0
+/// The strip below the bar with the handles.
+priv const GRADIENT_ROOM: f32 = 24.0
+/// The space beside the bar for half of a handle at each end.
+priv const GRADIENT_INSET: f32 = 8.0
+/// How far outside a stop goes away.
+priv const GRADIENT_AWAY: f32 = 28.0
+/// Between closer stops there is no room for a midpoint.
+priv const MIDDLE_ROOM: f32 = 28.0
+
+/// Edits a gradient, as wide as its parent. The stops are below the bar, with a diamond at each midpoint.
+///
+/// A click adds a stop, and a drag moves one. Dragging it out or pressing Delete removes it, but two
+/// always stay. A double-click on a diamond puts it back in the middle. The arrow keys move what is
+/// selected, and Page Up and Page Down select another one.
+pub fn gradient_editor<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, stops: [GradientStop], s: GradientEditorState, send: (GradientEvent) -> Msg,
+) {
+    let height = GRADIENT_HEIGHT + GRADIENT_ROOM
+    v.stack(key, ui.Box { h: .Fixed { pt: height } }) { mut v =>
+        let rect = measured_rect(mut v)
+        let width = positive(rect.w - 2.0 * GRADIENT_INSET)
+        if width <= 0.0 { return }
+        let focus = v.style(ui.Style { radius: 6.0, focus_for: v.scope_id().child("handles") })
+        let inset = v.style(ui.Style { pad: ui.Insets { left: GRADIENT_INSET, top: 0.0, right: 0.0, bottom: 0.0 } })
+        v.row("place", ui.Box { style: inset, h: .Hug }) { mut v =>
+            v.stack("ring", ui.Box { style: focus, w: .Fixed { pt: width }, h: .Fixed { pt: GRADIENT_HEIGHT } }) { mut v =>
+                gradient_bar(mut v, t, "bar", stops, ui.Size { w: width, h: GRADIENT_HEIGHT })
+            }
+        }
+        v.decorative()
+        v.stack("handles", ui.Box { h: .Fill }) { mut v => draw_gradient_handles(mut v, t, stops, s, ui.Size { w: rect.w, h: height }) }
+        v.describe_label(label)
+        v.describe(0, describe_handle(stops, s.selected))
+        // Makes it focusable.
+        v.on_click(send(.Select(s.selected)))
+        v.on_input_masked(ui.InputMask.pointer().with(.Key)) { move event => gradient_reply(event, stops, s, width, send) }
+    }
+}
+
+fn describe_handle(stops: [GradientStop], handle: GradientHandle) -> str {
+    match handle {
+        .Stop(index) => {
+            if index >= stops.len() { return "" }
+            let color = stops[index].color
+            let opacity = if color.a < 1.0 { ", ${percent(color.a)} opaque" } else { "" }
+            "Stop ${index + 1} of ${stops.len()} at ${percent(stops[index].at)}, #${hex_text(color_rgb(color))}${opacity}"
+        }
+        .Middle(index) => if index < stops.len() { "Midpoint after stop ${index + 1}, at ${percent(stops[index].middle)}" } else { "" }
+    }
+}
+
+/// The color as `0xRRGGBB`, without its alpha.
+fn color_rgb(color: ui.Color) -> u32 {
+    ui.linear_to_srgb_u8(color.r).to_u32() * 65536 + ui.linear_to_srgb_u8(color.g).to_u32() * 256 + ui.linear_to_srgb_u8(color.b).to_u32()
+}
+
+priv fn has_middle(stops: [GradientStop], index: u64, width: f32) -> bool { index + 1 < stops.len() && (stops[index + 1].at - stops[index].at) * width >= MIDDLE_ROOM }
+
+/// The handle at a point of the editor. The selected one is on top of the others.
+priv fn handle_at(stops: [GradientStop], selected: GradientHandle, width: f32, x: f32, y: f32) -> Option<GradientHandle> {
+    if y < GRADIENT_HEIGHT { return .None }
+    let best: Option<GradientHandle> = .None
+    let nearest: f32 = 9.0
+    for i in 0..stops.len() {
+        let away = std.f32.abs(GRADIENT_INSET + stops[i].at * width - x)
+        if away > nearest { continue }
+        best = .Some(.Stop(i))
+        if selected == .Stop(i) { return best }
+        nearest = away
+    }
+    if best is .Some(_) { return best }
+    for i in 0..stops.len() {
+        if has_middle(stops, i, width) && std.f32.abs(GRADIENT_INSET + handle_place(stops, .Middle(i)) * width - x) <= 7.0 { return .Some(.Middle(i)) }
+    }
+    .None
+}
+
+priv fn gradient_reply<Msg>(event: ui.InputEvent, stops: [GradientStop], s: GradientEditorState, width: f32, send: (GradientEvent) -> Msg) -> ui.Reply<Msg> {
+    let at = (event.x - GRADIENT_INSET) / width
+    match event.kind {
+        .Down { button: .Left, clicks } => {
+            let .Some(handle) = handle_at(stops, s.selected, width, event.x, event.y) else { return .Send(send(.Add(ui.clamp01(at)))) }
+            if clicks == 2 && handle is .Middle(index) { return .Send(send(.ResetMiddle(index))) }
+            .Send(send(.Grab { handle, at }))
+        }
+        .Move => {
+            if s.held is .None { return .Pass }
+            let is_outside = event.y < -GRADIENT_AWAY || event.y > GRADIENT_HEIGHT + GRADIENT_ROOM + GRADIENT_AWAY
+            .Send(send(.Drag { at, is_outside }))
+        }
+        .Up { .. } | .Cancel => if s.held is .Some(_) { .Send(send(.Release)) } else { .Pass }
+        .Key { key, .. } => {
+            let step: f32 = if event.mods.shift { 0.1 } else { 0.01 }
+            let reply: GradientEvent = match key {
+                .Left | .Down => .Nudge(-step)
+                .Right | .Up => .Nudge(step)
+                .PageUp => .Select(next_handle(stops, s.selected, width, false))
+                .PageDown => .Select(next_handle(stops, s.selected, width, true))
+                .Delete | .Backspace => if s.selected is .Stop(index) { .Remove(index) } else { return .Pass }
+                _ => return .Pass
+            }
+            .Send(send(reply))
+        }
+        _ => .Pass
+    }
+}
+
+/// The handle to the right of `from`, or to the left of it.
+priv fn next_handle(stops: [GradientStop], from: GradientHandle, width: f32, is_right: bool) -> GradientHandle {
+    match from {
+        .Stop(index) => {
+            if is_right { if has_middle(stops, index, width) { .Middle(index) } else if index + 1 < stops.len() { .Stop(index + 1) } else { from } }
+            else if index == 0 { from } else if has_middle(stops, index - 1, width) { .Middle(index - 1) } else { .Stop(index - 1) }
+        }
+        .Middle(index) => .Stop(if is_right { index + 1 } else { index })
+    }
+}
+
+priv fn draw_gradient_handles<Msg>(mut v: ui.View<Msg>, t: Theme, stops: [GradientStop], s: GradientEditorState, size: ui.Size) {
+    let width = size.w - 2.0 * GRADIENT_INSET
+    let y = GRADIENT_HEIGHT + 14.0
+    v.canvas("marks", size) { mut c, _ =>
+        for i in 0..stops.len() {
+            if !has_middle(stops, i, width) { continue }
+            let x = GRADIENT_INSET + handle_place(stops, .Middle(i)) * width
+            let is_selected = s.selected == .Middle(i)
+            fill_diamond(mut c, x, y, 5.0, if is_selected { t.foreground } else { t.muted_foreground })
+            if !is_selected { fill_diamond(mut c, x, y, 3.3, t.background) }
+        }
+        for i in 0..stops.len() { if s.selected != .Stop(i) { draw_stop(mut c, t, stops[i], GRADIENT_INSET + stops[i].at * width, y, false) } }
+        if s.selected is .Stop(index) && index < stops.len() && !s.is_outside { draw_stop(mut c, t, stops[index], GRADIENT_INSET + stops[index].at * width, y, true) }
+    }
+    v.decorative()
+}
+
+priv fn fill_diamond(mut c: ui.canvas.Ctx, x: f32, y: f32, reach: f32, ink: ui.Color) {
+    let (left, right) = (ui.canvas.Pt.new(x - reach, y), ui.canvas.Pt.new(x + reach, y))
+    c.tri_solid(left, ui.canvas.Pt.new(x, y - reach), right, ink, 0)
+    c.tri_solid(left, right, ui.canvas.Pt.new(x, y + reach), ink, 0)
+}
+
+/// A round handle in the color of its stop, with a wider ring when it is selected.
+priv fn draw_stop(mut c: ui.canvas.Ctx, t: Theme, stop: GradientStop, x: f32, y: f32, is_selected: bool) {
+    // Lines without a length are dots.
+    let at = ui.canvas.Pt.new(x, y)
+    c.line(at, at, ui.canvas.StrokeStyle { ink: if is_selected { t.foreground } else { t.muted_foreground }, width: if is_selected { 16.0 } else { 14.0 } })
+    c.line(at, at, ui.canvas.StrokeStyle { ink: t.background, width: 12.0 })
+    c.line(at, at, ui.canvas.StrokeStyle { ink: stop.color.with_alpha(1.0), width: 9.0 })
+}

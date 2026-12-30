@@ -316,7 +316,7 @@ test "a scrollbar never moves the content" {
     let row = nav_view().child("Foundations").child("Colors")
     let overflowing = scene.rect_of(row)
     assert scene.scroll_range_of(nav_view()) is .Some(short) && short.most > 0.0
-    scene.input_with(mut s, .Resize { width: 1120.0, height: 2000.0 }, draw, on)
+    scene.input_with(mut s, .Resize { width: 1120.0, height: 3000.0 }, draw, on)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     assert scene.scroll_range_of(nav_view()) is .Some(tall) && tall.most == 0.0
     assert scene.rect_of(row) == overflowing

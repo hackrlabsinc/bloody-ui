@@ -1054,6 +1054,35 @@ pub fn on(mut s: State, msg: Msg) {
     // Afterwards, `s.tools.active` is the id of the tool.
     match msg { .Tools(event) => s.tools.update(event) }
 }"##
+        .GradientEditor => r##"pub struct State {
+    gradient: bloodyui.GradientEditorState = bloodyui.GradientEditorState {}
+    stops: Vec<bloodyui.GradientStop> = new_stops()
+}
+
+fn new_stops() -> Vec<bloodyui.GradientStop> {
+    [
+        bloodyui.GradientStop { at: 0.0, color: ui.Color.from_rgb(0x35304f, 1.0) }
+        bloodyui.GradientStop { at: 1.0, color: ui.Color.from_rgb(0xffb36b, 0.5) }
+    ]
+}
+
+@derive(Copy)
+pub enum Msg { Gradient(bloodyui.GradientEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.gradient_editor(mut v, t, "gradient", "Gradient", s.stops, s.gradient) { event => .Gradient(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Gradient(event) => match s.gradient.update(event, s.stops) {
+            .Some(.Change(stops)) => s.stops = stops
+            // Also save an undo step here.
+            .Some(.Commit(stops)) => s.stops = stops
+            .None => ()
+        }
+    }
+}"##
         .Command => r##"fn commands() -> Vec<bloodyui.Command> {
     [
         bloodyui.Command { label: "Light theme", hint: "Appearance", icon: .Some(.Sun) }

@@ -6,13 +6,14 @@ fn checkerboard<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, size: ui.Size, cel
     let (light, dark) = if t.is_dark { (ui.Color.from_rgb(0x8c8c93, 1.0), ui.Color.from_rgb(0x6d6d74, 1.0)) } else { (ui.Color.from_rgb(0xffffff, 1.0), ui.Color.from_rgb(0xd6d6db, 1.0)) }
     v.canvas_static(key, size) { mut c =>
         fill_box(mut c, ui.Rect { x: 0.0, y: 0.0, w: size.w, h: size.h }, light)
-        let (columns, rows) = (std.f32.ceil(size.w / cell).to_u64(), std.f32.ceil(size.h / cell).to_u64())
-        for row in 0..rows {
-            for column in 0..columns {
-                if (row + column) % 2 == 0 { continue }
-                let (x, y) = (column.to_f32() * cell, row.to_f32() * cell)
-                fill_box(mut c, ui.Rect { x, y, w: least(cell, size.w - x), h: least(cell, size.h - y) }, dark)
-            }
+        // A dashed line for each row, because a canvas has no room for many boxes.
+        for row in 0..std.f32.ceil(size.h / cell).to_u64() {
+            let top = row.to_f32() * cell
+            let height = least(cell, size.h - top)
+            let start = if row % 2 == 0 { cell } else { 0.0 }
+            if start >= size.w { continue }
+            let dashes = ui.canvas.StrokeStyle { ink: dark, width: height, dash_period: 2.0 * cell, dash_duty: 0.5, caps: ui.CAP_DASH }
+            c.line(ui.canvas.Pt.new(start, top + height * 0.5), ui.canvas.Pt.new(size.w, top + height * 0.5), dashes)
         }
     }
     v.decorative()

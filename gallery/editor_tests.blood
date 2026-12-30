@@ -172,3 +172,40 @@ test "a long press shows the tools behind a button, and letting go over one pick
     wait(mut scene, mut s, 1000, 1600)
     assert !s.editor.tools[0].is_open()
 }
+
+fn gradient_part(path: str) -> ui.Id { on_page(.GradientEditor, ["Editor", "preview", "panel", "gradient", path.clone()]) }
+
+test "a gradient gets a stop from a click, which keys move and remove" {
+    let s = State {}
+    let scene = open_measured(mut s, .GradientEditor)
+    let .Some(rect) = scene.rect_of(gradient_part("handles")) else { assert false; return }
+    let (x, y) = (rect.x + 8.0 + (rect.w - 16.0) * 0.2, rect.y + 10.0)
+    send(mut scene, mut s, .Down { x, y })
+    assert s.editor.stops.len() == 5 && s.editor.steps == 0
+    send(mut scene, mut s, .Up { x, y })
+    assert s.editor.steps == 1 && s.editor.gradient.selected == .Stop(1)
+    press_key(mut scene, mut s, .Right, ui.Mods { shift: true })
+    assert std.f32.abs(s.editor.stops[1].at - 0.3) < 0.001
+    press_key(mut scene, mut s, .PageUp, ui.Mods {})
+    assert s.editor.gradient.selected == .Middle(0)
+    press_key(mut scene, mut s, .Left, ui.Mods { shift: true })
+    assert std.f32.abs(s.editor.stops[0].middle - 0.1667) < 0.001
+    press_key(mut scene, mut s, .PageDown, ui.Mods {})
+    press_key(mut scene, mut s, .Delete, ui.Mods {})
+    assert s.editor.stops.len() == 4
+}
+
+test "a gradient's stop is dragged below the bar, and out of it" {
+    let s = State {}
+    let scene = open_measured(mut s, .GradientEditor)
+    let .Some(rect) = scene.rect_of(gradient_part("handles")) else { assert false; return }
+    let (width, y) = (rect.w - 16.0, rect.y + 36.0)
+    let x = rect.x + 8.0 + width * 0.45
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + width * 0.1, y })
+    assert std.f32.abs(s.editor.stops[1].at - 0.55) < 0.001
+    send(mut scene, mut s, .Move { x, y: y + 80.0 })
+    assert s.editor.stops.len() == 3
+    send(mut scene, mut s, .Up { x, y: y + 80.0 })
+    assert s.editor.steps == 1 && s.editor.gradient.selected == .Stop(1)
+}

@@ -1,0 +1,51 @@
+namespace bloodyui
+
+fn gray(at: f32, level: u32) -> GradientStop { GradientStop { at, color: ui.Color.from_rgb(level * 0x010101, 1.0) } }
+
+fn level_at(stops: [GradientStop], at: f32) -> u32 { color_rgb(gradient_color(stops, at)) & 255 }
+
+test "a gradient mixes the colors around a place" {
+    let stops: Vec<GradientStop> = [gray(0.2, 0), gray(0.6, 200), gray(0.6, 100), gray(1.0, 100)]
+    assert level_at(stops, 0.0) == 0 && level_at(stops, 0.4) == 100 && level_at(stops, 0.8) == 100
+    // Two stops at one place make a hard edge.
+    assert level_at(stops, 0.599) > 195 && level_at(stops, 0.6) == 100
+    assert gradient_color([], 0.5) == ui.Color.clear()
+}
+
+test "a midpoint is where the color is halfway" {
+    let stops: Vec<GradientStop> = [GradientStop { middle: 0.25, ..gray(0.0, 0) }, gray(1.0, 200)]
+    assert level_at(stops, 0.25) == 100 && level_at(stops, 0.5) > 135 && level_at(stops, 1.0) == 200
+}
+
+test "a gradient is drawn within the room of a canvas, with every stop" {
+    let few: Vec<GradientStop> = [gray(0.1, 0), gray(0.33, 90), gray(1.0, 255)]
+    let cuts = gradient_cuts(few)
+    assert cuts.len() <= GRADIENT_PARTS + 1 && cuts.contains(0.1) && cuts.contains(0.33) && cuts[cuts.len() - 1] == 1.0
+    let many = [gray(i.to_f32() / 199.0, 0) for i in 0u64..200]
+    assert gradient_cuts(many).len() == GRADIENT_PARTS + 1
+}
+
+test "a dragged stop passes others, goes away outside and comes back" {
+    let s = GradientEditorState {}
+    let stops: Vec<GradientStop> = [gray(0.0, 0), gray(0.5, 90), gray(1.0, 255)]
+    assert s.update(.Grab { handle: .Stop(0), at: 0.01 }, stops) is .None
+    let .Some(.Change(moved)) = s.update(.Drag { at: 0.71, is_outside: false }, stops) else { assert false; return }
+    assert moved[0].at == 0.5 && std.f32.abs(moved[1].at - 0.7) < 0.001 && s.selected == .Stop(1)
+    let .Some(.Change(fewer)) = s.update(.Drag { at: 0.71, is_outside: true }, moved) else { assert false; return }
+    assert fewer.len() == 2
+    let .Some(.Change(back)) = s.update(.Drag { at: 0.31, is_outside: false }, fewer) else { assert false; return }
+    assert back.len() == 3 && s.selected == .Stop(0)
+    assert s.update(.Release, back) == .Some(.Commit(back.clone()))
+    // Without a move, there is nothing to undo.
+    let _ = s.update(.Grab { handle: .Stop(1), at: 0.5 }, back)
+    assert s.update(.Release, back) is .None
+}
+
+test "two stops always stay" {
+    let s = GradientEditorState {}
+    let stops: Vec<GradientStop> = [gray(0.0, 0), gray(1.0, 255)]
+    assert s.update(.Remove(0), stops) is .None
+    let _ = s.update(.Grab { handle: .Stop(1), at: 1.0 }, stops)
+    let .Some(.Change(moved)) = s.update(.Drag { at: 0.6, is_outside: true }, stops) else { assert false; return }
+    assert moved.len() == 2
+}

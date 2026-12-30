@@ -121,6 +121,20 @@ bloodyui.tool_flyout(mut v, t, "more-tools", groups(), options, s.tools) { event
 
 Pass events to `ToolStripState.update`, and read the tool's id from `active`. Shortcuts only show in tooltips and in the flyout: handle the keys in your app and call `pick`.
 
+## Gradients
+
+`gradient_editor` edits a list of `GradientStop`s, which are sorted from 0 to 1. The alpha of a stop's color is its opacity, and `middle` is where the color is halfway to the next one. A click adds a stop, and a drag moves it. Dragging it out or pressing Delete removes it, but two always stay. The arrow keys move the selected handle, and Page Up and Page Down select another.
+
+```blood
+.Gradient(event) => match s.gradient.update(event, s.stops) {
+    .Some(.Change(stops)) => s.stops = stops
+    .Some(.Commit(stops)) => { s.stops = stops; s.save_undo() }
+    .None => ()
+}
+```
+
+To edit a color, put a `color_swatch` next to it for the stop at `s.gradient.selected_stop()`. `gradient_bar` only shows a gradient, such as in a list of presets. `gradient_color` returns the color at any place, so that an app can draw the same gradient.
+
 ## Text area
 
 `text_area` takes text with several lines. Your app keeps a `TextAreaState`, passes every `TextAreaEvent` to its `update`, and reads the text from `value`. The field grows with its text from `rows.min` to `rows.max` lines, then scrolls. Enter starts a new line. Ctrl+Enter, or ⌘Enter on a Mac, is left for your app, for example to send a message.

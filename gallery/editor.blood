@@ -2,6 +2,11 @@
 namespace gallery
 
 pub enum EditorMsg {
+    Gradient(bloodyui.GradientEvent)
+    OpenStopColor(ui.Rect)
+    StopColor(bloodyui.ColorPickerEvent)
+    StopPlace(bloodyui.NumberFieldEvent)
+    StopOpacity(bloodyui.NumberFieldEvent)
     /// `strip` is a place in `STRIPS`.
     Tool { strip: u64, event: bloodyui.ToolStripEvent }
     Number { index: u64, event: bloodyui.NumberFieldEvent }
@@ -11,6 +16,9 @@ pub enum EditorMsg {
 /// What the pages in this file keep.
 pub struct Editor {
     pub pictures: Pictures = Pictures {}
+    pub stops: Vec<bloodyui.GradientStop> = sunset()
+    pub gradient: bloodyui.GradientEditorState = bloodyui.GradientEditorState {}
+    pub stop_color: bloodyui.ColorPickerState = bloodyui.ColorPickerState {}
     /// One for each of `STRIPS`.
     pub tools: Vec<bloodyui.ToolStripState> = [new_tools(), new_tools(), new_tools()]
     pub fields: bloodyui.NumberFieldsState = bloodyui.NumberFieldsState {}
@@ -39,6 +47,28 @@ fn sample_measures() -> Vec<Measure> {
 
 fn Editor.update(mut s: Editor, move msg: EditorMsg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
+        .Gradient(event) => match s.gradient.update(event, s.stops) {
+            .Some(.Change(stops)) => s.stops = stops
+            .Some(.Commit(stops)) => { s.stops = stops; s.steps += 1 }
+            .None => ()
+        }
+        .OpenStopColor(rect) => s.stop_color.open_under(rect, stop_rgb(s.stops[s.gradient.selected_stop()].color))
+        .StopColor(event) => if s.stop_color.update(move event) is .Some(pick) {
+            let stop = s.gradient.selected_stop()
+            s.stops[stop].color = ui.Color.from_rgb(pick.rgb, s.stops[stop].color.a)
+        }
+        .StopPlace(event) => if s.fields.update(move event, mut cmds) is .Some(change) {
+            let (.Change(place) | .Commit(place)) = change
+            // Moves it past other stops too.
+            let by = (place / 100.0).to_f32() - s.stops[s.gradient.selected_stop()].at
+            s.gradient.selected = .Stop(s.gradient.selected_stop())
+            if s.gradient.update(.Nudge(by), s.stops) is .Some(.Commit(stops)) { s.stops = stops }
+        }
+        .StopOpacity(event) => if s.fields.update(move event, mut cmds) is .Some(change) {
+            let (.Change(opacity) | .Commit(opacity)) = change
+            let stop = s.gradient.selected_stop()
+            s.stops[stop].color = s.stops[stop].color.with_alpha((opacity / 100.0).to_f32())
+        }
         .Tool { strip, event } => s.tools[strip].update(event)
         .Number { index, event } => match s.fields.update(move event, mut cmds) {
             .Some(.Change(value)) => s.measures[index].value = .Some(value)
@@ -231,9 +261,50 @@ fn draw_tool_strip_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
 
 /// What the pages in this file show over everything else.
 fn draw_editor_layers(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.color_picker(mut v, t, "stop-color", s.stop_color) { move event => .Editor(.StopColor(move event)) }
     for strip in 0..STRIPS.len() {
         if !s.tools[strip].is_open() { continue }
         let (_, options) = STRIPS[strip]
         bloodyui.tool_flyout(mut v, t, "flyout-${strip}", sample_tools(), options, s.tools[strip]) { event => .Editor(.Tool { strip, event }) }
+    }
+}
+
+fn stop(at: f32, rgb: u32, opacity: f32) -> bloodyui.GradientStop { bloodyui.GradientStop { at, color: ui.Color.from_rgb(rgb, opacity) } }
+
+fn sunset() -> Vec<bloodyui.GradientStop> { [stop(0.0, 0x35304f, 1.0), stop(0.45, 0xd9596a, 1.0), stop(0.75, 0xffb36b, 1.0), stop(1.0, 0xffe9c4, 0.0)] }
+
+fn sample_gradients() -> [Vec<bloodyui.GradientStop>; 4] {
+    [
+        [stop(0.0, 0x000000, 1.0), stop(1.0, 0xffffff, 1.0)]
+        [stop(0.0, 0x1f7a8c, 1.0), stop(1.0, 0x1f7a8c, 0.0)]
+        [stop(0.0, 0x2b59c3, 1.0), stop(0.5, 0x2b59c3, 1.0), stop(0.5, 0xf2c14e, 1.0), stop(1.0, 0xf2c14e, 1.0)]
+        sunset()
+    ]
+}
+
+fn stop_rgb(color: ui.Color) -> u32 {
+    ui.linear_to_srgb_u8(color.r).to_u32() * 65536 + ui.linear_to_srgb_u8(color.g).to_u32() * 256 + ui.linear_to_srgb_u8(color.b).to_u32()
+}
+
+const GRADIENT_PANEL: bloodyui.Class = bloodyui.css("w-80 gap-2")
+const STOP_ROW: bloodyui.Class = bloodyui.css("w-full px-2 gap-2 items-center")
+
+fn draw_gradient_editor_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let (panel, row) = (GRADIENT_PANEL.frame(mut v, t), STOP_ROW.frame(mut v, t))
+    example(mut v, t, "Editor") { mut v =>
+        v.col("panel", panel) { mut v =>
+            bloodyui.gradient_editor(mut v, t, "gradient", "Gradient", s.stops, s.gradient) { event => .Editor(.Gradient(event)) }
+            let chosen = s.stops[s.gradient.selected_stop()]
+            let share = bloodyui.NumberFieldOptions { unit: "%", min: .Some(0.0), max: .Some(100.0) }
+            v.row("stop", row) { mut v =>
+                bloodyui.color_swatch(mut v, t, "color", "Color of the stop", stop_rgb(chosen.color), bloodyui.ColorSwatchOptions {}) { rect => .Editor(.OpenStopColor(rect)) }
+                bloodyui.number_field(mut v, t, "place", "Position", .Some((chosen.at * 100.0).to_f64()), share, s.fields) { move event => .Editor(.StopPlace(move event)) }
+                bloodyui.number_field(mut v, t, "opacity", "Opacity", .Some((chosen.color.a * 100.0).to_f64()), share, s.fields) { move event => .Editor(.StopOpacity(move event)) }
+            }
+        }
+    }
+    example_row(mut v, t, "Bars") { mut v =>
+        let gradients = sample_gradients()
+        for i in 0..gradients.len() { bloodyui.gradient_bar(mut v, t, "bar-${i}", gradients[i], ui.Size { w: 72.0, h: 24.0 }) }
     }
 }
