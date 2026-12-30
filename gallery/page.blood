@@ -42,6 +42,7 @@ pub enum Page {
     ImageViewer
     Tree
     LayerList
+    NumberField
     Toolbar
     Menu
     Histogram
@@ -68,7 +69,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .FileBrowser, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .ColorPicker, .Rating, .Tabs] }
-        PageGroup { title: "Editor", pages: [.LayerList] }
+        PageGroup { title: "Editor", pages: [.LayerList, .NumberField] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -114,6 +115,7 @@ pub fn Page.title(page: Page) -> str {
         .ImageViewer => "Image viewer"
         .Tree => "Tree"
         .LayerList => "Layer list"
+        .NumberField => "Number field"
         .Toolbar => "Toolbar"
         .Menu => "Menu"
         .Histogram => "Histogram"
@@ -180,6 +182,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .ImageViewer => .Image
         .Tree => .ListTree
         .LayerList => .Layers2
+        .NumberField => .Ruler
         .Toolbar => .PanelTop
         .Menu => .SquareMenu
         .Histogram => .ChartArea

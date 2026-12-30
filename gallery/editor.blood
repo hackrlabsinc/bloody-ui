@@ -2,19 +2,47 @@
 namespace gallery
 
 pub enum EditorMsg {
+    Number { index: u64, event: bloodyui.NumberFieldEvent }
     Layers { is_compact: bool, event: bloodyui.LayerEvent, list: ui.Id }
 }
 
 /// What the pages in this file keep.
 pub struct Editor {
     pub pictures: Pictures = Pictures {}
+    pub fields: bloodyui.NumberFieldsState = bloodyui.NumberFieldsState {}
+    pub measures: Vec<Measure> = sample_measures()
+    /// How many changes could be undone.
+    pub steps: u64 = 0
     pub layers: Vec<bloodyui.LayerItem> = sample_layers(Pictures {})
     pub layer_list: bloodyui.LayerListState = open_layers()
     pub compact_list: bloodyui.LayerListState = open_layers()
 }
 
+/// A label, a value, and how a `number_field` shows them.
+struct Measure { label: str, value: Option<f64>, options: bloodyui.NumberFieldOptions }
+
+fn sample_measures() -> Vec<Measure> {
+    let px = bloodyui.NumberFieldOptions { unit: "px", decimals: 2 }
+    [
+        Measure { label: "X", value: .Some(128.0), options: px.clone() }
+        Measure { label: "Y", value: .Some(-64.5), options: px.clone() }
+        Measure { label: "W", value: .Some(1920.0), options: bloodyui.NumberFieldOptions { min: .Some(1.0), ..px.clone() } }
+        Measure { label: "H", value: .None, options: bloodyui.NumberFieldOptions { min: .Some(1.0), ..px } }
+        Measure { label: "Opacity", value: .Some(75.0), options: bloodyui.NumberFieldOptions { icon: .Some(.Blend), unit: "%", min: .Some(0.0), max: .Some(100.0) } }
+        Measure { label: "Angle", value: .Some(30.0), options: bloodyui.NumberFieldOptions { icon: .Some(.RotateCw), unit: "°", decimals: 1 } }
+    ]
+}
+
 fn Editor.update(mut s: Editor, move msg: EditorMsg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
+        .Number { index, event } => match s.fields.update(move event, mut cmds) {
+            .Some(.Change(value)) => s.measures[index].value = .Some(value)
+            .Some(.Commit(value)) => {
+                s.measures[index].value = .Some(value)
+                s.steps += 1
+            }
+            .None => ()
+        }
         .Layers { is_compact, event, list } => {
             match event {
                 .SetVisible { ids, is_visible } => for item in mut s.layers { if ids.contains(item.id) { item.is_visible = is_visible } }
@@ -126,4 +154,27 @@ fn draw_layers(mut v: ui.View<Msg>, t: bloodyui.Theme, key: str, layers: [bloody
             .Editor(.Layers { is_compact, event: move event, list: id })
         }
     }
+}
+
+const MEASURE_PANEL: bloodyui.Class = bloodyui.css("w-60 gap-2")
+const MEASURE_ROW: bloodyui.Class = bloodyui.css("w-full gap-2")
+
+fn draw_number_field_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let (panel, row) = (MEASURE_PANEL.frame(mut v, t), MEASURE_ROW.frame(mut v, t))
+    example(mut v, t, "Fields") { mut v =>
+        v.col("panel", panel) { mut v =>
+            for line in 0..3 {
+                v.row_ix(line, row) { mut v => for index in line * 2..line * 2 + 2 { draw_measure(s, mut v, t, index, false) } }
+            }
+        }
+    }
+    example(mut v, t, "Disabled") { mut v =>
+        v.col("panel", panel) { mut v => v.row("row", row) { mut v => for index in 0..2 { draw_measure(s, mut v, t, index, true) } } }
+    }
+}
+
+fn draw_measure(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme, index: u64, is_disabled: bool) {
+    let measure = s.measures[index]
+    let options = bloodyui.NumberFieldOptions { is_disabled, ..measure.options.clone() }
+    bloodyui.number_field(mut v, t, measure.label, measure.label, measure.value, options, s.fields) { move event => .Editor(.Number { index, event: move event }) }
 }

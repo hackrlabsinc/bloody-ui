@@ -1,0 +1,314 @@
+/// A small field for a number, for panels with many of them. It can be typed, calculated and dragged.
+namespace bloodyui
+
+/// What a `number_field` allows and shows.
+pub struct NumberFieldOptions {
+    /// Shows in front of the number instead of the label.
+    pub icon: Option<Icon> = .None
+    /// Shows after the number, such as `px`, `%` or `°`.
+    pub unit: str = ""
+    pub min: Option<f64> = .None
+    pub max: Option<f64> = .None
+    /// What an arrow key adds, or a drag for each point. Shift makes it ten times as much, and Alt a
+    /// tenth.
+    pub step: f64 = 1.0
+    /// How many decimals a value has at most.
+    pub decimals: u64 = 0
+    pub is_disabled: bool = false
+}
+
+/// The allowed value closest to `value`.
+pub fn NumberFieldOptions.snap(o: NumberFieldOptions, value: f64) -> f64 {
+    if o.min is .Some(min) && value < min { return min }
+    if o.max is .Some(max) && value > max { return max }
+    let unit = std.f64.pow(10.0, o.decimals.to_f64())
+    std.f64.round(value * unit) / unit
+}
+
+/// `value` without its unit, such as `12.5`.
+pub fn NumberFieldOptions.format(o: NumberFieldOptions, value: f64) -> str {
+    let shown = std.text.fmt_f64_fixed(value, o.decimals)
+    let end = shown.len()
+    if o.decimals > 0 {
+        while shown.byte(end - 1) == '0' { end -= 1 }
+        if shown.byte(end - 1) == '.' { end -= 1 }
+    }
+    let short = shown[0..end].clone()
+    if short == "-0" { "0" } else { short }
+}
+
+/// The value that someone typed, or `None` if it isn't one. It can be a calculation such as
+/// `100/3+2`. A percentage is a part of `now`, unless the field itself counts in percent.
+pub fn NumberFieldOptions.parse(o: NumberFieldOptions, typed: str, now: Option<f64>) -> Option<f64> {
+    let sum = Sum { text: typed.replace(",", ".").replace("−", "-").replace("×", "*").replace("÷", "/"), unit: o.unit.clone(), now }
+    let value = sum.read_sum()?
+    if sum.next_byte() is .Some(_) || !std.f64.is_finite(value) { return .None }
+    .Some(o.snap(value))
+}
+
+/// A calculation, read from left to right.
+priv struct Sum {
+    text: str
+    unit: str
+    now: Option<f64>
+    at: u64 = 0
+}
+
+/// The next byte that isn't a space.
+priv fn Sum.next_byte(mut s: Sum) -> Option<u8> {
+    while s.at < s.text.len() && s.text.byte(s.at) == ' ' { s.at += 1 }
+    if s.at < s.text.len() { .Some(s.text.byte(s.at)) } else { .None }
+}
+
+priv fn Sum.read_sum(mut s: Sum) -> Option<f64> {
+    let value = s.read_product()?
+    while s.next_byte() is .Some(sign) && (sign == '+' || sign == '-') {
+        s.at += 1
+        let more = s.read_product()?
+        value = if sign == '+' { value + more } else { value - more }
+    }
+    .Some(value)
+}
+
+priv fn Sum.read_product(mut s: Sum) -> Option<f64> {
+    let value = s.read_part()?
+    while s.next_byte() is .Some(sign) && (sign == '*' || sign == '/') {
+        s.at += 1
+        let by = s.read_part()?
+        value = if sign == '*' { value * by } else { value / by }
+    }
+    .Some(value)
+}
+
+/// Goes past the field's own unit, if that is next.
+priv fn Sum.skip_unit(mut s: Sum) -> bool {
+    let _ = s.next_byte()
+    if s.unit.is_empty() || !s.text[s.at..s.text.len()].starts_with(s.unit) { return false }
+    s.at += s.unit.len()
+    true
+}
+
+/// A number with its unit, or a calculation in parentheses.
+priv fn Sum.read_part(mut s: Sum) -> Option<f64> {
+    let first = s.next_byte()?
+    if first == '-' || first == '+' {
+        s.at += 1
+        let value = s.read_part()?
+        return .Some(if first == '-' { -value } else { value })
+    }
+    if first == '(' {
+        s.at += 1
+        let value = s.read_sum()?
+        if s.next_byte() != .Some(')') { return .None }
+        s.at += 1
+        let _ = s.skip_unit()
+        return .Some(value)
+    }
+    let start = s.at
+    while s.at < s.text.len() && (is_digit(s.text.byte(s.at)) || s.text.byte(s.at) == '.') { s.at += 1 }
+    if s.at == start { return .None }
+    let value = std.num.parse_f64(s.text[start..s.at]) ?? return .None
+    if s.skip_unit() { return .Some(value) }
+    if s.next_byte() == .Some('%') {
+        s.at += 1
+        return if s.now is .Some(now) { .Some(now * value / 100.0) } else { .None }
+    }
+    .Some(value)
+}
+
+/// What a `number_field` reports. Pass each one to `NumberFieldsState.update`.
+pub enum NumberFieldEvent {
+    /// The pointer went down at `x`, where the field has `value`.
+    Grab { field: ui.Id, value: f64, x: f32 }
+    /// The pointer moved to `x`. `exact` isn't rounded.
+    Slide { value: f64, exact: f64, x: f32 }
+    Release
+    /// A key set the value.
+    Set(f64)
+    /// Opens the field with `text` in it, which is selected unless someone just typed it.
+    Open { field: ui.Id, text: str, is_typed: bool }
+    Edit(ui.FieldChange)
+    /// A key stepped the value in the open field.
+    Nudge { value: f64, text: str }
+    /// Closes the field, with the value typed in it or with none.
+    Close { value: Option<f64>, refocuses: bool }
+}
+
+/// A new value of a `number_field`.
+@derive(Copy, Eq, Show)
+pub enum NumberFieldChange {
+    /// During a drag, which ends with a `Commit`.
+    Change(f64)
+    /// A value to keep, and to add an undo step for.
+    Commit(f64)
+}
+
+@derive(Copy)
+priv struct FieldDrag { field: ui.Id, value: f64, exact: f64, x: f32, has_changed: bool }
+
+/// What someone is doing to a `number_field`. All fields in a window can share one.
+pub struct NumberFieldsState {
+    drag: Option<FieldDrag> = .None
+    /// The field that is open.
+    open: ui.Id = ui.Id.none()
+    text: ui.TextField = ui.TextField {}
+}
+
+/// Whether someone types in a field, so that an app can leave its shortcuts alone.
+pub fn NumberFieldsState.is_editing(s: NumberFieldsState) -> bool { !s.open.is_none() }
+
+/// Applies `event`, and returns the new value if there is one.
+pub fn NumberFieldsState.update<Msg>(mut s: NumberFieldsState, move event: NumberFieldEvent, mut cmds: ui.Cmds<Msg>) -> Option<NumberFieldChange> {
+    match move event {
+        .Grab { field, value, x } => s.drag = .Some(FieldDrag { field, value, exact: value, x, has_changed: false })
+        .Slide { value, exact, x } => {
+            let .Some(drag) = s.drag else { return .None }
+            let is_new = value != drag.value
+            s.drag = .Some(FieldDrag { field: drag.field, value, exact, x, has_changed: drag.has_changed || is_new })
+            if is_new { return .Some(.Change(value)) }
+        }
+        .Release => {
+            let .Some(drag) = s.drag else { return .None }
+            s.drag = .None
+            if drag.has_changed { return .Some(.Commit(drag.value)) }
+        }
+        .Set(value) => return .Some(.Commit(value))
+        .Open { field, text, is_typed } => {
+            s.drag = .None
+            s.open = field
+            s.text = ui.TextField {}
+            s.text.set(text)
+            if !is_typed { s.text.select_all() }
+            cmds.focus(field.child("input"))
+        }
+        .Edit(change) => { let _ = s.text.apply_change(change) }
+        .Nudge { value, text } => {
+            s.text.set(text)
+            s.text.select_all()
+            return .Some(.Commit(value))
+        }
+        .Close { value, refocuses } => {
+            if refocuses { cmds.focus(s.open) }
+            s.open = ui.Id.none()
+            if value is .Some(typed) { return .Some(.Commit(typed)) }
+        }
+    }
+    .None
+}
+
+priv const NUMBER_FIELD: Class = css("w-full h-[26px] px-2 gap-1.5 items-center rounded-md border border-transparent bg-muted hover:bg-accent overflow-hidden")
+priv const NUMBER_LABEL: Class = css("text-[11px] text-muted-foreground")
+
+/// A number in one line, 26 points tall, that fills the width of its parent. `value` is `None` for
+/// several different ones, which show as a dash. A click edits the number, a drag to the side changes
+/// it, and the arrow keys step it. `label` shows in front of it unless there is an icon.
+pub fn number_field<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: Option<f64>, options: NumberFieldOptions, s: NumberFieldsState,
+    send: (move NumberFieldEvent) -> Msg,
+) {
+    let field = v.scope_id().child(key)
+    let is_open = s.open == field && !options.is_disabled
+    let held: Option<FieldDrag> = if s.drag is .Some(drag) && drag.field == field { .Some(drag) } else { .None }
+    let base = NUMBER_FIELD.style(t).with_focus_for(field)
+    let style = ui.Style {
+        border: if is_open { .Some(t.ring) } else { base.border }, bg: if is_open { .Some(t.background) } else { base.bg }
+        hover_bg: if is_open || options.is_disabled { .None } else { base.hover_bg }, opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }, group_opacity: options.is_disabled, ..base
+    }
+    let frame = NUMBER_FIELD.frame_with(mut v, style)
+    let shown = if value is .Some(number) { options.format(number) } else { "–" }
+    v.row(key, frame) { mut v =>
+        if options.icon is .Some(name) { icon(mut v, "icon", name, 14.0, t.muted_foreground) } else {
+            text(mut v, t, "label", label, NUMBER_LABEL)
+            v.decorative()
+        }
+        if is_open { draw_open_field(mut v, t, label, value, options, s.text, send) } else {
+            let ink = v.style(ui.Style { font: number_font(12.0), color: .Some(if value is .Some(_) { t.foreground } else { t.muted_foreground }) })
+            v.row("number", ui.Box { h: .Hug, gap: 2.0, align: .Center }) { mut v =>
+                v.text("text", shown, ink)
+                if !options.unit.is_empty() && value is .Some(_) { text(mut v, t, "unit", options.unit, NUMBER_LABEL) }
+            }
+            v.decorative()
+            if !options.is_disabled { scrub_marker(mut v, held is .Some(_)) }
+        }
+    }
+    if is_open { return }
+    v.describe_label(label)
+    if options.is_disabled {
+        v.describe(ui.DISABLED, "${shown}${options.unit}")
+        return
+    }
+    v.describe(0, "${shown}${options.unit}")
+    let open_text = if value is .Some(_) { shown } else { "" }
+    v.on_click(send(.Open { field, text: open_text.clone(), is_typed: false }))
+    v.on_input_masked(ui.InputMask.pointer().with(.Key).with(.Text)) { move event => field_reply(event, field, value, open_text, options, held, send) }
+}
+
+/// How much a step grows with the keys that are held.
+priv fn step_scale(mods: ui.Mods) -> f64 { if mods.shift { 10.0 } else if mods.opt { 0.1 } else { 1.0 } }
+
+/// What the pointer and keys do to a field that isn't open.
+priv fn field_reply<Msg: std.Storable>(
+    event: ui.InputEvent, field: ui.Id, value: Option<f64>, open_text: str, o: NumberFieldOptions, held: Option<FieldDrag>, send: (move NumberFieldEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    match event.kind {
+        .Down { button: .Left, .. } => {
+            // Different values have no common one to drag from.
+            let .Some(from) = value else { return .Send(send(.Open { field, text: open_text.clone(), is_typed: false })) }
+            .Send(send(.Grab { field, value: from, x: event.x }))
+        }
+        .Move => {
+            let .Some(drag) = held else { return .Pass }
+            // A click may move a bit.
+            if !drag.has_changed && std.f32.abs(event.x - drag.x) < 3.0 { return .Take }
+            let exact = drag.exact + (event.x - drag.x).to_f64() * o.step * step_scale(event.mods)
+            // Past a limit, the way back starts right away.
+            let limited = if o.min is .Some(min) && exact < min { min } else if o.max is .Some(max) && exact > max { max } else { exact }
+            .Send(send(.Slide { value: o.snap(limited), exact: limited, x: event.x }))
+        }
+        .Up { .. } => {
+            let .Some(drag) = held else { return .Pass }
+            .Send(send(if drag.has_changed { .Release } else { .Open { field, text: open_text.clone(), is_typed: false } }))
+        }
+        .Cancel => if held is .Some(_) { .Send(send(.Release)) } else { .Pass }
+        .Key { key, .. } => {
+            if event.mods.cmd || event.mods.ctrl { return .Pass }
+            let steps: f64 = match key { .Up => 1.0, .Down => -1.0, _ => return .Pass }
+            let .Some(from) = value else { return .Pass }
+            .Send(send(.Set(o.snap(from + steps * o.step * step_scale(event.mods)))))
+        }
+        .Text { text } => {
+            let first = if text.is_empty() { ' ' } else { text.byte(0) }
+            if is_digit(first) || first == '-' || first == '.' || first == '(' { .Send(send(.Open { field, text: text.clone(), is_typed: true })) } else { .Pass }
+        }
+        _ => .Pass
+    }
+}
+
+priv fn draw_open_field<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, label: str, value: Option<f64>, o: NumberFieldOptions, field: ui.TextField, send: (move NumberFieldEvent) -> Msg,
+) {
+    let typed = o.parse(field.value, value)
+    let is_wrong = typed is .None && !field.value.trim().is_empty()
+    let clear = Option.Some(ui.Color.clear())
+    let style = v.style(ui.Style { bg: clear, hover_bg: clear, border: clear, pressed_border: clear, pad: ui.Insets.xy(0.0, 1.0), color: .Some(if is_wrong { t.destructive_text } else { t.foreground }), caret_ink: .Some(t.foreground), font: number_font(12.0) })
+    v.text_field("input", "", field, ui.FieldSpec { h: .Fixed { pt: 20.0 }, style }) { move change => send(.Edit(move change)) }
+    v.describe_label(label)
+    // Leaving the field keeps what was typed, as long as that changes something.
+    let kept: Option<f64> = if typed is .Some(_) && typed != value { typed } else { .None }
+    v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Close { value: kept, refocuses: false })) }
+    v.on_key(.Enter, ui.Mods {}, send(.Close { value: kept, refocuses: true }))
+    v.on_key(.Escape, ui.Mods {}, send(.Close { value: .None, refocuses: true }))
+    let shown = if typed is .Some(_) { typed } else { value }
+    if shown is .Some(from) {
+        for (key, steps) in [(ui.KeyIn.Up, 1.0f64), (ui.KeyIn.Down, -1.0)] {
+            for mods in [ui.Mods {}, ui.Mods { shift: true }, ui.Mods { opt: true }] {
+                let next = o.snap(from + steps * o.step * step_scale(mods))
+                v.on_key(key, mods, send(.Nudge { value: next, text: o.format(next) }))
+            }
+        }
+    }
+    if !o.unit.is_empty() {
+        text(mut v, t, "unit", o.unit, NUMBER_LABEL)
+        v.decorative()
+    }
+}

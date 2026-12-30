@@ -92,6 +92,22 @@ All rows in a window can share one `SliderRowState`. Its `update` returns the ne
 
 In `SliderRowOptions`, `origin` is where the fill starts, `middle` puts any value halfway along the track, and `track` replaces the fill with a gradient through two or more colors. With `has_auto`, Shift and a double-click on the label send `SliderRowEvent.Auto`, for apps that can find the best value.
 
+## Number fields
+
+`number_field` is a small field for a panel with many numbers, such as positions and sizes. A click edits the number, a drag to the side changes it, and the arrow keys step it. Shift makes a step ten times as big, and Alt a tenth. People can type calculations such as `100/3+2`, or `50%` for half of the current value.
+
+All fields in a window can share one `NumberFieldsState`. Its `update` returns a `Change` during a drag and a `Commit` for a value to keep, so a whole drag is one undo step:
+
+```blood
+.Width(event) => match s.fields.update(move event, mut cmds) {
+    .Some(.Change(width)) => s.width = width
+    .Some(.Commit(width)) => { s.width = width; s.save_undo() }
+    .None => ()
+}
+```
+
+`NumberFieldOptions` sets the icon, unit, limits, step and decimals. Pass `None` as the value when several selected things have different ones. While `is_editing()` is true, leave your app's shortcuts without modifiers alone.
+
 ## Text area
 
 `text_area` takes text with several lines. Your app keeps a `TextAreaState`, passes every `TextAreaEvent` to its `update`, and reads the text from `value`. The field grows with its text from `rows.min` to `rows.max` lines, then scrolls. Enter starts a new line. Ctrl+Enter, or ⌘Enter on a Mac, is left for your app, for example to send a message.

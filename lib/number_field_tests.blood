@@ -1,0 +1,23 @@
+namespace bloodyui
+
+fn typed(text: str) -> Option<f64> { NumberFieldOptions { unit: "px", decimals: 2 }.parse(text, .Some(200.0)) }
+
+test "a number field calculates" {
+    let cases: [(str, f64); 10] = [
+        ("100/3+2", 35.33), ("2+3*4", 14.0), ("(2+3)*4", 20.0), ("-(5-8) px", 3.0), ("50%", 100.0), ("200-10%", 180.0), ("1,5", 1.5), (" 12px * 2 ", 24.0), ("6 ÷ 4", 1.5), (".5", 0.5)
+    ]
+    for (text, value) in cases { assert typed(text) == .Some(value) }
+    for text in ["", "abc", "1/0", "2+", "(3", "3)", "1.2.3", "5 5", "10in"] { assert typed(text) is .None }
+}
+
+test "a percentage counts by itself in a field of percent" {
+    let o = NumberFieldOptions { unit: "%", min: .Some(0.0), max: .Some(100.0) }
+    assert o.parse("50%", .Some(20.0)) == .Some(50.0) && o.parse("50", .None) == .Some(50.0) && o.parse("180", .None) == .Some(100.0)
+    assert NumberFieldOptions { unit: "px" }.parse("50%", .None) is .None
+}
+
+test "a number shows only the decimals it needs" {
+    let o = NumberFieldOptions { decimals: 2 }
+    for (value, shown) in [(12.0f64, "12"), (12.5, "12.5"), (-0.001, "0"), (100.0, "100"), (0.126, "0.13")] { assert o.format(value) == shown }
+    assert NumberFieldOptions {}.format(100.0) == "100"
+}

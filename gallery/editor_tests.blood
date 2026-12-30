@@ -88,3 +88,45 @@ test "a layer moves to the end of a group, with everything in it" {
     assert [layer.id for layer in moved] == [1, 5, 6, 7, 2, 3, 4, 8]
     assert moved[4].depth == 1 && moved[5].depth == 2
 }
+
+fn measure_field(line: u64, label: str) -> ui.Id { on_page(.NumberField, ["Fields", "preview", "panel"]).index(line).child(label) }
+
+test "a number field is dragged, with a single step to undo" {
+    let s = State {}
+    let scene = open_measured(mut s, .NumberField)
+    let (x, y) = middle_of(scene, measure_field(0, "X"))
+    send(mut scene, mut s, .Down { x, y })
+    assert bloodyui.cursor(scene) == .Resize
+    for i in 0..11 { send(mut scene, mut s, .Move { x: x + i.to_f32() * 2.0, y }) }
+    assert s.editor.measures[0].value == .Some(148.0) && s.editor.steps == 0
+    send(mut scene, mut s, .Up { x: x + 20.0, y })
+    assert s.editor.measures[0].value == .Some(148.0) && s.editor.steps == 1 && !s.editor.fields.is_editing()
+}
+
+test "a number field takes calculations, and Escape keeps the old value" {
+    let s = State {}
+    let scene = open_measured(mut s, .NumberField)
+    let field = measure_field(1, "W")
+    click(mut scene, mut s, field)
+    assert s.editor.fields.is_editing() && scene.focused() == field.child("input")
+    type_text(mut scene, mut s, "100/3+2")
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert s.editor.measures[2].value == .Some(35.33) && s.editor.steps == 1
+    // The keyboard goes on from the closed field.
+    assert scene.focused() == field
+    press_key(mut scene, mut s, .Up, ui.Mods { shift: true })
+    assert s.editor.measures[2].value == .Some(45.33)
+    type_text(mut scene, mut s, "7")
+    assert s.editor.fields.is_editing()
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert s.editor.measures[2].value == .Some(45.33) && !s.editor.fields.is_editing()
+}
+
+test "different values take a typed one, and leaving the field keeps it" {
+    let s = State {}
+    let scene = open_measured(mut s, .NumberField)
+    click(mut scene, mut s, measure_field(1, "H"))
+    type_text(mut scene, mut s, "12px")
+    click(mut scene, mut s, measure_field(2, "Angle"))
+    assert s.editor.measures[3].value == .Some(12.0)
+}

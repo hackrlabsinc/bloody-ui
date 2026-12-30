@@ -997,6 +997,28 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
     }
 }"##
+        .NumberField => r##"pub struct State {
+    fields: bloodyui.NumberFieldsState = bloodyui.NumberFieldsState {}
+    width: f64 = 1920.0
+}
+
+pub enum Msg { Width(bloodyui.NumberFieldEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.NumberFieldOptions { unit: "px", min: .Some(1.0), decimals: 2 }
+    bloodyui.number_field(mut v, t, "width", "W", .Some(s.width), options, s.fields) { move event => .Width(move event) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Width(event) => match s.fields.update(move event, mut cmds) {
+            .Some(.Change(width)) => s.width = width
+            // Also save an undo step here.
+            .Some(.Commit(width)) => s.width = width
+            .None => ()
+        }
+    }
+}"##
         .Command => r##"fn commands() -> Vec<bloodyui.Command> {
     [
         bloodyui.Command { label: "Light theme", hint: "Appearance", icon: .Some(.Sun) }
