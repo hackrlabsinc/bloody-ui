@@ -108,6 +108,19 @@ All fields in a window can share one `NumberFieldsState`. Its `update` returns a
 
 `NumberFieldOptions` sets the icon, unit, limits, step and decimals. Pass `None` as the value when several selected things have different ones. While `is_editing()` is true, leave your app's shortcuts without modifiers alone.
 
+## Tool strips
+
+`tool_strip` shows an editor's tools as a column, as several columns or as a row. Each `ToolGroup` is one button. When it has more than one tool, the button shows the last one that was used, with a small corner. A long press, a right click or an arrow key opens the flyout with all of them. Letting go over a tool after a long press picks it.
+
+The flyout goes over everything else, so draw `tool_flyout` last, in a stack that fills the window:
+
+```blood
+bloodyui.tool_strip(mut v, t, "tools", "Tools", groups(), options, s.tools) { event => .Tools(event) }
+bloodyui.tool_flyout(mut v, t, "more-tools", groups(), options, s.tools) { event => .Tools(event) }
+```
+
+Pass events to `ToolStripState.update`, and read the tool's id from `active`. Shortcuts only show in tooltips and in the flyout: handle the keys in your app and call `pick`.
+
 ## Text area
 
 `text_area` takes text with several lines. Your app keeps a `TextAreaState`, passes every `TextAreaEvent` to its `update`, and reads the text from `value`. The field grows with its text from `rows.min` to `rows.max` lines, then scrolls. Enter starts a new line. Ctrl+Enter, or ⌘Enter on a Mac, is left for your app, for example to send a message.

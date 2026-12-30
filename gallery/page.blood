@@ -43,6 +43,7 @@ pub enum Page {
     Tree
     LayerList
     NumberField
+    ToolStrip
     Toolbar
     Menu
     Histogram
@@ -69,7 +70,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .FileBrowser, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .ColorPicker, .Rating, .Tabs] }
-        PageGroup { title: "Editor", pages: [.LayerList, .NumberField] }
+        PageGroup { title: "Editor", pages: [.LayerList, .NumberField, .ToolStrip] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -116,6 +117,7 @@ pub fn Page.title(page: Page) -> str {
         .Tree => "Tree"
         .LayerList => "Layer list"
         .NumberField => "Number field"
+        .ToolStrip => "Tool strip"
         .Toolbar => "Toolbar"
         .Menu => "Menu"
         .Histogram => "Histogram"
@@ -183,6 +185,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .Tree => .ListTree
         .LayerList => .Layers2
         .NumberField => .Ruler
+        .ToolStrip => .Brush
         .Toolbar => .PanelTop
         .Menu => .SquareMenu
         .Histogram => .ChartArea

@@ -2,6 +2,8 @@
 namespace gallery
 
 pub enum EditorMsg {
+    /// `strip` is a place in `STRIPS`.
+    Tool { strip: u64, event: bloodyui.ToolStripEvent }
     Number { index: u64, event: bloodyui.NumberFieldEvent }
     Layers { is_compact: bool, event: bloodyui.LayerEvent, list: ui.Id }
 }
@@ -9,6 +11,8 @@ pub enum EditorMsg {
 /// What the pages in this file keep.
 pub struct Editor {
     pub pictures: Pictures = Pictures {}
+    /// One for each of `STRIPS`.
+    pub tools: Vec<bloodyui.ToolStripState> = [new_tools(), new_tools(), new_tools()]
     pub fields: bloodyui.NumberFieldsState = bloodyui.NumberFieldsState {}
     pub measures: Vec<Measure> = sample_measures()
     /// How many changes could be undone.
@@ -35,6 +39,7 @@ fn sample_measures() -> Vec<Measure> {
 
 fn Editor.update(mut s: Editor, move msg: EditorMsg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
+        .Tool { strip, event } => s.tools[strip].update(event)
         .Number { index, event } => match s.fields.update(move event, mut cmds) {
             .Some(.Change(value)) => s.measures[index].value = .Some(value)
             .Some(.Commit(value)) => {
@@ -177,4 +182,58 @@ fn draw_measure(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme, index: u64, i
     let measure = s.measures[index]
     let options = bloodyui.NumberFieldOptions { is_disabled, ..measure.options.clone() }
     bloodyui.number_field(mut v, t, measure.label, measure.label, measure.value, options, s.fields) { move event => .Editor(.Number { index, event: move event }) }
+}
+
+/// The title of an example, and how it shows the tools.
+const STRIPS: [(str, bloodyui.ToolStripOptions); 3] = [
+    ("Vertical", bloodyui.ToolStripOptions {})
+    ("Two columns", bloodyui.ToolStripOptions { columns: 2, size: .Small })
+    ("Horizontal", bloodyui.ToolStripOptions { is_horizontal: true })
+]
+const TOOLS_FRAME: bloodyui.Class = bloodyui.css("w-fit rounded-lg border bg-card")
+
+fn new_tools() -> bloodyui.ToolStripState {
+    let s = bloodyui.ToolStripState {}
+    s.pick(1)
+    s
+}
+
+fn tool(id: u64, label: str, icon: bloodyui.Icon, shortcut: str) -> bloodyui.ToolItem {
+    bloodyui.ToolItem { id, label: label.clone(), icon, shortcut: shortcut.clone() }
+}
+
+fn sample_tools() -> Vec<bloodyui.ToolGroup> {
+    [
+        bloodyui.ToolGroup { tools: [tool(1, "Move", .MousePointer2, "V")] }
+        bloodyui.ToolGroup { tools: [tool(2, "Rectangle selection", .SquareDashed, "M"), tool(3, "Ellipse selection", .CircleDashed, "M"), tool(4, "Lasso", .Lasso, "L"), tool(5, "Magic wand", .WandSparkles, "W")] }
+        bloodyui.ToolGroup { tools: [tool(6, "Crop", .Crop, "C")] }
+        bloodyui.ToolGroup { tools: [tool(7, "Brush", .Brush, "B"), tool(8, "Eraser", .Eraser, "E")], has_line: true }
+        bloodyui.ToolGroup { tools: [tool(9, "Fill", .PaintBucket, "G")] }
+        bloodyui.ToolGroup { tools: [tool(10, "Pen", .PenTool, "P")] }
+        bloodyui.ToolGroup { tools: [tool(11, "Rectangle", .Square, "U"), tool(12, "Ellipse", .Circle, "U"), tool(13, "Line", .Slash, "U")] }
+        bloodyui.ToolGroup { tools: [tool(14, "Text", .Type, "T")] }
+        bloodyui.ToolGroup { tools: [tool(15, "Hand", .Hand, "H")], has_line: true }
+        bloodyui.ToolGroup { tools: [tool(16, "Zoom", .ZoomIn, "Z")] }
+    ]
+}
+
+fn draw_tool_strip_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let (frame, groups) = (TOOLS_FRAME.frame(mut v, t), sample_tools())
+    for strip in 0..STRIPS.len() {
+        let (title, options) = STRIPS[strip]
+        example(mut v, t, title) { mut v =>
+            v.col("frame", frame) { mut v =>
+                bloodyui.tool_strip(mut v, t, "tools", "Tools", groups, options, s.tools[strip]) { event => .Editor(.Tool { strip, event }) }
+            }
+        }
+    }
+}
+
+/// What the pages in this file show over everything else.
+fn draw_editor_layers(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    for strip in 0..STRIPS.len() {
+        if !s.tools[strip].is_open() { continue }
+        let (_, options) = STRIPS[strip]
+        bloodyui.tool_flyout(mut v, t, "flyout-${strip}", sample_tools(), options, s.tools[strip]) { event => .Editor(.Tool { strip, event }) }
+    }
 }

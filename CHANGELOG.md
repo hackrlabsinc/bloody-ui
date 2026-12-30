@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ImageViewerState.space_now`, `space_with` and `corner`, to convert between the picture and the window outside of drawing.
 - `layer_list`, the layers of a document with groups, thumbnails, masks, eyes and color labels. Layers can be selected together, renamed in place and dragged to any place.
 - `number_field`, a small field for a number with a unit, for dense panels. It can be dragged, stepped and typed, also as a calculation such as `100/3+2`, and shows a dash for different values.
+- `tool_strip` and `tool_flyout`, an editor's tools in one or more columns or in a row. Tools can share a button, which shows the last one, and a long press, a right click or an arrow key opens the rest.
+- `TipSide.Right`, for a `toolbar_button` in a bar on the left.
 
 ### Fixed
 

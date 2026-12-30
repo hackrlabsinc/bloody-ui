@@ -234,8 +234,14 @@ fn mix(from: f32, to: f32, part: f32) -> f32 { from + (to - from) * part }
 priv fn time_left<Msg>(mut v: ui.View<Msg>, name: str, shown: ShownToast, is_paused: bool) -> f32 {
     let .Some(ms) = shown.toast.lasts_ms else { return 0.0 }
     if is_paused || shown.is_leaving || ms == 0 { return shown.left }
-    // Not `View.spring`, which can't move at a constant speed. Each timer has a number of its own.
-    let id = v.scope_id().child("${name}-${shown.timer}")
+    // Each timer has a number of its own.
+    count_down(mut v, "${name}-${shown.timer}", shown.left, ms)
+}
+
+/// Goes from `from` to 0, at a speed that takes `ms` from 1 on. It starts with the first frame that
+/// asks for `name`. Unlike `View.spring`, it moves at a constant speed.
+fn count_down<Msg>(mut v: ui.View<Msg>, name: str, from: f32, ms: u64) -> f32 {
+    let id = v.scope_id().child(name)
     let (now, draw) = (v.now_ns, v.springs.draw)
     for spring in mut v.springs.items {
         if spring.id != id { continue }
@@ -243,10 +249,10 @@ priv fn time_left<Msg>(mut v: ui.View<Msg>, name: str, shown: ShownToast, is_pau
         spring.before = .Some(spring.track)
         return spring.track.sample(now).x
     }
-    let track = ui.motion.Track.rest(shown.left)
+    let track = ui.motion.Track.rest(from)
     track.retarget(0.0, .Rate(1000.0 / ms.to_f32()), now)
     v.springs.items.push(ui.engine.NamedSpring { id, track, seen: draw })
-    shown.left
+    from
 }
 
 /// The toasts in every corner. Draw them last, in a stack that fills the window.

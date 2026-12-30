@@ -1,0 +1,37 @@
+namespace gallery.samples.tool_strip
+
+const MOVE: u64 = 1
+const BRUSH: u64 = 2
+const ERASER: u64 = 3
+
+pub struct State { tools: bloodyui.ToolStripState = bloodyui.ToolStripState { active: MOVE } }
+
+@derive(Copy)
+pub enum Msg { Tools(bloodyui.ToolStripEvent) }
+
+fn groups() -> Vec<bloodyui.ToolGroup> {
+    [
+        bloodyui.ToolGroup { tools: [bloodyui.ToolItem { id: MOVE, label: "Move", icon: .MousePointer2, shortcut: "V" }] }
+        bloodyui.ToolGroup {
+            tools: [
+                bloodyui.ToolItem { id: BRUSH, label: "Brush", icon: .Brush, shortcut: "B" }
+                bloodyui.ToolItem { id: ERASER, label: "Eraser", icon: .Eraser, shortcut: "E" }
+            ]
+            has_line: true
+        }
+    ]
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.ToolStripOptions {}
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.tool_strip(mut v, t, "tools", "Tools", groups(), options, s.tools) { event => .Tools(event) }
+        // Draw this last, over everything else.
+        bloodyui.tool_flyout(mut v, t, "more-tools", groups(), options, s.tools) { event => .Tools(event) }
+    }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    // Afterwards, `s.tools.active` is the id of the tool.
+    match msg { .Tools(event) => s.tools.update(event) }
+}

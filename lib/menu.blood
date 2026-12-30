@@ -158,12 +158,12 @@ priv fn level_items<Msg>(items: [MenuItem<Msg>], path: [u64]) -> [MenuItem<Msg>]
     level_items(items[path[0]].items, path[1..path.len()])
 }
 
-priv const MENU_ROW: f32 = 26.0
+const MENU_ROW: f32 = 26.0
 priv const MENU_LINE: f32 = 9.0
-priv const MENU_PAD: f32 = 5.0
+const MENU_PAD: f32 = 5.0
 priv const MENU_ICON: f32 = 14.0
 /// How far menus stay from the edges of the window.
-priv const MENU_MARGIN: f32 = 6.0
+const MENU_MARGIN: f32 = 6.0
 priv const MENU_PANEL: Class = css("rounded-lg border bg-popover/90 backdrop-blur shadow-lg")
 priv const MENU_TEXT: Class = css("text-[13px] text-popover-foreground")
 priv const MENU_KEYS: Class = css("text-xs text-muted-foreground")
@@ -174,7 +174,7 @@ fn menu_height<Msg>(items: [MenuItem<Msg>]) -> f32 {
     height
 }
 
-priv fn menu_width<Msg>(mut v: ui.View<Msg>, t: Theme, items: [MenuItem<Msg>]) -> f32 {
+fn menu_width<Msg>(mut v: ui.View<Msg>, t: Theme, items: [MenuItem<Msg>]) -> f32 {
     let (label_font, keys_font) = (MENU_TEXT.style(t).font, MENU_KEYS.style(t).font)
     let (labels, keys): (f32, f32) = (0.0, 0.0)
     for item in items {
@@ -212,7 +212,7 @@ fn submenu_corner(parent: ui.Rect, row_y: f32, size: ui.Size, room: ui.Size) -> 
     inside_window(x, row_y - MENU_PAD, size, room)
 }
 
-priv fn inside_window(x: f32, y: f32, size: ui.Size, room: ui.Size) -> ui.canvas.Pt {
+fn inside_window(x: f32, y: f32, size: ui.Size, room: ui.Size) -> ui.canvas.Pt {
     ui.canvas.Pt {
         x: std.f32.round(clamp_f32(x, MENU_MARGIN, positive(room.w - size.w - MENU_MARGIN)))
         y: std.f32.round(clamp_f32(y, MENU_MARGIN, positive(room.h - size.h - MENU_MARGIN)))
@@ -233,7 +233,7 @@ pub fn menu<Msg: std.Storable + std.Clone>(
 }
 
 /// What closes a menu, and the keys that work while it is open.
-priv fn draw_menu_keys<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, send: (MenuEvent) -> Msg) {
+fn draw_menu_keys<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, send: (MenuEvent) -> Msg) {
     let keys: [(ui.KeyIn, MenuEvent); 7] = [(.Escape, .Close), (.Up, .Up), (.Down, .Down), (.Left, .Left), (.Right, .Right), (.Enter, .Enter), (.Space, .Enter)]
     for (key, event) in keys { v.key(key, ui.Mods {}, send(event)) }
     v.rect("outside", ui.Box { h: .Fill })
@@ -259,7 +259,7 @@ priv fn draw_menu_panels<Msg: std.Storable + std.Clone>(mut v: ui.View<Msg>, t: 
     }
 }
 
-priv fn draw_menu_panel<Msg: std.Storable + std.Clone>(
+fn draw_menu_panel<Msg: std.Storable + std.Clone>(
     mut v: ui.View<Msg>, t: Theme, items: [MenuItem<Msg>], level: u64, lit: Option<u64>, rect: ui.Rect, room: ui.Size, send: (MenuEvent) -> Msg,
 ) {
     let place = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: rect.x, top: rect.y, right: 0.0, bottom: 0.0 } })

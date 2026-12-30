@@ -1,0 +1,275 @@
+/// A strip of an editor's tools, some of which have more tools behind them.
+namespace bloodyui
+
+/// One tool of a `tool_strip`.
+pub struct ToolItem {
+    /// Names it in events.
+    pub id: u64
+    pub label: str
+    pub icon: Icon
+    /// The key that picks it, for the tooltip and the flyout. The app handles the key itself.
+    pub shortcut: str = ""
+}
+
+/// The tools that share one button, which shows the one that was used last.
+pub struct ToolGroup {
+    pub tools: Vec<ToolItem>
+    /// Whether there is a line in front of it.
+    pub has_line: bool = false
+}
+
+@derive(Copy)
+pub struct ToolStripOptions {
+    /// How many buttons are next to each other, or on top of each other in a horizontal strip.
+    pub columns: u64 = 1
+    pub is_horizontal: bool = false
+    pub size: ButtonSize = .Medium
+}
+
+/// What a `tool_strip` and its `tool_flyout` report. Pass each one to `ToolStripState.update`.
+@derive(Copy)
+pub enum ToolStripEvent {
+    /// A click on a tool, or a key.
+    Pick(u64)
+    /// Opens the flyout with all tools of a group, which is its place in the list.
+    Open(u64)
+    Close
+    /// The pointer went down on a group. The flyout opens when it stays down.
+    Hold(u64)
+    /// The pointer went up somewhere else.
+    Release
+    /// Lights up a row of the flyout.
+    Light(Option<u64>)
+}
+
+@derive(Copy)
+priv struct ToolHold { group: u64, number: u64 }
+
+/// The active tool and the open flyout of a `tool_strip`, which the app keeps.
+pub struct ToolStripState {
+    /// The id of the active tool. Call `pick` to change it.
+    pub active: u64 = 0
+    /// The tools that were used, with the last one at the end.
+    recent: Vec<u64> = []
+    open: Option<u64> = .None
+    lit: Option<u64> = .None
+    hold: Option<ToolHold> = .None
+    /// How often the pointer went down, so that each time has a timer of its own.
+    holds: u64 = 0
+    /// Whether the flyout is open because the pointer stayed down. Only a frame can tell.
+    is_held_open: std.cell.Cell<bool> = new_flag()
+    /// The button that the flyout belongs to, and the flyout, both in the window.
+    anchor: std.cell.Cell<ui.Rect> = new_tool_rect()
+    flyout: std.cell.Cell<ui.Rect> = new_tool_rect()
+}
+
+priv fn new_flag() -> std.cell.Cell<bool> { std.cell.Cell.new(false) }
+priv fn new_tool_rect() -> std.cell.Cell<ui.Rect> { std.cell.Cell.new(ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }) }
+
+/// Makes a tool the active one, such as for a shortcut. Its group shows it from then on.
+pub fn ToolStripState.pick(mut s: ToolStripState, id: u64) {
+    s.active = id
+    let recent = [other for other in s.recent if other != id]
+    recent.push(id)
+    s.recent = move recent
+    s.close()
+}
+
+pub fn ToolStripState.is_open(s: ToolStripState) -> bool { s.open is .Some(_) || s.is_held_open.get() }
+
+priv fn ToolStripState.close(mut s: ToolStripState) {
+    s.open = .None
+    s.lit = .None
+    s.hold = .None
+    s.is_held_open.set(false)
+}
+
+/// Applies `event`.
+pub fn ToolStripState.update(mut s: ToolStripState, event: ToolStripEvent) {
+    match event {
+        .Pick(id) => s.pick(id)
+        .Open(group) => {
+            s.close()
+            s.open = .Some(group)
+        }
+        .Close | .Release => s.close()
+        .Hold(group) => {
+            s.close()
+            s.holds += 1
+            s.hold = .Some(ToolHold { group, number: s.holds })
+        }
+        .Light(row) => s.lit = row
+    }
+}
+
+/// The place in a group of the tool that it shows.
+fn ToolStripState.shown(s: ToolStripState, group: ToolGroup) -> u64 {
+    let (shown, latest): (u64, u64) = (0, 0)
+    for i in 0..group.tools.len() {
+        let id = group.tools[i].id
+        if id == s.active { return i }
+        for at in 0..s.recent.len() { if s.recent[at] == id && at + 1 > latest { shown = i; latest = at + 1 } }
+    }
+    shown
+}
+
+priv const STRIP_PAD: f32 = 4.0
+priv const STRIP_GAP: f32 = 2.0
+/// How long the pointer stays down until the flyout opens.
+priv const HOLD_MS: u64 = 350
+
+/// Buttons for tools, in groups with lines between them. A small corner marks a button with more tools:
+/// a right click, a long press or an arrow key opens them. The flyout needs the whole window, so draw
+/// `tool_flyout` last, in a stack that fills it.
+pub fn tool_strip<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, groups: [ToolGroup], options: ToolStripOptions, s: ToolStripState, send: (ToolStripEvent) -> Msg,
+) {
+    let columns = if options.columns == 0 { 1 } else { options.columns }
+    let line = v.style(ui.Style { bg: .Some(t.border), radius: 0.5 })
+    lane(mut v, key, !options.is_horizontal, STRIP_PAD) { mut v =>
+        let at: u64 = 0
+        while at < groups.len() {
+            if at > 0 && groups[at].has_line {
+                let (thick, long, pad) = (ui.Sizing.Fixed { pt: 1.0 }, ui.Sizing.Fill, if options.is_horizontal { ui.Insets.xy(STRIP_GAP, 4.0) } else { ui.Insets.xy(4.0, STRIP_GAP) })
+                v.col("line-${at}", ui.Box { w: if options.is_horizontal { .Hug } else { .Fill }, h: if options.is_horizontal { .Fill } else { .Hug }, pad }) { mut v =>
+                    v.rect("line", ui.Box { style: line, w: if options.is_horizontal { thick } else { long }, h: if options.is_horizontal { long } else { thick } })
+                    v.decorative()
+                }
+            }
+            // One line of buttons across the strip.
+            let end = at + 1
+            while end < groups.len() && end - at < columns && !groups[end].has_line { end += 1 }
+            lane(mut v, "row-${at}", options.is_horizontal, 0.0) { mut v =>
+                for i in at..end { draw_tool(mut v, t, i, groups[i], options, s, send) }
+            }
+            at = end
+        }
+    }
+    v.describe_label(label)
+}
+
+/// A column, or a row, as large as what is in it.
+priv fn lane<Msg>(mut v: ui.View<Msg>, key: str, is_column: bool, pad: f32, body: (mut ui.View<Msg>) -> ()) {
+    let frame = ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.all(pad), gap: STRIP_GAP }
+    if is_column { v.col(key, frame) { mut v => body(mut v) } } else { v.row(key, frame) { mut v => body(mut v) } }
+}
+
+priv fn draw_tool<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, index: u64, group: ToolGroup, options: ToolStripOptions, s: ToolStripState, send: (ToolStripEvent) -> Msg,
+) {
+    if group.tools.len() == 0 { return }
+    let tool = group.tools[s.shown(group)]
+    let (side, _, _, _, icon_size) = options.size.metrics()
+    let bounds = ui.Sizing.Fixed { pt: side }
+    let is_active = tool.id == s.active
+    let has_more = group.tools.len() > 1
+    let is_held: bool = if s.hold is .Some(hold) { hold.group == index && s.is_held_open.get() } else { false }
+    let is_open = is_held || s.open == .Some(index)
+    v.stack_ix(index, ui.Box { w: bounds, h: bounds }) { mut v =>
+        if has_more && s.hold is .Some(hold) && hold.group == index && !s.is_held_open.get() && count_down(mut v, "hold-${hold.number}", 1.0, HOLD_MS) <= 0.0 { s.is_held_open.set(true) }
+        let is_hovered = v.hover_within(v.scope_id())
+        let look = v.style(ui.Style {
+            bg: .Some(if is_active { t.input } else if is_open { t.accent } else { ui.Color.clear() }), radius: 6.0, focus_for: v.scope_id().child("button")
+            hover_bg: .Some(if is_active { t.input } else { t.accent }), pressed_bg: .Some(t.input)
+        })
+        let color = if is_active || is_hovered || is_open { t.foreground } else { t.muted_foreground }
+        v.stack("button", ui.Box { style: look, h: .Fill }) { mut v =>
+            v.row("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", tool.icon, icon_size, color) }
+            if has_more {
+                v.canvas_static("corner", ui.Size { w: side, h: side }) { mut c =>
+                    let (far, near) = (side - 4.0, side - 8.0)
+                    c.tri_solid(ui.canvas.Pt.new(far, near), ui.canvas.Pt.new(far, far), ui.canvas.Pt.new(near, far), color, 0)
+                }
+                v.decorative()
+            }
+        }
+        v.describe_label(tool.label)
+        v.describe((if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }) | (if is_open { ui.EXPANDED } else { 0 }), tool.shortcut)
+        let (id, opens_with) = (tool.id, if options.is_horizontal { ui.KeyIn.Down } else { ui.KeyIn.Right })
+        v.on_click(send(.Pick(id)))
+        v.on_input_masked(ui.InputMask.pointer().with(.Key)) { move event =>
+            if event.kind is .Down { .. } || event.kind is .Key { .. } { s.anchor.set(event.rect) }
+            match event.kind {
+                .Down { button: .Left, .. } => .Send(send(.Hold(index)))
+                .Down { button: .Right, .. } => if has_more { .Send(send(.Open(index))) } else { .Pass }
+                .Key { key, .. } => if has_more && key == opens_with { .Send(send(.Open(index))) } else { .Pass }
+                .Move => {
+                    if !s.is_held_open.get() { return .Pass }
+                    let row = flyout_row(s.flyout.get(), group, event.rect.x + event.x, event.rect.y + event.y)
+                    if row == s.lit { .Take } else { .Send(send(.Light(row))) }
+                }
+                .Up { .. } => {
+                    if s.hold is .None { return .Pass }
+                    if s.is_held_open.get() {
+                        // Letting go over a tool picks it. Otherwise the flyout stays open.
+                        let row = flyout_row(s.flyout.get(), group, event.rect.x + event.x, event.rect.y + event.y)
+                        return .Send(send(if row is .Some(at) { .Pick(group.tools[at].id) } else { .Open(index) }))
+                    }
+                    let is_inside = event.x >= 0.0 && event.y >= 0.0 && event.x < event.rect.w && event.y < event.rect.h
+                    .Send(send(if is_inside { .Pick(id) } else { .Release }))
+                }
+                .Cancel => .Send(send(.Release))
+                _ => .Pass
+            }
+        }
+        let waited = progress_to(mut v, "tip", v.hover_within(v.scope_id()) && !s.is_open())
+        if waited > TIP_DELAY && !s.is_open() {
+            let tip = ToolbarButtonOptions { shortcut: tool.shortcut.clone(), tip: if options.is_horizontal { .Below } else { .Right } }
+            draw_toolbar_tip(mut v, t, tool.label, tip, side, (waited - TIP_DELAY) / (1.0 - TIP_DELAY))
+        }
+    }
+}
+
+/// The tool of an open flyout at a point in the window.
+fn flyout_row(flyout: ui.Rect, group: ToolGroup, x: f32, y: f32) -> Option<u64> {
+    if x < flyout.x || x >= flyout.x + flyout.w || y < flyout.y + MENU_PAD { return .None }
+    let row = ((y - flyout.y - MENU_PAD) / MENU_ROW).to_u64()
+    if row < group.tools.len() { .Some(row) } else { .None }
+}
+
+/// Draws the open flyout of a `tool_strip`, or nothing, from the same groups and options. The arrow keys
+/// move through it, Enter picks, and Escape or a click outside closes it.
+pub fn tool_flyout<Msg: std.Storable + std.Clone>(
+    mut v: ui.View<Msg>, t: Theme, key: str, groups: [ToolGroup], options: ToolStripOptions, s: ToolStripState, send: (ToolStripEvent) -> Msg,
+) {
+    let held: Option<u64> = if s.is_held_open.get() && s.hold is .Some(hold) { .Some(hold.group) } else { .None }
+    let opened = if s.open is .Some(_) { s.open } else { held }
+    let .Some(index) = opened else { return }
+    if index >= groups.len() || groups[index].tools.len() == 0 { return }
+    let group = groups[index]
+    let items = [MenuItem<Msg> { label: tool.label.clone(), icon: .Some(tool.icon), shortcut: tool.shortcut.clone() } for tool in group.tools]
+    let room = ui.Size { w: v.width(), h: v.height() }
+    let size = ui.Size { w: menu_width(mut v, t, items), h: menu_height(items) }
+    let at = flyout_corner(s.anchor.get(), size, room, options.is_horizontal)
+    let rect = ui.Rect { x: at.x, y: at.y, w: size.w, h: size.h }
+    s.flyout.set(rect)
+    // While the pointer is still down, only a tool under it is lit.
+    let lit: Option<u64> = if s.open is .Some(_) { .Some(s.lit ?? s.shown(group)) } else { s.lit }
+    let layer = modal_box(mut v)
+    v.stack(key, layer) { mut v =>
+        if s.open is .Some(_) { draw_menu_keys(mut v) { event => send(flyout_event(event, group, lit ?? 0)) } }
+        draw_menu_panel(mut v, t, items, 0, lit, rect, room) { event => send(flyout_event(event, group, lit ?? 0)) }
+    }
+}
+
+/// Next to the button, on the side with room, or under it for a horizontal strip.
+fn flyout_corner(button: ui.Rect, size: ui.Size, room: ui.Size, is_horizontal: bool) -> ui.canvas.Pt {
+    if is_horizontal { return menu_corner(button, size, room) }
+    let right = button.x + button.w + STRIP_PAD + 4.0
+    let left = button.x - STRIP_PAD - 4.0 - size.w
+    inside_window(if right + size.w > room.w - MENU_MARGIN && left >= MENU_MARGIN { left } else { right }, button.y - MENU_PAD, size, room)
+}
+
+/// What an event of the menu means for the tools of `group`, of which the one at `lit` is lit.
+fn flyout_event(event: MenuEvent, group: ToolGroup, lit: u64) -> ToolStripEvent {
+    let count = group.tools.len()
+    match event {
+        .Pick { index, .. } => .Pick(group.tools[index].id)
+        .Enter => .Pick(group.tools[lit].id)
+        .Hover { index, .. } => .Light(.Some(index))
+        .Up => .Light(.Some((lit + count - 1) % count))
+        .Down => .Light(.Some((lit + 1) % count))
+        .Close | .Left => .Close
+        .Right => .Light(.Some(lit))
+    }
+}

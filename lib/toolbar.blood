@@ -87,7 +87,7 @@ priv fn draw_segment<Msg>(mut v: ui.View<Msg>, segment: Segment, size: ButtonSiz
 
 /// Where the tooltip of a `toolbar_button` goes.
 @derive(Copy, Eq, Show)
-pub enum TipSide { Above, Below }
+pub enum TipSide { Above, Below, Right }
 
 pub struct ToolbarButtonOptions {
     pub size: ButtonSize = .Small
@@ -125,19 +125,19 @@ pub fn toolbar_button<Msg: std.Storable>(
 
 /// How much of its spring passes before a tooltip starts to show, so that a pointer on its way to
 /// something else doesn't light up all of them.
-priv const TIP_DELAY: f32 = 0.8
+const TIP_DELAY: f32 = 0.8
 /// How far a tooltip stays from its button and from the edges of the window.
 priv const TIP_GAP: f32 = 6.0
 priv const TIP_HEIGHT: f32 = 28.0
 
-priv fn draw_toolbar_tip<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, label: str, options: ToolbarButtonOptions, side: f32, opacity: f32) {
+fn draw_toolbar_tip<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, label: str, options: ToolbarButtonOptions, side: f32, opacity: f32) {
     let button = measured_rect(mut v)
     let font = TOOLTIP_LABEL.style(t).font
     let shortcut = if options.shortcut.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(options.shortcut, font)) + 8.0 }
     let width = std.f32.ceil(v.measure_text(label, font)) + shortcut + 16.0
-    let middle = button.x + (side - width) * 0.5
-    let x = clamp_f32(middle, TIP_GAP, positive(v.width() - width - TIP_GAP))
-    let y = if options.tip is .Above { -TIP_HEIGHT - TIP_GAP } else { side + TIP_GAP }
+    let wanted = if options.tip is .Right { button.x + side + TIP_GAP } else { button.x + (side - width) * 0.5 }
+    let x = clamp_f32(wanted, TIP_GAP, positive(v.width() - width - TIP_GAP))
+    let y = match options.tip { .Above => -TIP_HEIGHT - TIP_GAP, .Below => side + TIP_GAP, .Right => (side - TIP_HEIGHT) * 0.5 }
     let tip = TOOLTIP.frame_with(mut v, ui.Style { overlay: true, blocks_input: false, opacity, group_opacity: true, ..TOOLTIP.style(t) })
     let faint = v.style(ui.Style { font, color: .Some(t.primary_foreground.scale_alpha(0.6)) })
     floating(mut v, "float", x - button.x, y) { mut v =>

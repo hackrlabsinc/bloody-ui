@@ -130,3 +130,45 @@ test "different values take a typed one, and leaving the field keeps it" {
     click(mut scene, mut s, measure_field(2, "Angle"))
     assert s.editor.measures[3].value == .Some(12.0)
 }
+
+fn tool_button(at: u64) -> ui.Id {
+    on_page(.ToolStrip, ["Vertical", "preview", "frame", "tools", "row-${at}"]).index(at).child("button")
+}
+
+test "a click picks a tool, and an arrow key shows the ones behind it" {
+    let s = State {}
+    let scene = open_measured(mut s, .ToolStrip)
+    click(mut scene, mut s, tool_button(3))
+    assert s.editor.tools[0].active == 7 && !s.editor.tools[0].is_open()
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    assert s.editor.tools[0].is_open()
+    press_key(mut scene, mut s, .Down, ui.Mods {})
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert s.editor.tools[0].active == 8 && !s.editor.tools[0].is_open()
+    // The group keeps its last tool while another one is active.
+    s.editor.tools[0].pick(1)
+    step(mut scene, s)
+    click(mut scene, mut s, tool_button(3))
+    assert s.editor.tools[0].active == 8
+}
+
+test "a long press shows the tools behind a button, and letting go over one picks it" {
+    let s = State {}
+    let scene = open_measured(mut s, .ToolStrip)
+    let (x, y) = middle_of(scene, tool_button(1))
+    send(mut scene, mut s, .Down { x, y })
+    assert !s.editor.tools[0].is_open()
+    wait(mut scene, mut s, 0, 600)
+    assert s.editor.tools[0].is_open()
+    step(mut scene, s)
+    // The third row, beside the strip.
+    let (to_x, to_y) = (x + 60.0, y + 60.0)
+    send(mut scene, mut s, .Move { x: to_x, y: to_y })
+    send(mut scene, mut s, .Up { x: to_x, y: to_y })
+    assert s.editor.tools[0].active == 4 && !s.editor.tools[0].is_open()
+    // A button without more tools has nothing to open.
+    let (x, y) = middle_of(scene, tool_button(0))
+    send(mut scene, mut s, .Down { x, y })
+    wait(mut scene, mut s, 1000, 1600)
+    assert !s.editor.tools[0].is_open()
+}
