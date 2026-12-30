@@ -1,0 +1,99 @@
+/// What lists with levels that open and close have in common.
+namespace bloodyui
+
+/// An item of a list in which children follow their parent.
+trait Nested {
+    fn own_id(item: Self) -> u64
+    /// How many levels it is below the top.
+    fn level(item: Self) -> u64
+    fn is_parent(item: Self) -> bool
+}
+
+fn nested_index<T: Nested>(items: [T], id: u64) -> Option<u64> {
+    for i in 0..items.len() { if items[i].own_id() == id { return .Some(i) } }
+    .None
+}
+
+fn parent_of<T: Nested>(items: [T], index: u64) -> Option<u64> {
+    let at = index
+    while at > 0 {
+        at -= 1
+        if items[at].level() < items[index].level() { return .Some(at) }
+    }
+    .None
+}
+
+/// The items that aren't in a closed one, as places in `items`.
+fn shown_items<T: Nested>(items: [T], open: Set<u64>) -> Vec<u64> {
+    let out = Vec.with_capacity<u64>(items.len())
+    // Skips everything deeper than a closed item, until the next one that isn't.
+    let closed: Option<u64> = .None
+    for i in 0..items.len() {
+        if closed is .Some(level) && items[i].level() > level { continue }
+        out.push(i)
+        closed = if items[i].is_parent() && !open.contains(items[i].own_id()) { .Some(items[i].level()) } else { .None }
+    }
+    out
+}
+
+/// Whether a list needs room for chevrons.
+fn has_levels<T: Nested>(items: [T]) -> bool {
+    for item in items { if item.is_parent() || item.level() > 0 { return true } }
+    false
+}
+
+/// How far to scroll to show the whole row, starting from `top`. `hidden` is as far as it goes.
+fn top_showing(row: u64, row_height: f32, room: f32, hidden: f32, top: f32) -> f32 {
+    let start = row.to_f32() * row_height
+    if start < top { start } else if start + row_height > top + room { clamp_f32(start + row_height - room, 0.0, hidden) } else { top }
+}
+
+/// How far a drag at `y` scrolls a list in one event. Near an edge, it pulls more rows into view.
+fn edge_pull(y: f32, top: f32, height: f32, edge: f32) -> f32 {
+    let pull = if y < top + edge { y - top - edge } else if y > top + height - edge { y - top - height + edge } else { 0.0 }
+    pull * 0.4
+}
+
+/// The scrollbar of a list that is `height` tall and scrolled down by `top` of `hidden`. `scroll` gets
+/// how far to scroll and whether a drag starts there, which is `grabbed` during the drag.
+fn draw_list_thumb<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, height: f32, hidden: f32, top: f32, grabbed: f32, scroll: (f32, bool) -> Msg,
+) {
+    let .Some((at, length)) = thumb_span(height, height, hidden, top) else { return }
+    let travel = height - 2.0 * THUMB_INSET - length
+    draw_side_thumb(mut v, t, at, length) { event =>
+        if event.kind is .Start {
+            let y = event.y - event.rect.y
+            // A press beside the thumb first centers it there.
+            let is_beside = y < at || y > at + length
+            .Some(scroll(if is_beside { clamp_f32((y - THUMB_INSET - length * 0.5) / travel * hidden, 0.0, hidden) } else { top }, true))
+        } else if event.kind is .Move { .Some(scroll(clamp_f32(grabbed + event.dy / travel * hidden, 0.0, hidden), false)) } else { .None }
+    }
+}
+
+/// What happens to a name that is edited in place.
+enum NameEvent {
+    Edit(ui.FieldChange)
+    Renamed(str)
+    /// Without a change.
+    Closed { refocuses: bool }
+}
+
+/// The field that replaces `label` while someone edits it. Enter and leaving it keep the new name.
+fn draw_name_field<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, label: str, field: ui.TextField, send: (move NameEvent) -> Msg,
+) {
+    let style = v.style(ui.Style {
+        bg: .Some(t.background), radius: 4.0, border_w: 1.0, border: .Some(t.ring), pressed_border: .Some(t.ring)
+        color: .Some(t.foreground), caret_ink: .Some(t.foreground), font: NAME_FIELD.style(t).font, pad: ui.Insets.xy(4.0, 1.0)
+    })
+    v.text_field("name", "", field, ui.FieldSpec { h: .Fixed { pt: 20.0 }, style }) { move change => send(.Edit(move change)) }
+    v.describe_label("Name of ${label}")
+    let name = field.value.trim().clone()
+    let is_new = !name.is_empty() && name != label
+    v.on_key(.Escape, ui.Mods {}, send(.Closed { refocuses: true }))
+    v.on_key(.Enter, ui.Mods {}, send(if is_new { .Renamed(name.clone()) } else { .Closed { refocuses: true } }))
+    v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(if is_new { .Renamed(name.clone()) } else { .Closed { refocuses: false } })) }
+}
+
+priv const NAME_FIELD: Class = css("text-[13px]")
