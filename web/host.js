@@ -50,7 +50,8 @@ const KEYS = {
   PageDown: 63277,
 }
 const CURSORS = ['default', 'pointer', 'text', 'ew-resize', 'ns-resize']
-const HANDS = [null, 'grab', 'grabbing']
+// The numbers of `Cursor.shape` in the library.
+const SHAPES = [null, 'grab', 'grabbing', 'crosshair', 'move', 'nwse-resize', 'nesw-resize', 'none']
 // The shortcuts that go to the app. The browser keeps the others, such as reload and zoom.
 const SHORTCUTS = 'acxvzybk'
 
@@ -227,8 +228,8 @@ class App {
         this.cursor = CURSORS[kind]
         return 1n
       },
-      bloodyui_set_hand: (_, kind) => {
-        this.hand = HANDS[Number(kind)]
+      bloodyui_set_cursor_shape: (_, kind) => {
+        this.shape = SHAPES[Number(kind)]
         return 1n
       },
       blood_ui_a11y_update: (_, nodes, count, removed, removedCount, text, length, focused) => {
@@ -303,7 +304,7 @@ class App {
     } finally {
       this.isTurning = false
     }
-    const cursor = this.hand ?? this.cursor
+    const cursor = this.shape ?? this.cursor
     if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor
     this.followFocus()
     this.schedule()

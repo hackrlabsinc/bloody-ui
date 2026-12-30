@@ -1,4 +1,4 @@
-// Starts an interactive window move, shows a grabbing hand and blurs behind a window on macOS.
+// Starts an interactive window move, shows cursors that `ui` doesn't have and blurs behind a window on macOS.
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <stdint.h>
@@ -14,10 +14,25 @@ uint64_t bloodyui_begin_window_move(uint64_t host) {
 }
 
 // `ui` can set its own cursor again at any time, so this is called for every frame and event.
-uint64_t bloodyui_set_hand(uint64_t host, uint64_t kind) {
+uint64_t bloodyui_set_cursor_shape(uint64_t host, uint64_t kind) {
     (void)host;
-    if (kind != 0) [(kind == 1 ? NSCursor.openHandCursor : NSCursor.closedHandCursor) set];
-    return 1;
+    static NSCursor *hidden;
+    NSCursor *cursor = nil;
+    if (kind == 1 || kind == 4) cursor = NSCursor.openHandCursor;
+    if (kind == 2) cursor = NSCursor.closedHandCursor;
+    if (kind == 3) cursor = NSCursor.crosshairCursor;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+    if (@available(macOS 15.0, *)) {
+        NSCursorFrameResizePosition corner = kind == 5 ? NSCursorFrameResizePositionTopLeft : NSCursorFrameResizePositionTopRight;
+        if (kind == 5 || kind == 6) cursor = [NSCursor frameResizeCursorFromPosition:corner inDirections:NSCursorFrameResizeDirectionsAll];
+    }
+#endif
+    if (kind == 7) {
+        if (!hidden) hidden = [[NSCursor alloc] initWithImage:[[NSImage alloc] initWithSize:NSMakeSize(16, 16)] hotSpot:NSZeroPoint];
+        cursor = hidden;
+    }
+    [cursor set];
+    return cursor != nil;
 }
 
 // `ui` does this itself on macOS, and doesn't blur on Windows.

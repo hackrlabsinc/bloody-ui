@@ -1,4 +1,5 @@
-// Starts an interactive window move on Windows, as if the click were on the title bar, and shows Mica.
+// Starts an interactive window move on Windows, as if the click were on the title bar, shows cursors
+// that `ui` doesn't have, and shows Mica.
 #include <stdint.h>
 #include <windows.h>
 #include <dwmapi.h>
@@ -13,10 +14,17 @@ uint64_t bloodyui_begin_window_move(uint64_t host) {
     return PostMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(pointer.x, pointer.y)) != 0;
 }
 
-// Windows has no system cursor for this, so the pointing hand from `ui` stays.
-uint64_t bloodyui_set_hand(uint64_t host, uint64_t kind) {
-    (void)host; (void)kind;
-    return 0;
+// `ui` sets its own cursor again when the pointer moves, so this is called for every frame. Windows has
+// no system cursor for the hands of 1 and 2, so the pointing hand from `ui` stays.
+uint64_t bloodyui_set_cursor_shape(uint64_t host, uint64_t kind) {
+    HWND window = blood_win_hwnd_for_host(host);
+    POINT pointer;
+    if (kind < 3 || kind > 7) return 0;
+    // The pointer can be over another window, which has a cursor of its own.
+    if (!window || !GetCursorPos(&pointer) || (WindowFromPoint(pointer) != window && GetCapture() != window)) return 0;
+    LPCWSTR name = kind == 3 ? IDC_CROSS : kind == 4 ? IDC_SIZEALL : kind == 5 ? IDC_SIZENWSE : IDC_SIZENESW;
+    SetCursor(kind == 7 ? NULL : LoadCursorW(NULL, name));
+    return 1;
 }
 
 // `ui` does this itself on macOS, and doesn't blur on Windows.

@@ -1,8 +1,8 @@
-// Starts an interactive window move, shows a grabbing hand and blurs behind a window on Wayland.
+// Starts an interactive window move, shows cursors that `ui` doesn't have and blurs behind a window on Wayland.
 //
 // `xdg_toplevel.move` needs the window, the seat and the serial of the click, and a cursor needs the
-// pointer and the serial of its entry. `ui` shares none of them (anomalyco/blood#1901) and has no
-// grabbing hand. `ui` calls `wl_proxy_add_listener` for each object, so this file defines that
+// pointer and the serial of its entry. `ui` shares none of them (anomalyco/blood#1901) and has only
+// five cursors. `ui` calls `wl_proxy_add_listener` for each object, so this file defines that
 // function, notes what it needs, and passes the call on to libwayland. A second pointer on the same
 // seat then reports the serials.
 #define _GNU_SOURCE
@@ -27,8 +27,9 @@
 #define XDG_TOPLEVEL_MOVE_OPCODE 5u
 #define GET_POINTER_OPCODE 1u
 #define SET_SHAPE_OPCODE 1u
-#define SHAPE_GRAB 16u
-#define SHAPE_GRABBING 17u
+// The place of one is its number from `Cursor.shape` in window.blood.
+static const uint32_t shapes[] = {0u, 16u /* grab */, 17u /* grabbing */, 8u /* crosshair */, 13u /* move */, 29u /* nwse_resize */, 28u /* nesw_resize */};
+#define HIDDEN 7u
 
 // The part of cursor-shape-v1 used here.
 static const struct wl_interface shape_device_interface;
@@ -80,7 +81,7 @@ static _Thread_local Window *pressed;
 static _Thread_local uint32_t press_serial;
 static _Thread_local Window *entered;
 static _Thread_local uint32_t enter_serial;
-static _Thread_local uint32_t hand; // the shape to show instead of the one from `ui`, or 0
+static _Thread_local uint64_t shown_shape; // the shape to show instead of the one from `ui`, or 0
 // From the registry of the window that is opening.
 static _Thread_local struct wl_proxy *new_shape_manager;
 static _Thread_local Effects *new_effects;
@@ -98,8 +99,13 @@ static Window *window_of(void *owner) {
     return window;
 }
 
-static bool show_hand(void) {
-    if (!entered || !entered->shape_manager || !entered->pointer) return false;
+static bool show_shape(void) {
+    if (!entered || !entered->pointer) return false;
+    if (shown_shape == HIDDEN) {
+        wl_pointer_set_cursor(entered->pointer, enter_serial, NULL, 0, 0);
+        return true;
+    }
+    if (!entered->shape_manager) return false;
     if (!entered->shape_device) {
         struct wl_proxy *manager = entered->shape_manager;
         entered->shape_device = wl_proxy_marshal_flags(
@@ -108,7 +114,7 @@ static bool show_hand(void) {
         if (!entered->shape_device) return false;
     }
     struct wl_proxy *device = entered->shape_device;
-    wl_proxy_marshal_flags(device, SET_SHAPE_OPCODE, NULL, wl_proxy_get_version(device), 0, enter_serial, hand);
+    wl_proxy_marshal_flags(device, SET_SHAPE_OPCODE, NULL, wl_proxy_get_version(device), 0, enter_serial, shapes[shown_shape]);
     return true;
 }
 
@@ -116,7 +122,7 @@ static void on_enter(void *data, struct wl_pointer *pointer, uint32_t serial, st
     (void)pointer; (void)surface; (void)x; (void)y;
     entered = data;
     enter_serial = serial;
-    if (hand) show_hand();
+    if (shown_shape) show_shape();
 }
 static void on_leave(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface) {
     (void)pointer; (void)serial; (void)surface;
@@ -292,12 +298,11 @@ uint64_t bloodyui_begin_window_move(uint64_t host) {
     return 1;
 }
 
-uint64_t bloodyui_set_hand(uint64_t host, uint64_t kind) {
+uint64_t bloodyui_set_cursor_shape(uint64_t host, uint64_t kind) {
     (void)host; // the pointer is in one window at a time
-    uint32_t shape = kind == 0 ? 0 : kind == 1 ? SHAPE_GRAB : SHAPE_GRABBING;
-    if (shape == hand) return 1;
-    hand = shape;
-    return hand == 0 || show_hand();
+    if (kind > HIDDEN || kind == shown_shape) return kind <= HIDDEN;
+    shown_shape = kind;
+    return kind == 0 || show_shape();
 }
 #else
 bool bloodyui_wayland_can_blur(void *surface) {
@@ -309,7 +314,7 @@ void bloodyui_wayland_set_blur(void *surface, const BlurRect *rects, uint32_t co
     (void)surface; (void)rects; (void)count;
 }
 
-uint64_t bloodyui_set_hand(uint64_t host, uint64_t kind) {
+uint64_t bloodyui_set_cursor_shape(uint64_t host, uint64_t kind) {
     (void)host; (void)kind;
     return 0;
 }

@@ -11,8 +11,8 @@ priv const DRAG_MARKER: str = "bloodyui-window-drag"
 pub extern service NativeHost {
     /// Moves the window with the pointer.
     priv fn begin_move(host: u64) -> u64 = "bloodyui_begin_window_move"
-    /// Shows an open hand for 1 and a closed one for 2, over the cursor that `ui` set. 0 stops.
-    priv fn set_hand(host: u64, kind: u64) -> u64 = "bloodyui_set_hand"
+    /// Shows the cursor that `Cursor.shape` numbers over the one that `ui` set. 0 stops.
+    priv fn set_shape(host: u64, kind: u64) -> u64 = "bloodyui_set_cursor_shape"
     /// Blurs behind the frosted boxes of the next frame on Linux, whose overlays have `count` boxes
     /// after `first` others. `ui` does it on macOS, and Windows has no blur.
     priv fn set_blur(first: u64, count: u64) -> u64 = "bloodyui_set_blur"

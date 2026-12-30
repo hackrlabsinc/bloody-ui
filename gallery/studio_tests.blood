@@ -213,6 +213,27 @@ test "an image viewer zooms at the pointer and moves its picture" {
     assert s.studio.viewer.screen_rect().x < start.x - 40.0
 }
 
+test "a tool over an image viewer picks how the pointer looks" {
+    let s = State {}
+    s.studio.is_canvas = true
+    let scene = open_page(mut s, .ImageViewer)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    let (x, y) = middle_of(scene, on_page(.ImageViewer, ["frame", "viewer"]))
+    send(mut scene, mut s, .Move { x, y })
+    assert bloodyui.cursor(scene) == .Crosshair
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: 4.0, y: 4.0 })
+    assert bloodyui.cursor(scene) == .Crosshair
+    send(mut scene, mut s, .Up { x: 4.0, y: 4.0 })
+    send(mut scene, mut s, .Move { x: 4.0, y: 4.0 })
+    assert bloodyui.cursor(scene) != .Crosshair
+    s.studio.viewer.hold_space(true)
+    send(mut scene, mut s, .Move { x, y })
+    step(mut scene, s)
+    assert bloodyui.cursor(scene) == .Grab
+}
+
 /// The middle of a row of the tree.
 fn album_row(scene: ui.Scene<Msg>, row: f32) -> (f32, f32) {
     let .Some(rect) = scene.rect_of(on_page(.Tree, ["frame", "albums"])) else { assert false; return (0.0, 0.0) }

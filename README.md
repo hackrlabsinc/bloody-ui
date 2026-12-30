@@ -37,7 +37,7 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 - a scrollbar you can drag, in every `scroll_area`. It shows while the pointer is over the area, brightens as the pointer gets closer and never moves the content
 - moving the window by dragging a `window_drag_area`, such as your app's header
 - the pulse and the light on every `skeleton`
-- a grabbing hand over the grips of a data table, on Wayland and macOS
+- a grabbing hand over the grips of a data table, on Wayland and macOS, and the looks that tools of an `image_viewer` pick
 - the fade at the edge of a `fading_text` that has too little room, and the movement that shows the rest of it
 
 `bloodyui.run` needs `bloodyui.NativeHost` next to `ui.WindowHost` in your `provide` block, and your `package.blood` needs `allow_ffi: true` on the `bloodyui` dependency. Dragging the window works on Wayland, macOS and Windows. On X11, use the window manager's title bar.
@@ -205,7 +205,9 @@ Keep a `PhotoGridState` and pass each `PhotoGridEvent` to its `update` with the 
 
 A picture can consist of several uploaded images, each with the `area` it covers in pixels of the picture. Draw a small version of all of it first and sharp parts on top. `visible_part` and `ratio` tell which parts, and how sharp. Set `device_scale` to `pixels_per_point(window)`, so that 1:1 is exact on every display.
 
-For tools, set `has_tool`. The left button then sends `Pointer` events in pixels of the picture, and Space or the middle button moves it. Draw the tool in the `overlay` function, where `ViewerSpace.to_view` places a pixel of the picture. Whatever takes a click there gets it before the viewer.
+For tools, set `has_tool`. The left button then sends `Pointer` events in pixels of the picture, and Space or the middle button moves it. Draw the tool in the `overlay` function, where `ViewerSpace.to_view` places a pixel of the picture. Whatever takes a click there gets it before the viewer. `cursor` picks how the pointer looks, such as `.Some(.Crosshair)`, or `.Some(.Hidden)` for a brush whose outline your app draws. X11 only has near looks for most of them.
+
+For an editor, set `is_free`. The picture can then go anywhere, as long as a strip of it stays in view, and get smaller than in `Fit`. `space_now` returns the `ViewerSpace` of the last frame, to convert points while your app handles events.
 
 ## Histogram, curves and colors
 

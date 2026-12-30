@@ -71,6 +71,45 @@ test "a picture stops at its edges, and an app can show any part" {
     assert is_close(s.visible_part().x, 2400.0)
 }
 
+test "a free picture goes anywhere, but a strip of it stays" {
+    let o = ViewerOptions { picture: TEST_PICTURE, is_free: true }
+    let s = test_viewer(o)
+    s.update(.PanBy { dx: -40.0, dy: 25.0 }, o)
+    draw_test_viewer(s, o)
+    assert s.space_now().rect == (ui.Rect { x: 40.0, y: 25.0, w: 600.0, h: 400.0 })
+    assert is_close(s.corner().x, 100.0) && is_close(s.ratio(), 0.2)
+    s.update(.PanBy { dx: 9000.0, dy: -9000.0 }, o)
+    let rect = s.space_with(o).rect
+    assert is_close(rect.x, 48.0 - 600.0) && is_close(rect.y, 500.0 - 48.0)
+    s.set_zoom(.Fit)
+    draw_test_viewer(s, o)
+    assert s.space_now().rect == (ui.Rect { x: 0.0, y: 50.0, w: 600.0, h: 400.0 })
+}
+
+test "a free picture zooms out below fit, and keeps the pixel under the pointer" {
+    let o = ViewerOptions { picture: TEST_PICTURE, is_free: true, max_ratio: 64.0 }
+    let s = test_viewer(o)
+    let (px, py) = s.space_now().to_picture(500.0, 400.0)
+    for factor in [0.5f32, 0.5, 8.0, 3.0, 0.2] {
+        s.update(.ZoomAt { x: 500.0, y: 400.0, factor }, o)
+        draw_test_viewer(s, o)
+        let at = s.space_now().to_view(px, py)
+        assert std.f32.abs(at.x - 500.0) < 2.0 && std.f32.abs(at.y - 400.0) < 2.0
+    }
+    for _ in 0..40 { s.update(.ZoomAt { x: 300.0, y: 250.0, factor: 0.5 }, o) }
+    assert is_close(s.space_with(o).scale * 100.0, 1.0)
+    for _ in 0..40 { s.update(.ZoomAt { x: 300.0, y: 250.0, factor: 2.0 }, o) }
+    assert s.zoom == .Ratio(64.0)
+}
+
+test "a smallest zoom also works for a picture that stays centered" {
+    let o = ViewerOptions { picture: TEST_PICTURE, min_ratio: 0.1 }
+    let s = test_viewer(o)
+    for _ in 0..9 { s.update(.ZoomAt { x: 0.0, y: 0.0, factor: 0.5 }, o) }
+    draw_test_viewer(s, o)
+    assert s.space_now().rect == (ui.Rect { x: 150.0, y: 150.0, w: 300.0, h: 200.0 })
+}
+
 test "a viewer that ignores the wheel still zooms with Ctrl or ⌘" {
     let o = ViewerOptions { picture: TEST_PICTURE, ignores_wheel: true, wheel_pans: true, has_wheel_tool: true }
     let s = test_viewer(o)

@@ -14,6 +14,17 @@ pub enum Cursor {
     Resize
     /// Arrows up and down, over an edge that resizes.
     ResizeRow
+    /// Arrows from the top left to the bottom right, over a corner. X11 shows `Resize`, and so does
+    /// macOS before version 15.
+    ResizeFalling
+    /// Arrows from the bottom left to the top right, over a corner, like `ResizeFalling`.
+    ResizeRising
+    /// Two thin lines that cross, for precise tools. X11 shows an arrow.
+    Crosshair
+    /// Arrows in all directions. macOS shows an open hand, and X11 the pointing one.
+    Move
+    /// Nothing, for tools that draw their own outline at the pointer. X11 shows an arrow.
+    Hidden
 }
 
 /// `run` finds what can be dragged, and whether something is, by these keys.
@@ -23,11 +34,44 @@ const RESIZE_MARKER: str = "bloodyui-resize"
 const RESIZING_MARKER: str = "bloodyui-resizing"
 const RESIZE_ROW_MARKER: str = "bloodyui-resize-row"
 const RESIZING_ROW_MARKER: str = "bloodyui-resizing-row"
+/// Next to a `CURSOR_MARKERS` node while the pointer is held there, wherever it goes.
+priv const HELD_CURSOR_MARKER: str = "bloodyui-cursor-held"
+
+/// A control picks any look for the pointer with a node called like one of these.
+priv const CURSOR_MARKERS: [(str, Cursor); 12] = [
+    ("bloodyui-cursor-default", .Default), ("bloodyui-cursor-pointer", .Pointer), ("bloodyui-cursor-text", .Text), ("bloodyui-cursor-grab", .Grab)
+    ("bloodyui-cursor-grabbing", .Grabbing), ("bloodyui-cursor-resize", .Resize), ("bloodyui-cursor-resize-row", .ResizeRow)
+    ("bloodyui-cursor-resize-falling", .ResizeFalling), ("bloodyui-cursor-resize-rising", .ResizeRising)
+    ("bloodyui-cursor-crosshair", .Crosshair), ("bloodyui-cursor-move", .Move), ("bloodyui-cursor-hidden", .Hidden)
+]
+
+/// Shows `cursor` over the control that is open now, and everywhere while `is_held`.
+fn mark_cursor<Msg>(mut v: ui.View<Msg>, cursor: Cursor, is_held: bool) {
+    for (marker, looks) in CURSOR_MARKERS { if looks == cursor { v.spacer(marker, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) } }
+    if is_held { v.spacer(HELD_CURSOR_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
+}
+
+/// What `mark_cursor` picked for the control that holds the pointer, or for the one under it.
+priv fn marked_cursor<Msg>(scene: ui.Scene<Msg>) -> Option<Cursor> {
+    let decl = scene.slab.v.decl
+    let control = scene.hovered()
+    for i in 0..decl.id.len() {
+        let parent = decl.parent[i].to_u64()
+        if parent < i && decl.id[i] == decl.id[parent].child(HELD_CURSOR_MARKER) { control = decl.id[parent] }
+    }
+    for i in 0..decl.id.len() {
+        let parent = decl.parent[i].to_u64()
+        if parent >= i || decl.id[parent] != control { continue }
+        for (marker, looks) in CURSOR_MARKERS { if decl.id[i] == control.child(marker) { return .Some(looks) } }
+    }
+    .None
+}
 
 /// The pointer shape for the control under the pointer in `scene`: an I-beam over a text field, a
 /// hand over any other enabled control and an arrow elsewhere. A clickable node marked
 /// `decorative`, such as the area around a dialog, keeps the arrow.
 pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> Cursor {
+    if marked_cursor(scene) is .Some(marked) { return marked }
     if has_marker(scene, RESIZING_MARKER, .None) || has_marker(scene, RESIZE_MARKER, .Some(scene.hovered())) { return .Resize }
     if has_marker(scene, RESIZING_ROW_MARKER, .None) || has_marker(scene, RESIZE_ROW_MARKER, .Some(scene.hovered())) { return .ResizeRow }
     if has_marker(scene, TEXT_AREA_NODE, .Some(scene.hovered())) { return .Text }
@@ -81,12 +125,31 @@ priv fn is_inside<Msg>(scene: ui.Scene<Msg>, row: u64, outer: ui.Id) -> bool {
 
 /// Shows `next` in `window` instead of `shown`.
 priv fn show_cursor(mut window: ui.Window, shown: Cursor, next: Cursor) needs { ui.WindowHost, NativeHost } {
-    let kind: u64 = match next { .Grab => 1, .Grabbing => 2, _ => 0 }
-    let had_hand = shown == .Grab || shown == .Grabbing
-    // `ui` skips a cursor it already set, so another one goes first to replace the hand.
-    if had_hand && kind == 0 { let _ = window.set_cursor(.ResizeNS) }
-    let _ = window.set_cursor(match next { .Default => .Default, .Text => .Text, .Resize => .ResizeEW, .ResizeRow => .ResizeNS, _ => .Pointer })
-    if kind != 0 || had_hand { let _ = NativeHost.set_hand(window.core.host_handle(), kind) }
+    let (kind, had_shape) = (next.shape(), shown.shape() != 0)
+    // `ui` skips a cursor it already set, so another one goes first to replace the shape.
+    if had_shape && kind == 0 { let _ = window.set_cursor(if next == .ResizeRow { .Text } else { .ResizeNS }) }
+    let _ = window.set_cursor(match next {
+        .Default | .Crosshair | .Hidden => .Default
+        .Text => .Text
+        .Resize | .ResizeFalling | .ResizeRising => .ResizeEW
+        .ResizeRow => .ResizeNS
+        .Pointer | .Grab | .Grabbing | .Move => .Pointer
+    })
+    if kind != 0 || had_shape { let _ = NativeHost.set_shape(window.core.host_handle(), kind) }
+}
+
+/// The number of a cursor that `ui` doesn't have, for `NativeHost.set_shape`.
+priv fn Cursor.shape(cursor: Cursor) -> u64 {
+    match cursor {
+        .Default | .Pointer | .Text | .Resize | .ResizeRow => 0
+        .Grab => 1
+        .Grabbing => 2
+        .Crosshair => 3
+        .Move => 4
+        .ResizeFalling => 5
+        .ResizeRising => 6
+        .Hidden => 7
+    }
 }
 
 /// Has the next frame blur the page behind its frosted boxes, if there are any.

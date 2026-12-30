@@ -10,6 +10,7 @@ pub enum StudioMsg {
     Recent(bloodyui.PhotoGridEvent)
     Viewer(bloodyui.ViewerEvent)
     Zoom(bloodyui.ViewerZoom)
+    ViewerMode(u64)
     OpenMenu(ui.Rect)
     OpenContext { x: f32, y: f32 }
     Menu(bloodyui.MenuEvent)
@@ -46,6 +47,8 @@ pub struct Studio {
     /// The photo that was opened last.
     pub opened: Option<u64> = .None
     pub viewer: bloodyui.ImageViewerState = bloodyui.ImageViewerState {}
+    /// Whether the picture can go anywhere, with a tool for the left button.
+    pub is_canvas: bool = false
     pub landscape: ui.ImageId = ui.ImageId.none()
     pub device_scale: f32 = 1.0
     /// The pixel of the landscape under the pointer.
@@ -101,6 +104,10 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
             s.viewer.update(event, viewer_options(s))
         }
         .Zoom(zoom) => s.viewer.set_zoom(zoom)
+        .ViewerMode(index) => {
+            s.is_canvas = index == 1
+            s.viewer.set_zoom(.Fit)
+        }
         .OpenMenu(rect) => s.menu.open_under(rect)
         .OpenContext { x, y } => s.menu.open_at(x, y)
         .Menu(event) => s.menu.update(event, photo_menu(), mut cmds)
@@ -320,7 +327,10 @@ fn blend(from: [f32; 3], to: [f32; 3], share: f32) -> [f32; 3] {
 }
 
 fn viewer_options(s: Studio) -> bloodyui.ViewerOptions {
-    bloodyui.ViewerOptions { label: "Hills at dusk", picture: LANDSCAPE, device_scale: s.device_scale, pad: 16.0 }
+    bloodyui.ViewerOptions {
+        label: "Hills at dusk", picture: LANDSCAPE, device_scale: s.device_scale, pad: 16.0
+        is_free: s.is_canvas, has_tool: s.is_canvas, wheel_pans: s.is_canvas, cursor: .Some(.Crosshair), max_ratio: 64.0
+    }
 }
 
 const VIEWER_FRAME: bloodyui.Class = bloodyui.css("w-full h-[440px] rounded-xl border bg-sidebar overflow-hidden")
@@ -338,6 +348,8 @@ fn draw_image_viewer_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         v.spacer("room", .Fill, .Fixed { pt: 0.0 })
         let at = if s.pointed is .Some((x, y)) { "${x.to_i64()}, ${y.to_i64()}" } else { "" }
         bloodyui.text(mut v, t, "at", at, POINTED)
+        let modes = [bloodyui.Segment { label: "Photo" }, bloodyui.Segment { label: "Canvas" }]
+        bloodyui.segmented(mut v, t, "mode", "Mode", modes, if s.is_canvas { 1 } else { 0 }, bloodyui.SegmentedOptions {}) { index => .Studio(.ViewerMode(index)) }
     }
     v.col("frame", frame) { mut v =>
         let images = [bloodyui.ViewerImage { image: s.landscape, area: ui.Rect { x: 0.0, y: 0.0, w: LANDSCAPE.w, h: LANDSCAPE.h } }]
