@@ -1,0 +1,780 @@
+/// The layers of a document, with groups, thumbnails, masks and eyes.
+namespace bloodyui
+
+/// One row of a `layer_list`. A list takes all of its items in the order they show when every group is
+/// open, from the front of the picture to the back, so what is in a group follows it.
+pub struct LayerItem {
+    /// Names it in events, and stays the same when the items change.
+    pub id: u64
+    pub label: str
+    /// How many groups it is in.
+    pub depth: u64 = 0
+    /// A small text under the label, such as the blend mode, or after it in a compact list.
+    pub detail: str = ""
+    /// The picture of the layer, in the shape of `LayerListOptions.thumbnail`.
+    pub thumbnail: Option<ui.ImageId> = .None
+    pub mask_thumbnail: Option<ui.ImageId> = .None
+    /// Shows in a compact list, and instead of a thumbnail, such as for text and groups.
+    pub icon: Option<Icon> = .None
+    pub is_visible: bool = true
+    pub is_locked: bool = false
+    /// Whether it only shows where the layer below does.
+    pub is_clipped: bool = false
+    /// A color label.
+    pub color: Option<ui.Color> = .None
+    /// Whether it is a group, which can be empty.
+    pub has_children: bool = false
+    /// Whether tools change its mask instead of its content.
+    pub is_mask_active: bool = false
+}
+
+impl Nested for LayerItem {
+    fn own_id(item: LayerItem) -> u64 { item.id }
+    fn level(item: LayerItem) -> u64 { item.depth }
+    fn is_parent(item: LayerItem) -> bool { item.has_children }
+}
+
+@derive(Copy)
+pub struct LayerListOptions {
+    /// Whether its rows are low and have no thumbnails.
+    pub is_compact: bool = false
+    /// 44 points by default, and 26 in a compact list.
+    pub row_height: Option<f32> = .None
+    pub thumbnail: ui.Size = ui.Size { w: 32.0, h: 32.0 }
+}
+
+priv fn LayerListOptions.height(o: LayerListOptions) -> f32 { o.row_height ?? (if o.is_compact { 26.0 } else { 44.0 }) }
+
+/// A place between the items of a `layer_list`.
+@derive(Copy, Eq, Show)
+pub struct LayerPlace {
+    /// The group it is in, or `None` at the top level.
+    pub parent: Option<u64> = .None
+    /// The item in that group that comes right after it, or `None` at the group's end. It is never one
+    /// of the items that move.
+    pub before: Option<u64> = .None
+}
+
+/// How a click changes the selection.
+@derive(Copy, Eq, Show)
+pub enum LayerPick {
+    /// Only this layer, from then on.
+    Only
+    /// Adds it, or takes it away.
+    Toggle
+    /// Everything from the last one that was picked.
+    Range
+}
+
+/// What a `layer_list` reports. Pass each one to `LayerListState.update`. The app itself applies those
+/// that change a layer.
+pub enum LayerEvent {
+    Select { id: u64, pick: LayerPick }
+    /// A click below the last row, which selects nothing.
+    Clear
+    /// A click on the thumbnail of the content, which also selects the layer.
+    PickContent(u64)
+    /// A click on the thumbnail of the mask, which also selects the layer.
+    PickMask(u64)
+    /// A double-click beside the name, or Enter.
+    Open(u64)
+    /// Opens a group, or closes it.
+    Toggle(u64)
+    /// A click on an eye, or a drag over several.
+    SetVisible { ids: Vec<u64>, is_visible: bool }
+    /// A click on an eye with Alt, to see only this layer.
+    Solo(u64)
+    Renamed { id: u64, name: str }
+    /// The selected layers were dropped at a place that they aren't in already. `ids` are in the order
+    /// of the list, without those in a group that also moves.
+    Moved { ids: Vec<u64>, place: LayerPlace }
+    /// A right click, at a point in the window. It selects a layer that wasn't selected.
+    Menu { id: u64, x: f32, y: f32 }
+    StartRename(u64)
+    EditName(ui.FieldChange)
+    /// Stops renaming without a change.
+    CloseRename { refocuses: bool }
+    /// The held layers moved to a point in the window.
+    DragTo { x: f32, y: f32 }
+    DragEnd
+    Hover(Option<u64>)
+    ScrollTo(f32)
+    /// The scrollbar was grabbed after scrolling this far.
+    GrabAt(f32)
+    /// A click gave it keyboard focus.
+    Focus
+}
+
+/// What the list drew last.
+@derive(Copy)
+priv struct LayerView {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    room: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+    row_height: f32 = 44.0
+    top: f32 = 0.0
+    /// The item to scroll to in the next frame.
+    reveal: Option<u64> = .None
+}
+
+@derive(Copy)
+priv enum LayerHold {
+    /// A click on one of several selected layers picks it only once the button is up, because it can
+    /// also start to drag them all.
+    Layer { id: u64, picks_on_lift: bool }
+    /// A drag over eyes, which gives all of them the same state. `row` is the last one it reached.
+    Eyes { row: u64, is_visible: bool }
+}
+
+/// What the pointer went down on, and where in the list.
+@derive(Copy)
+priv struct LayerPress { hold: LayerHold, x: f32, y: f32 }
+
+/// Where the held layers would go. `is_on_group` is for the middle of a group's row, not between rows.
+@derive(Copy)
+priv struct LayerTarget { place: LayerPlace, is_on_group: bool }
+
+/// The selection, the open groups and the scroll position of a `layer_list`, which the app keeps.
+pub struct LayerListState {
+    /// The selected layers, in the order they were picked. `select` replaces them.
+    pub selected: Vec<u64> = []
+    /// The layer that was picked last, from which the arrow keys move.
+    pub active: Option<u64> = .None
+    /// Where a range starts.
+    anchor: Option<u64> = .None
+    open: Set<u64> = new_id_set()
+    hovered: Option<u64> = .None
+    /// Where the held layers are in the window, and where they would go.
+    drag: Option<ui.canvas.Pt> = .None
+    target: Option<LayerTarget> = .None
+    renaming: Option<u64> = .None
+    name: ui.TextField = ui.TextField {}
+    /// How far it had scrolled when the scrollbar was grabbed.
+    grabbed: f32 = 0.0
+    view: std.cell.Cell<LayerView> = new_layer_view()
+    /// The press isn't part of any event, because the app only needs to know what came of it.
+    press: std.cell.Cell<Option<LayerPress>> = new_layer_press()
+}
+
+priv fn new_layer_view() -> std.cell.Cell<LayerView> { std.cell.Cell.new(LayerView {}) }
+priv fn new_layer_press() -> std.cell.Cell<Option<LayerPress>> { std.cell.Cell.new<Option<LayerPress>>(.None) }
+
+pub fn LayerListState.is_selected(s: LayerListState, id: u64) -> bool { s.selected.contains(id) }
+
+/// Selects exactly `ids`, of which the last one is active. It doesn't scroll.
+pub fn LayerListState.select(mut s: LayerListState, ids: [u64]) {
+    s.selected = ids.to_vec()
+    s.active = if ids.len() > 0 { .Some(ids[ids.len() - 1]) } else { .None }
+    s.anchor = s.active
+}
+
+pub fn LayerListState.is_open(s: LayerListState, id: u64) -> bool { s.open.contains(id) }
+
+pub fn LayerListState.set_open(mut s: LayerListState, id: u64, is_open: bool) {
+    let _ = if is_open { s.open.insert(id) } else { s.open.remove(id) }
+}
+
+/// Opens every group that a layer is in and scrolls to it.
+pub fn LayerListState.reveal(mut s: LayerListState, items: [LayerItem], id: u64) {
+    let .Some(index) = nested_index(items, id) else { return }
+    let at = index
+    while parent_of(items, at) is .Some(parent) {
+        s.set_open(items[parent].id, true)
+        at = parent
+    }
+    s.scroll_to(id)
+}
+
+priv fn LayerListState.scroll_to(s: LayerListState, id: u64) { s.view.set(LayerView { reveal: .Some(id), ..s.view.get() }) }
+
+/// Edits the name of a layer in place. `list` is the id of the `layer_list`, for keyboard focus.
+pub fn LayerListState.start_rename<Msg>(mut s: LayerListState, items: [LayerItem], id: u64, list: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    let .Some(index) = nested_index(items, id) else { return }
+    s.reveal(items, id)
+    s.drag = .None
+    s.renaming = .Some(id)
+    s.name = ui.TextField {}
+    s.name.set(items[index].label)
+    s.name.select_all()
+    cmds.focus(list.child("above").child("strip").index(id).child("parts").child("name"))
+}
+
+/// The selected layers in the order of the list, without those in a group that is selected too.
+pub fn LayerListState.selected_roots(s: LayerListState, items: [LayerItem]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let inside: Option<u64> = .None
+    for item in items {
+        if inside is .Some(depth) && item.depth > depth { continue }
+        let is_root = s.is_selected(item.id)
+        if is_root { out.push(item.id) }
+        inside = if is_root { .Some(item.depth) } else { .None }
+    }
+    out
+}
+
+/// Where something dropped at a point in the window would go, such as a picture from elsewhere. In the
+/// middle of a group's row, that is the start of the group. Between two rows at different depths, how
+/// far to the right the point is decides.
+pub fn LayerListState.place_at(s: LayerListState, items: [LayerItem], x: f32, y: f32) -> Option<LayerPlace> {
+    let view = s.view.get()
+    if x < view.x || x >= view.x + view.room.w || y < view.y || y >= view.y + view.room.h { return .None }
+    .Some(target_at(items, shown_items(items, s.open), s.open, x - view.x, (y - view.y + view.top) / view.row_height, []).place)
+}
+
+/// The place at `rows` rows from the top, for layers that move from `moving`.
+fn target_at(items: [LayerItem], shown: [u64], open: Set<u64>, x: f32, rows: f32, moving: [u64]) -> LayerTarget {
+    if shown.len() == 0 { return LayerTarget { place: LayerPlace {}, is_on_group: false } }
+    let at = positive(rows).to_u64()
+    let part = rows - at.to_f32()
+    if at < shown.len() && items[shown[at]].has_children && part >= 0.25 && part < 0.75 {
+        return LayerTarget { place: start_of(items, shown[at], moving), is_on_group: true }
+    }
+    LayerTarget { place: place_between(items, shown, open, x, if part >= 0.5 { at + 1 } else { at }, moving), is_on_group: false }
+}
+
+/// The place above the row `below`.
+priv fn place_between(items: [LayerItem], shown: [u64], open: Set<u64>, x: f32, below: u64, moving: [u64]) -> LayerPlace {
+    if below == 0 { return LayerPlace { before: next_sibling(items, 0, 0, moving) } }
+    let above = shown[if below < shown.len() { below - 1 } else { shown.len() - 1 }]
+    // The start of an open group comes right after it.
+    if items[above].has_children && open.contains(items[above].id) { return start_of(items, above, moving) }
+    let deepest = items[above].depth
+    let least_depth = if below < shown.len() { items[shown[below]].depth } else { 0 }
+    let wanted = positive((x - LAYER_START) / LAYER_INDENT).to_u64()
+    let depth = if wanted < least_depth { least_depth } else if wanted > deepest { deepest } else { wanted }
+    let near = above
+    while items[near].depth > depth { near = parent_of(items, near) ?? 0 }
+    let parent: Option<u64> = if parent_of(items, near) is .Some(index) { .Some(items[index].id) } else { .None }
+    LayerPlace { parent, before: next_sibling(items, end_of(items, near), depth, moving) }
+}
+
+/// The start of the group at `index`.
+priv fn start_of(items: [LayerItem], index: u64, moving: [u64]) -> LayerPlace {
+    LayerPlace { parent: .Some(items[index].id), before: next_sibling(items, index + 1, items[index].depth + 1, moving) }
+}
+
+priv fn has_id(ids: [u64], id: u64) -> bool {
+    for other in ids { if other == id { return true } }
+    false
+}
+
+/// One past the item at `index` and everything in it.
+fn end_of(items: [LayerItem], index: u64) -> u64 {
+    let end = index + 1
+    while end < items.len() && items[end].depth > items[index].depth { end += 1 }
+    end
+}
+
+/// The first item from `start` on in the same group at `depth` that isn't about to move.
+priv fn next_sibling(items: [LayerItem], start: u64, depth: u64, moving: [u64]) -> Option<u64> {
+    let at = start
+    while at < items.len() && items[at].depth >= depth {
+        if items[at].depth == depth && !has_id(moving, items[at].id) { return .Some(items[at].id) }
+        at += 1
+    }
+    .None
+}
+
+/// Whether `ids` can go to `place`: not into themselves, and not where they are.
+fn can_move(items: [LayerItem], ids: [u64], place: LayerPlace) -> bool {
+    if ids.len() == 0 { return false }
+    let group: Option<u64> = if place.parent is .Some(id) { nested_index(items, id) } else { .None }
+    let around = group
+    while around is .Some(index) {
+        if has_id(ids, items[index].id) { return false }
+        around = parent_of(items, index)
+    }
+    // The items of the group as they are, and as they would be.
+    let (now, next): (Vec<u64>, Vec<u64>) = ([], [])
+    let depth = if group is .Some(index) { items[index].depth + 1 } else { 0 }
+    let start = if group is .Some(index) { index + 1 } else { 0 }
+    for i in start..(if group is .Some(index) { end_of(items, index) } else { items.len() }) {
+        if items[i].depth != depth { continue }
+        if place.before == .Some(items[i].id) { for id in ids { next.push(id) } }
+        now.push(items[i].id)
+        if !has_id(ids, items[i].id) { next.push(items[i].id) }
+    }
+    if place.before is .None { for id in ids { next.push(id) } }
+    now != next
+}
+
+/// Applies `event`, and returns whether the selection changed. `items` are the ones the list draws, and
+/// `list` is its id, for keyboard focus.
+pub fn LayerListState.update<Msg>(mut s: LayerListState, move event: LayerEvent, items: [LayerItem], list: ui.Id, mut cmds: ui.Cmds<Msg>) -> bool {
+    let view = s.view.get()
+    match move event {
+        .Select { id, pick } => {
+            s.scroll_to(id)
+            return match pick { .Only => s.pick(id), .Toggle => s.flip(id), .Range => s.extend_to(items, id) }
+        }
+        .Clear => {
+            let had_some = s.selected.len() > 0
+            s.select([])
+            return had_some
+        }
+        .PickContent(id) | .PickMask(id) | .Menu { id, .. } => return if s.is_selected(id) { s.activate(id) } else { s.pick(id) }
+        .Open(id) => return s.pick(id)
+        .Toggle(id) => return s.toggle(items, id)
+        .Renamed { .. } => {
+            s.renaming = .None
+            cmds.focus(list)
+        }
+        .StartRename(id) => s.start_rename(items, id, list, mut cmds)
+        .EditName(change) => { let _ = s.name.apply_change(change) }
+        .CloseRename { refocuses } => {
+            s.renaming = .None
+            if refocuses { cmds.focus(list) }
+        }
+        .DragTo { x, y } => {
+            s.drag = .Some(ui.canvas.Pt { x, y })
+            let top = positive(view.top + edge_pull(y, view.y, view.room.h, view.row_height * 0.5))
+            s.view.set(LayerView { top, ..view })
+            let moving = s.selected_roots(items)
+            let is_inside = x >= view.x && x < view.x + view.room.w
+            let target = target_at(items, shown_items(items, s.open), s.open, x - view.x, (y - view.y + top) / view.row_height, moving)
+            s.target = if is_inside && can_move(items, moving, target.place) { .Some(target) } else { .None }
+        }
+        .Moved { .. } | .DragEnd => {
+            s.drag = .None
+            s.target = .None
+        }
+        .Hover(id) => s.hovered = id
+        .ScrollTo(top) => s.view.set(LayerView { top, reveal: .None, ..view })
+        .GrabAt(top) => {
+            s.grabbed = top
+            s.view.set(LayerView { top, reveal: .None, ..view })
+        }
+        .SetVisible { .. } | .Solo(_) | .Focus => ()
+    }
+    false
+}
+
+priv fn LayerListState.activate(mut s: LayerListState, id: u64) -> bool {
+    let is_new = s.active != .Some(id)
+    s.active = .Some(id)
+    is_new
+}
+
+/// Selects one layer and nothing else.
+priv fn LayerListState.pick(mut s: LayerListState, id: u64) -> bool {
+    let is_new = s.active != .Some(id) || s.selected.len() != 1 || !s.is_selected(id)
+    s.select([id])
+    is_new
+}
+
+priv fn LayerListState.flip(mut s: LayerListState, id: u64) -> bool {
+    let others = [other for other in s.selected if other != id]
+    if others.len() == s.selected.len() { others.push(id) }
+    s.selected = move others
+    s.active = .Some(id)
+    s.anchor = .Some(id)
+    true
+}
+
+/// Selects the rows from the anchor to a layer.
+priv fn LayerListState.extend_to(mut s: LayerListState, items: [LayerItem], id: u64) -> bool {
+    let shown = shown_items(items, s.open)
+    let (from, to): (Option<u64>, Option<u64>) = (.None, .None)
+    for row in 0..shown.len() {
+        if s.anchor == .Some(items[shown[row]].id) { from = .Some(row) }
+        if items[shown[row]].id == id { to = .Some(row) }
+    }
+    let (.Some(start), .Some(end)) = (from, to) else { return s.pick(id) }
+    let ids: Vec<u64> = []
+    for row in (if start < end { start } else { end })..(if start < end { end } else { start }) + 1 { ids.push(items[shown[row]].id) }
+    let is_new = ids != s.selected
+    s.selected = move ids
+    s.active = .Some(id)
+    is_new
+}
+
+fn LayerListState.toggle(mut s: LayerListState, items: [LayerItem], id: u64) -> bool {
+    let opens = !s.is_open(id)
+    s.set_open(id, opens)
+    let .Some(index) = nested_index(items, id) else { return false }
+    if opens { return false }
+    // What was selected in a closed group can't be seen, so the group itself takes over.
+    let inside: Vec<u64> = []
+    for i in index + 1..end_of(items, index) { inside.push(items[i].id) }
+    let kept = [other for other in s.selected if !inside.contains(other)]
+    if kept.len() == s.selected.len() { return false }
+    if !kept.contains(id) { kept.push(id) }
+    s.select(kept)
+    true
+}
+
+/// The width of the column of eyes.
+priv const LAYER_EYE: f32 = 30.0
+/// Where a row that isn't in a group starts.
+priv const LAYER_START: f32 = 32.0
+priv const LAYER_INDENT: f32 = 14.0
+priv const LAYER_CHEVRON: f32 = 14.0
+priv const LAYER_GAP: f32 = 8.0
+/// How close a click has to be to a chevron.
+priv const LAYER_REACH: f32 = 4.0
+
+/// Where the parts of a row start, from the left of the list.
+@derive(Copy)
+priv struct LayerColumns { chevron: f32, clip: f32, thumbnail: f32, mask: f32, name: f32 }
+
+priv fn LayerColumns.of(item: LayerItem, has_levels: bool, o: LayerListOptions) -> LayerColumns {
+    let chevron = LAYER_START + item.depth.to_f32() * LAYER_INDENT
+    let clip = chevron + (if has_levels { LAYER_CHEVRON + 4.0 } else { 0.0 })
+    let thumbnail = clip + (if item.is_clipped { LAYER_CHEVRON + 4.0 } else { 0.0 })
+    if o.is_compact {
+        let name = thumbnail + (if item.icon is .Some(_) { 15.0 + 6.0 } else { 0.0 })
+        return LayerColumns { chevron, clip, thumbnail, mask: name, name }
+    }
+    let mask = thumbnail + o.thumbnail.w + LAYER_GAP
+    LayerColumns { chevron, clip, thumbnail, mask, name: if item.mask_thumbnail is .Some(_) { mask + o.thumbnail.w + LAYER_GAP } else { mask } }
+}
+
+priv const LAYER_LABEL: Class = css("text-[13px] text-foreground/80")
+priv const LAYER_LABEL_ACTIVE: Class = css("text-[13px] text-foreground")
+priv const LAYER_DETAIL: Class = css("text-[11px] text-muted-foreground")
+
+/// The layers of a document. Drag a layer to move it, and down the eyes to switch several. The arrow
+/// keys move and open, Shift extends the selection, Enter opens and F2 renames. Delete is for the app.
+/// It fills its parent, and draws only the rows in view.
+pub fn layer_list<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, items: [LayerItem], options: LayerListOptions, s: LayerListState, send: (move LayerEvent) -> Msg,
+) {
+    let shown = shown_items(items, s.open)
+    let total = shown.len().to_f32() * options.height()
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack(key, ui.Box { style: clip, h: .Fill }) { mut v =>
+        let rect = measured_rect(mut v)
+        let top = s.place_layers(items, shown, options, rect)
+        draw_layer_rows(mut v, t, items, shown, options, s, top, rect.h, send)
+        draw_layer_drag(mut v, t, items, shown, options, s, rect, top)
+        draw_list_thumb(mut v, t, rect.h, positive(total - rect.h), top, s.grabbed, { at, is_grab => send(if is_grab { .GrabAt(at) } else { .ScrollTo(at) }) })
+        inner_focus_ring(mut v, 4.0)
+    }
+    v.describe_label(label)
+    let active: Option<u64> = if s.active is .Some(id) { nested_index(items, id) } else { .None }
+    v.describe(0, if active is .Some(index) { items[index].label } else { "" })
+    // The first click of a double-click makes its layer the active one.
+    let name_width = if active is .Some(index) { v.measure_text(items[index].label, LAYER_LABEL.style(t).font) } else { 0.0 }
+    // Makes it focusable.
+    v.on_click(send(.Focus))
+    let mask = ui.InputMask.pointer().with(.Wheel).with(.Key)
+    v.on_input_masked(mask) { move event => layer_reply(event, items, options, s, name_width, send) }
+}
+
+/// Works out how far the list has scrolled, and remembers what it shows.
+priv fn LayerListState.place_layers(s: LayerListState, items: [LayerItem], shown: [u64], o: LayerListOptions, rect: ui.Rect) -> f32 {
+    let (view, row_height) = (s.view.get(), o.height())
+    let hidden = positive(shown.len().to_f32() * row_height - rect.h)
+    let top = clamp_f32(view.top, 0.0, hidden)
+    if view.reveal is .Some(id) {
+        for row in 0..shown.len() {
+            if items[shown[row]].id == id { top = top_showing(row, row_height, rect.h, hidden, top) }
+        }
+    }
+    // The size isn't known in the first frame.
+    let reveal = if rect.h > 0.0 { Option<u64>.None } else { view.reveal }
+    s.view.set(LayerView { x: rect.x, y: rect.y, room: ui.Size { w: rect.w, h: rect.h }, row_height, top, reveal })
+    top
+}
+
+priv fn draw_layer_rows<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, items: [LayerItem], shown: [u64], o: LayerListOptions, s: LayerListState, top: f32, height: f32,
+    send: (move LayerEvent) -> Msg,
+) {
+    if shown.len() == 0 { return }
+    let row_height = o.height()
+    let first = (top / row_height).to_u64()
+    let in_view = first + (height / row_height).to_u64() + 2
+    let end = if in_view < shown.len() { in_view } else { shown.len() }
+    if first >= end { return }
+    let has_levels = has_levels(items)
+    let length = (end - first).to_f32() * row_height
+    // Content longer than its parent sticks out at the start, where it is cut off.
+    v.col("above", ui.Box { h: .Fixed { pt: positive(first.to_f32() * row_height - top + length) }, justify: .End }) { mut v =>
+        v.col("strip", ui.Box { h: .Fixed { pt: length } }) { mut v =>
+            for row in first..end { draw_layer_row(mut v, t, items, shown[row], o, s, has_levels, send) }
+        }
+    }
+}
+
+/// Whether it and every group it is in are visible.
+priv fn is_seen(items: [LayerItem], index: u64) -> bool {
+    let at = Option.Some(index)
+    while at is .Some(i) {
+        if !items[i].is_visible { return false }
+        at = if items[i].depth > 0 { parent_of(items, i) } else { .None }
+    }
+    true
+}
+
+priv fn draw_layer_row<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, items: [LayerItem], index: u64, o: LayerListOptions, s: LayerListState, has_levels: bool, send: (move LayerEvent) -> Msg,
+) {
+    let item = items[index]
+    let is_selected = s.is_selected(item.id)
+    let is_target = s.target is .Some(target) && target.is_on_group && target.place.parent == .Some(item.id)
+    let is_hovered = s.hovered == .Some(item.id) && s.drag is .None
+    let is_held = s.drag is .Some(_) && is_selected
+    let bg = if is_selected || is_target { t.accent } else if is_hovered { t.accent.scale_alpha(0.6) } else { ui.Color.clear() }
+    let style = v.style(ui.Style {
+        bg: .Some(bg), radius: 6.0, border_w: 1.0, border: .Some(if is_target { t.ring } else { ui.Color.clear() }), opacity: if is_held { 0.5 } else { 1.0 }, group_opacity: is_held
+    })
+    let columns = LayerColumns.of(item, has_levels, o)
+    let (is_seen, is_open) = (is_seen(items, index), item.has_children && s.is_open(item.id))
+    v.stack_ix(item.id, ui.Box { style, h: .Fixed { pt: o.height() } }) { mut v =>
+        v.describe_label(item.label)
+        let states = (if is_selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }) | (if is_open { ui.EXPANDED } else { 0 })
+        v.describe(states, layer_value(item))
+        if item.color is .Some(color) { draw_layer_color(mut v, color, o.height()) }
+        let quiet = if is_selected { t.foreground } else { t.muted_foreground }
+        v.row("parts", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.row("eye", ui.Box { w: .Fixed { pt: LAYER_START }, h: .Hug, pad: ui.Insets { left: (LAYER_EYE - 15.0) * 0.5 + 1.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                icon(mut v, "icon", if item.is_visible { .Eye } else { .EyeOff }, 15.0, if item.is_visible && is_seen { quiet } else { t.muted_foreground.scale_alpha(0.7) })
+            }
+            v.spacer("indent", .Fixed { pt: columns.chevron - LAYER_START }, .Fixed { pt: 0.0 })
+            if item.has_children {
+                let turned = progress_to(mut v, "turned", is_open)
+                v.row("chevron", ui.Box { w: .Fixed { pt: columns.clip - columns.chevron }, h: .Hug }) { mut v => turning_chevron(mut v, "icon", LAYER_CHEVRON, t.muted_foreground, turned) }
+            } else { v.spacer("chevron", .Fixed { pt: columns.clip - columns.chevron }, .Fixed { pt: 0.0 }) }
+            if item.is_clipped {
+                v.row("clip", ui.Box { w: .Fixed { pt: columns.thumbnail - columns.clip }, h: .Hug }) { mut v => icon(mut v, "icon", .CornerLeftDown, LAYER_CHEVRON, t.muted_foreground) }
+            }
+            if !o.is_compact { draw_layer_thumbnails(mut v, t, item, o, is_selected, is_seen) }
+            else if item.icon is .Some(name) {
+                v.row("icon", ui.Box { w: .Fixed { pt: columns.name - columns.thumbnail }, h: .Hug }) { mut v => icon(mut v, "icon", name, 15.0, quiet) }
+            }
+            if s.renaming == .Some(item.id) {
+                let id = item.id
+                draw_name_field(mut v, t, item.label, s.name) { move event =>
+                    send(match move event { .Edit(change) => .EditName(move change), .Renamed(name) => .Renamed { id, name: move name }, .Closed { refocuses } => .CloseRename { refocuses } })
+                }
+            } else { draw_layer_name(mut v, t, item, o, is_selected, is_hovered, is_seen) }
+            if item.is_locked {
+                v.row("lock", ui.Box { w: .Fixed { pt: 13.0 + LAYER_GAP }, h: .Hug, justify: .End }) { mut v => icon(mut v, "icon", .Lock, 13.0, t.muted_foreground) }
+            }
+            v.spacer("end", .Fixed { pt: LAYER_GAP }, .Fixed { pt: 0.0 })
+        }
+    }
+}
+
+/// What screen readers say after the label.
+priv fn layer_value(item: LayerItem) -> str {
+    let parts: Vec<str> = []
+    if !item.detail.is_empty() { parts.push(item.detail.clone()) }
+    if !item.is_visible { parts.push("hidden") }
+    if item.is_locked { parts.push("locked") }
+    if item.is_clipped { parts.push("clipped") }
+    std.text.join(parts, ", ")
+}
+
+priv fn draw_layer_color<Msg>(mut v: ui.View<Msg>, color: ui.Color, height: f32) {
+    let place = v.style(ui.Style { pad: ui.Insets { left: 1.0, top: 0.0, right: 0.0, bottom: 0.0 } })
+    let bar = v.style(ui.Style { bg: .Some(color), radius: 1.5 })
+    v.row("color", ui.Box { style: place, h: .Fill, align: .Center }) { mut v => v.rect("bar", ui.Box { style: bar, w: .Fixed { pt: 3.0 }, h: .Fixed { pt: height - 10.0 } }) }
+    v.decorative()
+}
+
+priv fn draw_layer_thumbnails<Msg>(mut v: ui.View<Msg>, t: Theme, item: LayerItem, o: LayerListOptions, is_selected: bool, is_seen: bool) {
+    // Only a layer with a mask has two parts to choose from.
+    let has_choice = is_selected && item.mask_thumbnail is .Some(_)
+    draw_layer_thumbnail(mut v, t, "content", item.thumbnail, item.icon, o.thumbnail, has_choice && !item.is_mask_active, is_seen)
+    v.spacer("gap", .Fixed { pt: LAYER_GAP }, .Fixed { pt: 0.0 })
+    if item.mask_thumbnail is .Some(_) {
+        draw_layer_thumbnail(mut v, t, "mask", item.mask_thumbnail, .None, o.thumbnail, has_choice && item.is_mask_active, is_seen)
+        v.spacer("mask-gap", .Fixed { pt: LAYER_GAP }, .Fixed { pt: 0.0 })
+    }
+}
+
+priv fn draw_layer_thumbnail<Msg>(
+    mut v: ui.View<Msg>, t: Theme, key: str, image: Option<ui.ImageId>, name: Option<Icon>, size: ui.Size, is_active: bool, is_seen: bool,
+) {
+    let has_icon = image is .None && name is .Some(_)
+    let frame = v.style(ui.Style { radius: 3.0, clip_children: true, bg: if has_icon { .Some(t.muted) } else { .None }, opacity: if is_seen { 1.0 } else { 0.45 }, group_opacity: !is_seen })
+    let edge = v.style(ui.Style { radius: if is_active { 4.5 } else { 3.0 }, border_w: if is_active { 1.5 } else { 1.0 }, border: .Some(if is_active { t.foreground } else { t.foreground.with_alpha(0.15) }) })
+    v.stack(key, ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        v.stack("clip", ui.Box { style: frame, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if has_icon { v.row("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", name ?? .Shapes, 16.0, t.muted_foreground) } }
+            else { checkerboard(mut v, t, "squares", size, 4.0) }
+            if image is .Some(picture) { v.image("picture", size, picture) }
+        }
+        v.rect("edge", ui.Box { style: edge, h: .Fill })
+        v.decorative()
+    }
+}
+
+/// The label and the detail.
+priv fn draw_layer_name<Msg>(
+    mut v: ui.View<Msg>, t: Theme, item: LayerItem, o: LayerListOptions, is_selected: bool, is_hovered: bool, is_seen: bool,
+) {
+    let fade = v.style(ui.Style { opacity: if is_seen { 1.0 } else { 0.7 }, group_opacity: !is_seen })
+    let look = if is_selected { LAYER_LABEL_ACTIVE } else { LAYER_LABEL }
+    v.col("label", ui.Box { style: fade, h: .Hug, gap: 1.0 }) { mut v =>
+        v.row("first", ui.Box { h: .Hug, align: .Center, gap: LAYER_GAP }) { mut v =>
+            v.row("name", ui.Box { h: .Hug }) { mut v => fading_text(mut v, t, "text", item.label, look, is_hovered) }
+            if o.is_compact && !item.detail.is_empty() { text(mut v, t, "detail", item.detail, LAYER_DETAIL) }
+        }
+        if !o.is_compact && !item.detail.is_empty() { fading_text(mut v, t, "detail", item.detail, LAYER_DETAIL, false) }
+    }
+    v.decorative()
+}
+
+/// What moves with the pointer during a drag, and the line where it would go.
+priv fn draw_layer_drag<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, items: [LayerItem], shown: [u64], o: LayerListOptions, s: LayerListState, rect: ui.Rect, top: f32,
+) {
+    let .Some(drag) = s.drag else { return }
+    v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+    if s.target is .Some(target) && !target.is_on_group {
+        let (row, depth) = line_of(items, shown, target.place)
+        draw_drop_line(mut v, t, clamp_f32(row.to_f32() * o.height() - top, 2.0, positive(rect.h - 2.0)), LAYER_START + depth.to_f32() * LAYER_INDENT)
+    }
+    let moving = s.selected_roots(items)
+    if moving.len() == 0 { return }
+    let index = nested_index(items, moving[0]) ?? 0
+    let label = if moving.len() == 1 { items[index].label.clone() } else { "${moving.len()} layers" }
+    floating(mut v, "copy", drag.x - rect.x + 10.0, drag.y - rect.y + 6.0) { mut v =>
+        let style = ui.Style { overlay: true, blocks_input: false, ..LAYER_COPY.style(t) }
+        let frame = LAYER_COPY.frame_with(mut v, style)
+        v.row("chip", frame) { mut v => text(mut v, t, "label", label, LAYER_LABEL_ACTIVE) }
+        v.decorative()
+    }
+}
+
+priv const LAYER_COPY: Class = css("w-fit h-7 px-2 gap-1.5 items-center rounded-md border bg-popover shadow-lg")
+
+/// The row above which `place` is, and its depth.
+fn line_of(items: [LayerItem], shown: [u64], place: LayerPlace) -> (u64, u64) {
+    let group: Option<u64> = if place.parent is .Some(id) { nested_index(items, id) } else { .None }
+    let depth = if group is .Some(index) { items[index].depth + 1 } else { 0 }
+    let before: Option<u64> = if place.before is .Some(id) { nested_index(items, id) } else { .None }
+    let end = before ?? (if group is .Some(index) { end_of(items, index) } else { items.len() })
+    let row = 0
+    while row < shown.len() && shown[row] < end { row += 1 }
+    (row, depth)
+}
+
+/// A line across the list at `y`, with a dot where it starts.
+priv fn draw_drop_line<Msg>(mut v: ui.View<Msg>, t: Theme, y: f32, left: f32) {
+    let around = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left, top: positive(y - 3.0), right: LAYER_GAP, bottom: 0.0 } })
+    let line = v.style(ui.Style { overlay: true, bg: .Some(t.info), radius: 1.0 })
+    let dot = v.style(ui.Style { overlay: true, bg: .Some(t.background), radius: 3.0, border_w: 2.0, border: .Some(t.info) })
+    v.row("line", ui.Box { style: around, h: .Fill, align: .Start }) { mut v =>
+        v.rect("dot", ui.Box { style: dot, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } })
+        v.col("rest", ui.Box { h: .Fixed { pt: 6.0 }, justify: .Center }) { mut v => v.rect("line", ui.Box { style: line, h: .Fixed { pt: 2.0 } }) }
+    }
+    v.decorative()
+}
+
+/// What the pointer and keys do to the list.
+priv fn layer_reply<Msg: std.Storable>(
+    event: ui.InputEvent, items: [LayerItem], o: LayerListOptions, s: LayerListState, name_width: f32, send: (move LayerEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    let shown = shown_items(items, s.open)
+    let (top, row_height) = (s.view.get().top, o.height())
+    let row = positive((event.y + top) / row_height).to_u64()
+    let under: Option<u64> = if event.y >= 0.0 && event.y < event.rect.h && row < shown.len() { .Some(items[shown[row]].id) } else { .None }
+    let (x, y) = (event.rect.x + event.x, event.rect.y + event.y)
+    match event.kind {
+        .Down { button, clicks } => {
+            if button is .Middle { return .Pass }
+            let .Some(id) = under else { return if s.selected.len() > 0 && button is .Left { .Send(send(.Clear)) } else { .Pass } }
+            // The name's field handles its own clicks.
+            if s.renaming == under { return .Pass }
+            if button is .Right { return .Send(send(.Menu { id, x, y })) }
+            let columns = LayerColumns.of(items[shown[row]], has_levels(items), o)
+            let is_on_name = s.active == .Some(id) && event.x >= columns.name && event.x < columns.name + name_width
+            layer_down(event, items[shown[row]], row, clicks, columns, is_on_name, o, s, send)
+        }
+        .Move => {
+            let .Some(press) = s.press.get() else { return if s.hovered == under { .Pass } else { .Send(send(.Hover(under))) } }
+            if press.hold is .Eyes { row: from, is_visible } {
+                let last = shown.len() - 1
+                let to = if row < last { row } else { last }
+                s.press.set(.Some(LayerPress { hold: .Eyes { row: to, is_visible }, ..press }))
+                let ids: Vec<u64> = []
+                for i in (if from < to { from } else { to })..(if from < to { to } else { from }) + 1 {
+                    if items[shown[i]].is_visible != is_visible { ids.push(items[shown[i]].id) }
+                }
+                return if ids.len() > 0 { .Send(send(.SetVisible { ids: move ids, is_visible })) } else { .Take }
+            }
+            let (dx, dy) = (event.x - press.x, event.y - press.y)
+            if s.drag is .Some(_) || dx * dx + dy * dy >= DRAG_DISTANCE * DRAG_DISTANCE { return .Send(send(.DragTo { x, y })) }
+            .Take
+        }
+        .Up { .. } | .Cancel => {
+            let press = s.press.get()
+            s.press.set(.None)
+            if s.drag is .Some(_) {
+                if event.kind is .Up && s.target is .Some(target) { return .Send(send(.Moved { ids: s.selected_roots(items), place: target.place })) }
+                return .Send(send(.DragEnd))
+            }
+            if event.kind is .Up && press is .Some(held) && held.hold is .Layer { id, picks_on_lift: true } { return .Send(send(.Select { id, pick: .Only })) }
+            .Pass
+        }
+        .Leave => if s.hovered is .Some(_) { .Send(send(.Hover(.None))) } else { .Pass }
+        .Wheel { dy, .. } => {
+            let next = clamp_f32(top + dy, 0.0, positive(shown.len().to_f32() * row_height - event.rect.h))
+            // At either end, the page around the list scrolls instead.
+            if next == top { .Pass } else { .Send(send(.ScrollTo(next))) }
+        }
+        .Key { key, .. } => {
+            if event.mods.cmd || event.mods.ctrl || event.mods.opt { return .Pass }
+            match layer_key(items, shown, s, key, event.mods.shift, (event.rect.h / row_height).to_u64()) {
+                .Some(reply) => .Send(send(move reply))
+                .None => .Pass
+            }
+        }
+        _ => .Pass
+    }
+}
+
+/// A press with the left button on a row.
+priv fn layer_down<Msg: std.Storable>(
+    event: ui.InputEvent, item: LayerItem, row: u64, clicks: u32, columns: LayerColumns, is_on_name: bool, o: LayerListOptions, s: LayerListState, send: (move LayerEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    let (id, x) = (item.id, event.x)
+    if x < LAYER_EYE {
+        if event.mods.opt { return .Send(send(.Solo(id))) }
+        s.press.set(.Some(LayerPress { hold: .Eyes { row, is_visible: !item.is_visible }, x, y: event.y }))
+        return .Send(send(.SetVisible { ids: [id], is_visible: !item.is_visible }))
+    }
+    if item.has_children && x >= columns.chevron - LAYER_REACH && x < columns.chevron + LAYER_CHEVRON + LAYER_REACH { return .Send(send(.Toggle(id))) }
+    if clicks == 2 { return .Send(send(if is_on_name { .StartRename(id) } else { .Open(id) })) }
+    let pick: LayerPick = if event.mods.shift { .Range } else if event.mods.cmd || event.mods.ctrl { .Toggle } else { .Only }
+    let is_kept = pick == .Only && s.is_selected(id)
+    s.press.set(.Some(LayerPress { hold: .Layer { id, picks_on_lift: is_kept && s.selected.len() > 1 }, x, y: event.y }))
+    if pick == .Only && !o.is_compact {
+        if x >= columns.thumbnail && x < columns.thumbnail + o.thumbnail.w { return .Send(send(.PickContent(id))) }
+        if item.mask_thumbnail is .Some(_) && x >= columns.mask && x < columns.mask + o.thumbnail.w { return .Send(send(.PickMask(id))) }
+    }
+    // A click also gives the list keyboard focus.
+    if is_kept && s.selected.len() > 1 { return .Send(send(.Focus)) }
+    .Send(send(.Select { id, pick }))
+}
+
+/// What a key does, or `None` for one that is for the app. `page` is how many rows fit.
+priv fn layer_key(items: [LayerItem], shown: [u64], s: LayerListState, key: ui.KeyIn, extends: bool, page: u64) -> Option<LayerEvent> {
+    if shown.len() == 0 { return .None }
+    let last = shown.len() - 1
+    let active: Option<u64> = .None
+    for row in 0..shown.len() { if s.active == .Some(items[shown[row]].id) { active = .Some(row) } }
+    let .Some(row) = active else {
+        return match key { .Down | .Home => .Some(.Select { id: items[shown[0]].id, pick: .Only }), .Up | .End => .Some(.Select { id: items[shown[last]].id, pick: .Only }), _ => .None }
+    }
+    let item = items[shown[row]]
+    let is_open = item.has_children && s.is_open(item.id)
+    let next = match key {
+        .Up => if row > 0 { row - 1 } else { 0 }
+        .Down => row + 1
+        .Home => 0
+        .End => last
+        .PageUp => if row > page { row - page } else { 0 }
+        .PageDown => row + page
+        .Right => if is_open { row + 1 } else if item.has_children { return .Some(.Toggle(item.id)) } else { return .None }
+        .Left => if is_open { return .Some(.Toggle(item.id)) } else if parent_of(items, shown[row]) is .Some(parent) { return .Some(.Select { id: items[parent].id, pick: .Only }) } else { return .None }
+        .Enter => return .Some(.Open(item.id))
+        .F { n: 2 } => return .Some(.StartRename(item.id))
+        _ => return .None
+    }
+    .Some(.Select { id: items[shown[if next > last { last } else { next }]].id, pick: if extends { .Range } else { .Only } })
+}

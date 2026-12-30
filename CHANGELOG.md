@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ViewerOptions.is_free`, for an `image_viewer` whose picture can go anywhere and get smaller than the viewer, and `min_ratio`, the smallest zoom.
 - `ViewerOptions.cursor`, how the pointer looks while an app's tool is active. `Cursor` has new looks for it: `Crosshair`, `Move`, `ResizeFalling`, `ResizeRising` and `Hidden`.
 - `ImageViewerState.space_now`, `space_with` and `corner`, to convert between the picture and the window outside of drawing.
+- `layer_list`, the layers of a document with groups, thumbnails, masks, eyes and color labels. Layers can be selected together, renamed in place and dragged to any place.
 
 ### Fixed
 

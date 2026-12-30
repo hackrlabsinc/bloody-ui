@@ -184,6 +184,18 @@ The app owns the items, so it applies `Renamed` and `Dropped` itself. Set `can_r
 
 When something else is dragged over the tree, such as photos, `item_at` returns the item under a point in the window. Set `drop_target` to light it up.
 
+## Layer list
+
+`layer_list` shows the layers of a document, and draws only the rows in view, so hundreds of them stay quick. Pass its `LayerItem`s from front to back, with a group before what is in it and a `depth` for each. Set `is_compact` for low rows without thumbnails. Keep a `LayerListState` and pass each `LayerEvent` to its `update`, which returns whether the selection changed.
+
+The app owns the layers, so it applies `SetVisible`, `Solo`, `Renamed` and `Moved` itself. `Moved` has the layers and a `LayerPlace`: the group they go to, and the item that comes right after them.
+
+```blood
+.Moved { ids, place } => s.document.move_layers(ids, place.parent, place.before)
+```
+
+`PickContent` and `PickMask` tell which thumbnail of a layer was clicked. Its content or its mask gets an outline, as in `is_mask_active`. Thumbnails are images from `ui.Window.upload_image` in the shape of `LayerListOptions.thumbnail`, over a checkerboard. For pictures that are dragged in from elsewhere, `place_at` returns where a point in the window is.
+
 ## Photo grid
 
 `photo_grid` fills its parent with square cells and draws only those in view, so it stays quick with tens of thousands of them. Set `is_strip` in `PhotoGridOptions` for a single row that scrolls sideways. Your function draws each cell, and the grid draws the selection:

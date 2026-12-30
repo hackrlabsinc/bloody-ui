@@ -105,6 +105,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .PhotoGrid => draw_photo_grid_page(s.studio, mut v, t)
         .ImageViewer => draw_image_viewer_page(s.studio, mut v, t)
         .Tree => draw_tree_page(s.studio, mut v, t)
+        .LayerList => draw_layer_list_page(s.editor, mut v, t)
         .Toolbar => draw_toolbar_page(s.studio, mut v, t)
         .Menu => draw_menu_page(s.studio, mut v, t)
         .Histogram => draw_histogram_page(s.studio, mut v, t)

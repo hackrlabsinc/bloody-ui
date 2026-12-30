@@ -1,0 +1,129 @@
+/// The gallery's pages for apps that draw, with layers and tools.
+namespace gallery
+
+pub enum EditorMsg {
+    Layers { is_compact: bool, event: bloodyui.LayerEvent, list: ui.Id }
+}
+
+/// What the pages in this file keep.
+pub struct Editor {
+    pub pictures: Pictures = Pictures {}
+    pub layers: Vec<bloodyui.LayerItem> = sample_layers(Pictures {})
+    pub layer_list: bloodyui.LayerListState = open_layers()
+    pub compact_list: bloodyui.LayerListState = open_layers()
+}
+
+fn Editor.update(mut s: Editor, move msg: EditorMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Layers { is_compact, event, list } => {
+            match event {
+                .SetVisible { ids, is_visible } => for item in mut s.layers { if ids.contains(item.id) { item.is_visible = is_visible } }
+                .Solo(id) => for item in mut s.layers { item.is_visible = item.id == id || item.has_children }
+                .PickContent(id) | .PickMask(id) => for item in mut s.layers { if item.id == id { item.is_mask_active = event is .PickMask(_) } }
+                .Renamed { id, name } => for item in mut s.layers { if item.id == id { item.label = name.clone() } }
+                .Moved { ids, place } => {
+                    s.layers = moved_layers(s.layers, ids, place)
+                    if place.parent is .Some(group) { s.layer_list.set_open(group, true); s.compact_list.set_open(group, true) }
+                }
+                _ => ()
+            }
+            let _ = if is_compact { s.compact_list.update(move event, s.layers, list, mut cmds) } else { s.layer_list.update(move event, s.layers, list, mut cmds) }
+        }
+    }
+}
+
+/// Small pictures for layers.
+@derive(Copy)
+pub struct Pictures {
+    pub sky: ui.ImageId = ui.ImageId.none()
+    pub sun: ui.ImageId = ui.ImageId.none()
+    pub mask: ui.ImageId = ui.ImageId.none()
+}
+
+const PICTURE_SIDE: u64 = 64
+
+/// Uploads the pictures and shows them on the sample layers.
+fn Editor.upload(mut s: Editor, mut window: ui.Window) needs { ui.WindowHost } {
+    let kinds: [Vec<u8>; 3] = [[], [], []]
+    for y in 0..PICTURE_SIDE {
+        for x in 0..PICTURE_SIDE {
+            let (u, v) = ((x.to_f32() + 0.5) / PICTURE_SIDE.to_f32(), (y.to_f32() + 0.5) / PICTURE_SIDE.to_f32())
+            let away = std.f32.sqrt((u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5))
+            let sky = blend([0.21, 0.29, 0.47], [0.96, 0.68, 0.47], v)
+            let colors: [[f32; 4]; 3] = [[sky[0], sky[1], sky[2], 1.0], [1.0, 0.82, 0.5, ui.clamp01((0.3 - away) * 64.0)], [1.0 - v, 1.0 - v, 1.0 - v, 1.0]]
+            for kind in 0..3 { for part in colors[kind] { kinds[kind].push((part * 255.0 + 0.5).to_u8()) } }
+        }
+    }
+    let images = [window.upload_image(pixels.view_of(), PICTURE_SIDE, PICTURE_SIDE) for pixels in kinds]
+    s.pictures = Pictures { sky: images[0], sun: images[1], mask: images[2] }
+    s.layers = sample_layers(s.pictures)
+}
+
+fn sample_layers(pictures: Pictures) -> Vec<bloodyui.LayerItem> {
+    let red = ui.Color.from_rgb(0xd05452, 1.0)
+    [
+        bloodyui.LayerItem { id: 1, label: "Title", icon: .Some(.Type) }
+        bloodyui.LayerItem { id: 2, label: "Light", has_children: true, icon: .Some(.Folder), color: .Some(red) }
+        bloodyui.LayerItem { id: 3, label: "Warm glow", depth: 1, detail: "Screen, 60%", icon: .Some(.SunMedium), is_clipped: true }
+        bloodyui.LayerItem { id: 4, label: "Sun", depth: 1, icon: .Some(.Image), thumbnail: .Some(pictures.sun), mask_thumbnail: .Some(pictures.mask), color: .Some(red) }
+        bloodyui.LayerItem { id: 5, label: "Hills in the morning, retouched", detail: "Multiply", icon: .Some(.Image), thumbnail: .Some(pictures.sky), mask_thumbnail: .Some(pictures.mask), is_mask_active: true }
+        bloodyui.LayerItem { id: 6, label: "Sketches", has_children: true, icon: .Some(.Folder), is_visible: false }
+        bloodyui.LayerItem { id: 7, label: "Outline", depth: 1, icon: .Some(.PenTool) }
+        bloodyui.LayerItem { id: 8, label: "Background", icon: .Some(.Image), thumbnail: .Some(pictures.sky), is_locked: true }
+    ]
+}
+
+fn open_layers() -> bloodyui.LayerListState {
+    let s = bloodyui.LayerListState {}
+    s.set_open(2, true)
+    s.select([5])
+    s
+}
+
+/// `items` after `ids`, and everything in them, moved to `place`.
+fn moved_layers(items: [bloodyui.LayerItem], ids: [u64], place: bloodyui.LayerPlace) -> Vec<bloodyui.LayerItem> {
+    let (kept, held): (Vec<bloodyui.LayerItem>, Vec<bloodyui.LayerItem>) = ([], [])
+    let depth: u64 = 0
+    for item in items { if place.parent == .Some(item.id) { depth = item.depth + 1 } }
+    let root: Option<u64> = .None
+    for item in items {
+        if root is .Some(level) && item.depth <= level { root = .None }
+        for id in ids { if item.id == id { root = .Some(item.depth) } }
+        if root is .Some(level) { held.push(bloodyui.LayerItem { depth: item.depth - level + depth, ..item.clone() }) } else { kept.push(item.clone()) }
+    }
+    // Without an item to go before, they go to the end of the group.
+    let at = kept.len()
+    let is_inside = false
+    for i in 0..kept.len() {
+        if is_inside && kept[i].depth < depth { at = i; break }
+        if place.parent == .Some(kept[i].id) { is_inside = true }
+        if place.before == .Some(kept[i].id) { at = i; break }
+    }
+    let out: Vec<bloodyui.LayerItem> = []
+    for i in 0..kept.len() + 1 {
+        if i == at { for item in held { out.push(item.clone()) } }
+        if i < kept.len() { out.push(kept[i].clone()) }
+    }
+    out
+}
+
+const LAYER_FRAME: bloodyui.Class = bloodyui.css("w-72 h-[380px] p-1.5 rounded-xl border bg-sidebar")
+const LAYER_ROW: bloodyui.Class = bloodyui.css("w-fit gap-6 items-start")
+
+fn draw_layer_list_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let row = LAYER_ROW.frame(mut v, t)
+    v.row("lists", row) { mut v =>
+        draw_layers(mut v, t, "normal", s.layers, false, s.layer_list)
+        draw_layers(mut v, t, "compact", s.layers, true, s.compact_list)
+    }
+}
+
+fn draw_layers(mut v: ui.View<Msg>, t: bloodyui.Theme, key: str, layers: [bloodyui.LayerItem], is_compact: bool, list: bloodyui.LayerListState) {
+    let frame = LAYER_FRAME.frame(mut v, t)
+    v.col(key, frame) { mut v =>
+        let id = v.scope_id().child("layers")
+        bloodyui.layer_list(mut v, t, "layers", "Layers", layers, bloodyui.LayerListOptions { is_compact }, list) { move event =>
+            .Editor(.Layers { is_compact, event: move event, list: id })
+        }
+    }
+}

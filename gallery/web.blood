@@ -26,6 +26,7 @@ fn open_on_web(width: f32, height: f32, is_dark: bool, now_ns: i64) -> u64 {
         state.inputs.start_on(std.time.utc(std.time.Timestamp { ns: now_ns }).date)
         state.logos = upload_logos(mut window)
         state.studio.landscape = upload_landscape(mut window)
+        state.editor.upload(mut window)
         std.hot.box_new<WebApp>(WebApp { state: move state, window: move window, scene: ui.Scene.new<Msg>(width, height), turns: bloodyui.Loop.new() })
     }
 }

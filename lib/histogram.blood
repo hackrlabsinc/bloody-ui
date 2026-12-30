@@ -167,7 +167,7 @@ priv fn draw_tones<Msg>(mut v: ui.View<Msg>, t: Theme, bins: HistogramBins, opti
     }
 }
 
-priv fn least(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+fn least(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
 
 /// The height at one of the drawn points, for any number of heights.
 priv fn height_at(heights: [f32], point: u64) -> f32 {

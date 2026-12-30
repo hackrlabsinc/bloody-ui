@@ -1,0 +1,93 @@
+namespace bloodyui
+
+/// 1, then the group 2 with 3 and the group 4 with 5, then the empty group 6 and 7.
+fn test_layers() -> Vec<LayerItem> {
+    let rows: [(u64, u64, bool); 7] = [(1, 0, false), (2, 0, true), (3, 1, false), (4, 1, true), (5, 2, false), (6, 0, true), (7, 0, false)]
+    [LayerItem { id, label: "Layer ${id}", depth, has_children } for (id, depth, has_children) in rows]
+}
+
+fn all_open() -> LayerListState {
+    let s = LayerListState {}
+    for id in [2u64, 4, 6] { s.set_open(id, true) }
+    s
+}
+
+/// The place at `rows` rows from the top, for something that isn't in the list, at a depth.
+fn test_place(s: LayerListState, rows: f32, depth: f32, moving: [u64]) -> LayerPlace {
+    let items = test_layers()
+    target_at(items, shown_items(items, s.open), s.open, LAYER_START + depth * LAYER_INDENT + 1.0, rows, moving).place
+}
+
+test "a drop goes between layers, into groups, and to the depth of the pointer" {
+    let s = all_open()
+    assert test_place(s, 0.0, 0.0, []) == (LayerPlace { before: .Some(1) })
+    assert test_place(s, 1.1, 3.0, []) == (LayerPlace { before: .Some(2) })
+    // The middle of a group and the line under it are both its start.
+    assert test_place(s, 1.5, 0.0, []) == (LayerPlace { parent: .Some(2), before: .Some(3) })
+    assert test_place(s, 1.9, 0.0, []) == (LayerPlace { parent: .Some(2), before: .Some(3) })
+    // Under the last layer of two groups, any of three depths is possible.
+    assert test_place(s, 5.0, 2.0, []) == (LayerPlace { parent: .Some(4) })
+    assert test_place(s, 5.0, 1.0, []) == (LayerPlace { parent: .Some(2) })
+    assert test_place(s, 5.0, 0.0, []) == (LayerPlace { before: .Some(6) })
+    assert test_place(s, 5.5, 0.0, []) == (LayerPlace { parent: .Some(6) })
+    assert test_place(s, 40.0, 9.0, []) == LayerPlace {}
+}
+
+test "a drop under a closed group goes after what is in it" {
+    let s = LayerListState {}
+    assert test_place(s, 2.0, 5.0, []) == (LayerPlace { before: .Some(6) })
+}
+
+test "a place is never named after a layer that moves" {
+    let s = all_open()
+    assert test_place(s, 1.0, 0.0, [2]) == (LayerPlace { before: .Some(6) })
+    assert test_place(s, 1.5, 0.0, [3]) == (LayerPlace { parent: .Some(2), before: .Some(4) })
+}
+
+test "layers can't move into themselves or to where they are" {
+    let items = test_layers()
+    assert !can_move(items, [2], LayerPlace { parent: .Some(2) }) && !can_move(items, [2], LayerPlace { parent: .Some(4) })
+    assert !can_move(items, [1], LayerPlace { before: .Some(2) }) && !can_move(items, [7], LayerPlace {})
+    assert !can_move(items, [6, 7], LayerPlace {}) && !can_move(items, [], LayerPlace {})
+    assert can_move(items, [1], LayerPlace {}) && can_move(items, [1, 7], LayerPlace {}) && can_move(items, [5], LayerPlace { parent: .Some(6) })
+}
+
+test "a selected group moves what is in it only once" {
+    let s = all_open()
+    s.select([7, 5, 2])
+    assert s.selected_roots(test_layers()) == [2, 7]
+}
+
+test "the line is where the drop goes" {
+    let items = test_layers()
+    let shown = shown_items(items, all_open().open)
+    assert line_of(items, shown, LayerPlace { before: .Some(1) }) == (0, 0)
+    assert line_of(items, shown, LayerPlace { parent: .Some(2) }) == (5, 1)
+    assert line_of(items, shown, LayerPlace { parent: .Some(4), before: .Some(5) }) == (4, 2)
+    assert line_of(items, shown, LayerPlace {}) == (7, 0)
+}
+
+fn pick_layer(mut s: LayerListState, id: u64, pick: LayerPick) -> bool {
+    let cmds = ui.Cmds.new<u64>()
+    s.update(.Select { id, pick }, test_layers(), ui.Id.none(), mut cmds)
+}
+
+test "layers are picked one by one, as a range and with a key" {
+    let items = test_layers()
+    let s = all_open()
+    assert pick_layer(mut s, 3, .Only) && !pick_layer(mut s, 3, .Only)
+    assert pick_layer(mut s, 6, .Toggle) && s.selected == [3, 6]
+    assert pick_layer(mut s, 3, .Toggle) && s.selected == [6]
+    // A range starts at the last one that was added or taken away.
+    assert pick_layer(mut s, 5, .Range) && s.selected == [3, 4, 5]
+    assert pick_layer(mut s, 1, .Range) && s.selected == [1, 2, 3]
+    assert layer_key(items, shown_items(items, s.open), s, .Down, true, 10) is .Some(.Select { id: 2, pick: .Range })
+    assert layer_key(items, shown_items(items, s.open), s, .Delete, false, 10) is .None
+}
+
+test "closing a group selects it instead of what was in it" {
+    let s = all_open()
+    s.select([1, 5])
+    assert s.toggle(test_layers(), 2) && s.selected == [1, 2]
+    assert !s.toggle(test_layers(), 2)
+}

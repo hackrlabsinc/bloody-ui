@@ -1,0 +1,29 @@
+/// The squares behind something that is see-through.
+namespace bloodyui
+
+/// Fills `size` with squares of `cell` points, starting with a light one.
+fn checkerboard<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, size: ui.Size, cell: f32) {
+    let (light, dark) = if t.is_dark { (ui.Color.from_rgb(0x8c8c93, 1.0), ui.Color.from_rgb(0x6d6d74, 1.0)) } else { (ui.Color.from_rgb(0xffffff, 1.0), ui.Color.from_rgb(0xd6d6db, 1.0)) }
+    v.canvas_static(key, size) { mut c =>
+        fill_box(mut c, ui.Rect { x: 0.0, y: 0.0, w: size.w, h: size.h }, light)
+        let (columns, rows) = (std.f32.ceil(size.w / cell).to_u64(), std.f32.ceil(size.h / cell).to_u64())
+        for row in 0..rows {
+            for column in 0..columns {
+                if (row + column) % 2 == 0 { continue }
+                let (x, y) = (column.to_f32() * cell, row.to_f32() * cell)
+                fill_box(mut c, ui.Rect { x, y, w: least(cell, size.w - x), h: least(cell, size.h - y) }, dark)
+            }
+        }
+    }
+    v.decorative()
+}
+
+fn fill_box(mut c: ui.canvas.Ctx, r: ui.Rect, ink: ui.Color) { fill_between(mut c, r, ink, ink) }
+
+/// Fills a box with a color that turns into another from left to right.
+fn fill_between(mut c: ui.canvas.Ctx, r: ui.Rect, left: ui.Color, right: ui.Color) {
+    let (a, b) = (ui.canvas.Pt.new(r.x, r.y), ui.canvas.Pt.new(r.x + r.w, r.y))
+    let (under_a, under_b) = (ui.canvas.Pt.new(r.x, r.y + r.h), ui.canvas.Pt.new(r.x + r.w, r.y + r.h))
+    c.tri(a, b, under_b, left, right, right, 0)
+    c.tri(a, under_b, under_a, left, right, left, 0)
+}

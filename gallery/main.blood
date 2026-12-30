@@ -42,6 +42,7 @@ pub enum Msg {
     Link(bloodyui.CopyEvent)
     Icons(IconMsg)
     Studio(StudioMsg)
+    Editor(EditorMsg)
 }
 
 const SETUP_STEPS: u64 = 4
@@ -68,6 +69,7 @@ pub struct State {
     pub icons: IconSearch = IconSearch {}
     pub inputs: Inputs = Inputs {}
     pub studio: Studio = Studio {}
+    pub editor: Editor = Editor {}
     pub has_dialog: bool = false
     pub toast_corner: u64 = 3
     pub toast_stays: bool = false
@@ -215,6 +217,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Link(event) => s.link.update(event, { event => Msg.Link(event) }, mut cmds)
         .Icons(event) => s.icons.update(move event, mut cmds)
         .Studio(event) => s.studio.update(move event, mut cmds)
+        .Editor(event) => s.editor.update(move event, mut cmds)
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .PickToastCorner(index) => s.toast_corner = index
         .ToggleToastStays => s.toast_stays = !s.toast_stays
@@ -280,6 +283,7 @@ pub fn main() -> u8 {
         state.inputs.start_on(bloodyui.today())
         state.logos = upload_logos(mut window)
         state.studio.landscape = upload_landscape(mut window)
+        state.editor.upload(mut window)
         state.studio.device_scale = bloodyui.pixels_per_point(window)
         let scene = ui.Scene.new<Msg>(1120.0, 880.0)
         bloodyui.run(mut window, mut scene, mut state, draw, on)

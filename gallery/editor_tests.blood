@@ -1,0 +1,90 @@
+namespace gallery
+
+/// The gallery on `page` after everything in it was measured.
+fn open_measured(mut s: State, page: Page) -> ui.Scene<Msg> {
+    let scene = open_page(mut s, page)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    scene
+}
+
+fn press_at(mut scene: ui.Scene<Msg>, mut s: State, x: f32, y: f32) {
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Up { x, y })
+}
+
+/// The left end and the middle of a row in the layer list that isn't compact.
+fn layer_row(scene: ui.Scene<Msg>, row: f32) -> (f32, f32) {
+    let .Some(rect) = scene.rect_of(on_page(.LayerList, ["lists", "normal", "layers"])) else { assert false; return (0.0, 0.0) }
+    (rect.x, rect.y + (row + 0.5) * 44.0)
+}
+
+test "a click on a layer's thumbnail and on its mask are told apart" {
+    let s = State {}
+    let scene = open_measured(mut s, .LayerList)
+    let (x, y) = layer_row(scene, 3.0)
+    press_at(mut scene, mut s, x + 115.0, y)
+    assert s.editor.layer_list.selected == [4] && s.editor.layers[3].is_mask_active
+    press_at(mut scene, mut s, x + 75.0, y)
+    assert !s.editor.layers[3].is_mask_active
+}
+
+test "a drag down the eyes hides every layer that it passes, and Alt shows one" {
+    let s = State {}
+    let scene = open_measured(mut s, .LayerList)
+    let (x, y) = layer_row(scene, 0.0)
+    send(mut scene, mut s, .Down { x: x + 15.0, y })
+    send(mut scene, mut s, .Move { x: x + 15.0, y: y + 44.0 * 3.0 })
+    send(mut scene, mut s, .Up { x: x + 15.0, y: y + 44.0 * 3.0 })
+    assert [layer.is_visible for layer in s.editor.layers] == [false, false, false, false, true, false, true, true]
+    assert s.editor.layer_list.selected == [5]
+}
+
+test "layers are renamed with a double-click on the name" {
+    let s = State {}
+    let scene = open_measured(mut s, .LayerList)
+    let (x, y) = layer_row(scene, 0.0)
+    double_click(mut scene, mut s, x + 100.0, y)
+    step(mut scene, s)
+    send(mut scene, mut s, .Commit { text: "Heading" })
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert s.editor.layers[0].label == "Heading"
+}
+
+test "several layers are dragged into a group at once" {
+    let s = State {}
+    let scene = open_measured(mut s, .LayerList)
+    let (x, y) = layer_row(scene, 0.0)
+    s.editor.layer_list.select([1, 5])
+    step(mut scene, s)
+    send(mut scene, mut s, .Down { x: x + 120.0, y })
+    send(mut scene, mut s, .Move { x: x + 120.0, y: y + 8.0 })
+    // The middle of the closed group.
+    send(mut scene, mut s, .Move { x: x + 120.0, y: y + 5.0 * 44.0 })
+    send(mut scene, mut s, .Up { x: x + 120.0, y: y + 5.0 * 44.0 })
+    assert [layer.id for layer in s.editor.layers] == [2, 3, 4, 6, 1, 5, 7, 8]
+    assert s.editor.layers[4].depth == 1 && s.editor.layers[5].depth == 1
+    // A click without a drag selects only the layer under the pointer.
+    let (x, y) = layer_row(scene, 4.0)
+    press_at(mut scene, mut s, x + 120.0, y)
+    assert s.editor.layer_list.selected == [1]
+}
+
+test "the arrow keys select layers, and Shift extends the selection" {
+    let s = State {}
+    let scene = open_measured(mut s, .LayerList)
+    focus(mut scene, mut s, on_page(.LayerList, ["lists", "normal", "layers"]))
+    press_key(mut scene, mut s, .Up, ui.Mods {})
+    assert s.editor.layer_list.selected == [4]
+    press_key(mut scene, mut s, .Up, ui.Mods { shift: true })
+    assert s.editor.layer_list.selected == [3, 4]
+    press_key(mut scene, mut s, .Home, ui.Mods {})
+    assert s.editor.layer_list.selected == [1]
+}
+
+test "a layer moves to the end of a group, with everything in it" {
+    let layers = sample_layers(Pictures {})
+    let moved = moved_layers(layers, [2], bloodyui.LayerPlace { parent: .Some(6) })
+    assert [layer.id for layer in moved] == [1, 5, 6, 7, 2, 3, 4, 8]
+    assert moved[4].depth == 1 && moved[5].depth == 2
+}

@@ -969,6 +969,34 @@ pub fn on(mut s: State, move msg: Msg) {
         .PickTab(index) => s.tab = index
     }
 }"##
+        .LayerList => r##"pub struct State {
+    layers: Vec<bloodyui.LayerItem> = []
+    list: bloodyui.LayerListState = bloodyui.LayerListState {}
+}
+
+pub enum Msg { Layers { event: bloodyui.LayerEvent, list: ui.Id } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let id = v.scope_id().child("layers")
+    bloodyui.layer_list(mut v, t, "layers", "Layers", s.layers, bloodyui.LayerListOptions {}, s.list) { move event =>
+        .Layers { event: move event, list: id }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Layers { event, list } => {
+            match event {
+                .SetVisible { ids, is_visible } => for item in mut s.layers { if ids.contains(item.id) { item.is_visible = is_visible } }
+                .Renamed { id, name } => for item in mut s.layers { if item.id == id { item.label = name.clone() } }
+                // Also move them in the document here, for `Moved`.
+                _ => ()
+            }
+            // True once other layers are selected.
+            let _ = s.list.update(move event, s.layers, list, mut cmds)
+        }
+    }
+}"##
         .Command => r##"fn commands() -> Vec<bloodyui.Command> {
     [
         bloodyui.Command { label: "Light theme", hint: "Appearance", icon: .Some(.Sun) }
