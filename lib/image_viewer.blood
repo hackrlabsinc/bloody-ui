@@ -34,6 +34,9 @@ pub struct ViewerOptions {
     pub has_tool: bool = false
     /// Whether the app also gets the wheel, unless Ctrl or ⌘ is held.
     pub has_wheel_tool: bool = false
+    /// Whether moves without a button don't reach the app, which spares it from drawing for each of
+    /// them. Set it while nothing shows where the pointer is. `ImageViewerState.hovered` still knows.
+    pub ignores_hover: bool = false
     /// Whether the wheel moves the picture, and zooms only with Ctrl or ⌘.
     pub wheel_pans: bool = false
     /// Whether the wheel scrolls what is around the viewer, and zooms only with Ctrl or ⌘. The two
@@ -158,9 +161,16 @@ pub struct ImageViewerState {
     /// Whether the app's tool holds the pointer.
     is_tool_down: bool = false
     frame: std.cell.Cell<ViewerFrame> = new_viewer_frame()
+    hover: std.cell.Cell<Option<ui.canvas.Pt>> = new_viewer_hover()
 }
 
 priv fn new_viewer_frame() -> std.cell.Cell<ViewerFrame> { std.cell.Cell.new(ViewerFrame {}) }
+
+priv fn new_viewer_hover() -> std.cell.Cell<Option<ui.canvas.Pt>> { std.cell.Cell.new(Option<ui.canvas.Pt>.None) }
+
+/// The pixel of the picture that the pointer was over last, or `None` once it left the viewer. It can
+/// be outside of the picture.
+pub fn ImageViewerState.hovered(s: ImageViewerState) -> Option<ui.canvas.Pt> { s.hover.get() }
 
 /// Changes the zoom around the middle, and brings back a picture that isn't there.
 pub fn ImageViewerState.set_zoom(mut s: ImageViewerState, zoom: ViewerZoom) {
@@ -395,6 +405,8 @@ fn viewer_reply<Msg: std.Storable>(event: ui.InputEvent, o: ViewerOptions, s: Im
     let (x, y) = (event.x, event.y)
     let space = s.frame.get().space
     let has_command = event.mods.cmd || event.mods.ctrl
+    if event.kind is .Move | .Down { .. } | .Up { .. } { let (px, py) = space.to_picture(x, y); s.hover.set(.Some(ui.canvas.Pt { x: px, y: py })) }
+    if event.kind is .Leave { s.hover.set(.None) }
     match event.kind {
         .Down { button: .Right, .. } => .Send(send(.Menu { x: event.rect.x + x, y: event.rect.y + y }))
         .Down { button, clicks } => {
@@ -404,11 +416,12 @@ fn viewer_reply<Msg: std.Storable>(event: ui.InputEvent, o: ViewerOptions, s: Im
         }
         .Move => {
             if s.grip is .Some(_) { return .Send(send(.PanTo { x, y })) }
+            if o.ignores_hover && !s.is_tool_down { return .Take }
             pointer_reply(event, space, send, if s.is_tool_down { .Move } else { .Hover })
         }
         .Up { .. } => if s.grip is .Some(_) { .Send(send(.PanEnd)) } else if s.is_tool_down { pointer_reply(event, space, send, .Up) } else { .Pass }
         .Cancel => if s.grip is .Some(_) { .Send(send(.PanEnd)) } else if s.is_tool_down { pointer_reply(event, space, send, .Cancel) } else { .Pass }
-        .Leave => pointer_reply(event, space, send, .Leave)
+        .Leave => if o.ignores_hover && !s.is_tool_down { .Take } else { pointer_reply(event, space, send, .Leave) }
         .Wheel { dx, dy, .. } => {
             if o.ignores_wheel && !has_command { return .Pass }
             if o.has_wheel_tool && !has_command { return pointer_reply(event, space, send, .Wheel { dy }) }

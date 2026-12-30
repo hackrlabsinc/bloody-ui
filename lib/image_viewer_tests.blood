@@ -121,3 +121,18 @@ test "a viewer that ignores the wheel still zooms with Ctrl or ⌘" {
         assert (reply is .Send(.ZoomAt { .. })) == zooms && (reply is .Pass) == !zooms
     }
 }
+
+test "a viewer that ignores hovering remembers where the pointer is" {
+    let o = ViewerOptions { picture: TEST_PICTURE, has_tool: true, ignores_hover: true }
+    let s = test_viewer(o)
+    let event = ui.InputEvent { kind: .Move, x: 0.0, y: 50.0, rect: ui.Rect { x: 100.0, y: 50.0, w: 600.0, h: 500.0 }, mods: ui.Mods {}, time_ns: 0 }
+    assert viewer_reply(event, o, s, { event: ViewerEvent => event }) is .Take
+    assert s.hovered() is .Some(at) && is_close(at.x, 0.0) && is_close(at.y, 0.0)
+    // A drag still reports its moves.
+    s.is_tool_down = true
+    assert viewer_reply(event, o, s, { event: ViewerEvent => event }) is .Send(.Pointer(_))
+    s.is_tool_down = false
+    event.kind = .Leave
+    assert viewer_reply(event, o, s, { event: ViewerEvent => event }) is .Take
+    assert s.hovered() is .None
+}

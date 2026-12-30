@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `ViewerOptions.ignores_hover`, for while an app shows nothing at the pointer, so that moving it over an `image_viewer` draws nothing. `ImageViewerState.hovered` tells where the pointer is.
+
 ### Changed
 
 - `run` and `run_with` join moves of the pointer while no button is down, so a fast mouse no longer draws the view many times in a frame. Drags still get every move.
