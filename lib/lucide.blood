@@ -4,7 +4,7 @@ namespace bloodyui
 
 pub const LUCIDE_VERSION: str = "1.96.0"
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.arena.Ordinal)
 pub enum Icon {
     AArrowDown
     AArrowUp

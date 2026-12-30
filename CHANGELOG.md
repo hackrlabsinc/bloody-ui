@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - `run`, `run_with` and `Loop` draw the view once per frame during a drag or while the wheel turns, not once more after each message. The app still gets every move, and other events still find the view as the last message left it.
+- `icon` takes less than half the time, because an app no longer reads the paths of icons while it draws.
 
 ## [1.5.0] - 2026-12-30
 

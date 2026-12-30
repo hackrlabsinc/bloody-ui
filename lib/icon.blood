@@ -4,18 +4,121 @@ namespace bloodyui
 
 /// Lucide draws on a grid this wide.
 priv const ICON_GRID: f32 = 24.0
+/// How wide its lines are on it.
+priv const ICON_LINE: f32 = 1.75
 
 priv fn icon_stroke(unit: f32, color: ui.Color) -> ui.canvas.StrokeStyle {
-    ui.canvas.StrokeStyle { width: 1.75 * unit, ink: color, caps: ui.CAP_ROUND }
+    ui.canvas.StrokeStyle { width: ICON_LINE * unit, ink: color, caps: ui.CAP_ROUND }
 }
 
 /// Draws a decorative icon in a `size` point square. Label the control that holds it.
 pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui.Color) {
-    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
-        let unit = size / ICON_GRID
-        paint_path(mut c, name.path(), unit, icon_stroke(unit, color))
+    // This is `canvas_static` without its canvas, which clears and copies room for 256 lines.
+    let (node, from) = ui.canvas_begin(mut v, key, ui.Size { w: size, h: size })
+    if !v.is_probe && color.a > 0.0 {
+        let index = std.arena.Ordinal.index(name)
+        let shapes = ICON_SHAPES.numbers[ICON_SHAPES.starts[index]..ICON_SHAPES.starts[index + 1]]
+        IconPen { unit: size / ICON_GRID, color }.paint(mut v.decl, shapes)
     }
+    let to = v.decl.strokes.len().to_u32()
+    let overlay = is_in_overlay(v.decl, node)
+    v.decl.canvases.push(ui.canvas.Rec { node, from, to, live: true, overlay, pure: true })
     v.decorative()
+}
+
+/// Whether a node is drawn over the others, because it or something around it is.
+priv fn is_in_overlay(decl: ui.engine.Decl, node: u32) -> bool {
+    if !decl.has_overlay { return false }
+    let at = node
+    while at != ui.NO_NODE {
+        if decl.styles[decl.style[at.to_u64()].to_u64()].overlay { return true }
+        at = decl.parent[at.to_u64()]
+    }
+    false
+}
+
+/// The shapes of all icons, on Lucide's grid. Each is its kind and then its numbers.
+struct IconShapes {
+    numbers: Vec<f32> = []
+    /// Where the shapes of each icon start, and where the last ones end.
+    starts: Vec<u64> = []
+}
+
+/// From one point to another.
+priv const SHAPE_LINE: f32 = 0.0
+/// A point, a control point and another point.
+priv const SHAPE_QUAD: f32 = 1.0
+/// A point, two control points and another point.
+priv const SHAPE_CUBIC: f32 = 2.0
+/// The center, the radius, and where it starts and ends in radians.
+priv const SHAPE_ARC: f32 = 3.0
+/// The corner, the size, and the radius of the corners.
+priv const SHAPE_BOX: f32 = 4.0
+
+/// The compiler runs this, so an app never reads a path.
+const ICON_SHAPES: IconShapes = read_icons()
+
+priv fn read_icons() -> IconShapes {
+    // The compiler runs out of memory if this has to grow.
+    let out = IconShapes { numbers: Vec.with_capacity(200_000), starts: Vec.with_capacity(ICONS.len() + 1) }
+    for name in ICONS {
+        out.starts.push(out.numbers.len())
+        read_path(name.path(), mut out.numbers)
+    }
+    out.starts.push(out.numbers.len())
+    out
+}
+
+/// Draws shapes with `unit` points for each unit of their grid.
+priv struct IconPen { unit: f32, color: ui.Color }
+
+priv fn IconPen.paint(p: IconPen, mut decl: ui.engine.Decl, shapes: [f32]) {
+    let at: u64 = 0
+    while at < shapes.len() {
+        let kind = shapes[at]
+        at += 1
+        if kind == SHAPE_LINE {
+            p.line(mut decl, p.point(shapes, at), p.point(shapes, at + 2))
+            at += 4
+        } else if kind == SHAPE_QUAD {
+            p.quad(mut decl, p.point(shapes, at), p.point(shapes, at + 2), p.point(shapes, at + 4))
+            at += 6
+        } else if kind == SHAPE_CUBIC {
+            p.cubic(mut decl, p.point(shapes, at), p.point(shapes, at + 2), p.point(shapes, at + 4), p.point(shapes, at + 6))
+            at += 8
+        } else if kind == SHAPE_ARC {
+            p.arc(mut decl, p.point(shapes, at), shapes[at + 2] * p.unit, shapes[at + 3], shapes[at + 4])
+            at += 5
+        } else {
+            let (x, y, w, h) = (shapes[at], shapes[at + 1], shapes[at + 2], shapes[at + 3])
+            p.corners(mut decl, x * p.unit, y * p.unit, (x + w) * p.unit, (y + h) * p.unit, shapes[at + 4] * p.unit)
+            at += 5
+        }
+    }
+}
+
+priv fn IconPen.point(p: IconPen, shapes: [f32], at: u64) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(shapes[at] * p.unit, shapes[at + 1] * p.unit)
+}
+
+priv fn IconPen.stroke(p: IconPen, mut decl: ui.engine.Decl, kind: u32, a: ui.canvas.Pt, b: ui.canvas.Pt, d: ui.canvas.Pt, length: f32) {
+    let half = ICON_LINE * p.unit * 0.5
+    // All of its length, without a feather or dashes.
+    decl.strokes.push(ui.engine.stroke_inst(a.x, a.y, b.x, b.y, d.x, d.y, half, length, 0.0, 1.0, 0.0, 0.0, 255, kind, ui.CAP_ROUND, p.color, 1.0, ui.engine.NO_CLIP))
+    decl.canvas_clip.push(ui.Rect.zero())
+    decl.drift.push(ui.canvas.Drift.Still)
+}
+
+priv fn IconPen.line(p: IconPen, mut decl: ui.engine.Decl, a: ui.canvas.Pt, b: ui.canvas.Pt) {
+    p.stroke(mut decl, ui.engine.STROKE_LINE, a, ui.canvas.Pt.mid(a, b), b, ui.canvas.Pt.dist(a, b))
+}
+
+priv fn IconPen.quad(p: IconPen, mut decl: ui.engine.Decl, a: ui.canvas.Pt, b: ui.canvas.Pt, d: ui.canvas.Pt) {
+    p.stroke(mut decl, ui.engine.STROKE_BEZIER, a, b, d, ui.canvas.quad_len(a, b, d))
+}
+
+priv fn IconPen.arc(p: IconPen, mut decl: ui.engine.Decl, center: ui.canvas.Pt, radius: f32, from: f32, to: f32) {
+    p.stroke(mut decl, ui.engine.STROKE_ARC, center, ui.canvas.Pt.new(from, to), ui.canvas.Pt.new(radius, 0.0), radius * std.f32.abs(to - from))
 }
 
 /// Reads the path of an icon: SVG path data, and three things that SVG has no letters for. `|`
@@ -77,8 +180,8 @@ priv fn PathReader.point(mut r: PathReader, is_relative: bool) -> (f32, f32) {
     if is_relative { (r.x + x, r.y + y) } else { (x, y) }
 }
 
-/// Paints `path` with `unit` points for each unit of its grid.
-fn paint_path(mut c: ui.canvas.Ctx, path: str, unit: f32, stroke: ui.canvas.StrokeStyle) {
+/// Adds the shapes of `path` to `out`.
+fn read_path(path: str, mut out: Vec<f32>) {
     let r = PathReader { path: path.clone() }
     let command: u8 = 0
     while r.has_number() || r.at < path.len() {
@@ -90,16 +193,16 @@ fn paint_path(mut c: ui.canvas.Ctx, path: str, unit: f32, stroke: ui.canvas.Stro
             // Not a path, so there is nothing to draw.
             return
         }
-        r.draw(mut c, command, unit, stroke)
+        r.read(command, mut out)
         // More points after a move are lines.
         if command == 'M' { command = 'L' } else if command == 'm' { command = 'l' }
     }
 }
 
-priv fn PathReader.draw(mut r: PathReader, mut c: ui.canvas.Ctx, command: u8, unit: f32, stroke: ui.canvas.StrokeStyle) {
+/// Reads the numbers of `command` once.
+priv fn PathReader.read(mut r: PathReader, command: u8, mut out: Vec<f32>) {
     let is_relative = command >= 'a' && command <= 'z'
     let (from_x, from_y) = (r.x, r.y)
-    let from = ui.canvas.Pt.new(from_x * unit, from_y * unit)
     match std.text.ascii_lower(command) {
         'm' => {
             let (x, y) = r.point(is_relative)
@@ -115,8 +218,8 @@ priv fn PathReader.draw(mut r: PathReader, mut c: ui.canvas.Ctx, command: u8, un
             }
             let is_dot = x == from_x && y == from_y
             // SVG draws a line of no length as a dot, which the canvas would leave out.
-            if !is_dot { c.line(from, ui.canvas.Pt.new(x * unit, y * unit), stroke) }
-            else if command != 'z' && command != 'Z' { c.line(from, ui.canvas.Pt.new((x + 0.01) * unit, y * unit), stroke) }
+            if !is_dot { out.append_copy([SHAPE_LINE, from_x, from_y, x, y]) }
+            else if command != 'z' && command != 'Z' { out.append_copy([SHAPE_LINE, from_x, from_y, x + 0.01, y]) }
             r.go_to(x, y)
         }
         'c' | 's' => {
@@ -125,7 +228,7 @@ priv fn PathReader.draw(mut r: PathReader, mut c: ui.canvas.Ctx, command: u8, un
             let (x2, y2) = r.point(is_relative)
             let (x, y) = r.point(is_relative)
             let (x1, y1) = first
-            paint_cubic(mut c, from, ui.canvas.Pt.new(x1 * unit, y1 * unit), ui.canvas.Pt.new(x2 * unit, y2 * unit), ui.canvas.Pt.new(x * unit, y * unit), stroke)
+            out.append_copy([SHAPE_CUBIC, from_x, from_y, x1, y1, x2, y2, x, y])
             r.go_to(x, y)
             r.control_x = x2; r.control_y = y2
         }
@@ -134,7 +237,7 @@ priv fn PathReader.draw(mut r: PathReader, mut c: ui.canvas.Ctx, command: u8, un
             if command == 'q' || command == 'Q' { control = r.point(is_relative) }
             let (x1, y1) = control
             let (x, y) = r.point(is_relative)
-            c.quad_bezier(from, ui.canvas.Pt.new(x1 * unit, y1 * unit), ui.canvas.Pt.new(x * unit, y * unit), stroke)
+            out.append_copy([SHAPE_QUAD, from_x, from_y, x1, y1, x, y])
             r.go_to(x, y)
             r.control_x = x1; r.control_y = y1
         }
@@ -144,16 +247,16 @@ priv fn PathReader.draw(mut r: PathReader, mut c: ui.canvas.Ctx, command: u8, un
             let is_large = r.flag()
             let sweep = ArcSweep { is_large, is_clockwise: r.flag() }
             let (x, y) = r.point(is_relative)
-            paint_arc(mut c, PathArc.between(from_x, from_y, x, y, rx, ry, turn, sweep), unit, stroke)
+            PathArc.between(from_x, from_y, x, y, rx, ry, turn, sweep).add_to(mut out)
             r.go_to(x, y)
         }
         'o' => {
             let (x, y, radius) = (r.number(), r.number(), r.number())
-            c.arc(ui.canvas.Pt.new(x * unit, y * unit), radius * unit, 0.0, FULL_TURN, stroke)
+            out.append_copy([SHAPE_ARC, x, y, radius, 0.0, FULL_TURN])
         }
         'r' => {
             let (x, y, w, h, radius) = (r.number(), r.number(), r.number(), r.number(), r.number())
-            paint_box(mut c, x * unit, y * unit, (x + w) * unit, (y + h) * unit, radius * unit, stroke)
+            out.append_copy([SHAPE_BOX, x, y, w, h, radius])
         }
         _ => r.go_to(0.0, 0.0)
     }
@@ -169,7 +272,7 @@ priv const CURVE_ERROR: f32 = 0.03
 
 /// A cubic curve as quadratic ones. The canvas has its own, but that one may be a quarter point off,
 /// which shows in a small icon.
-priv fn paint_cubic(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, d: ui.canvas.Pt, e: ui.canvas.Pt, stroke: ui.canvas.StrokeStyle) {
+priv fn IconPen.cubic(p: IconPen, mut decl: ui.engine.Decl, a: ui.canvas.Pt, b: ui.canvas.Pt, d: ui.canvas.Pt, e: ui.canvas.Pt) {
     let bend_x = e.x - 3.0 * d.x + 3.0 * b.x - a.x
     let bend_y = e.y - 3.0 * d.y + 3.0 * b.y - a.y
     // One quadratic curve is at most this far off, and `n` of them n³ times less.
@@ -184,7 +287,7 @@ priv fn paint_cubic(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, d: u
         let middle = cubic_at(a, b, d, e, t + step * 0.5)
         // The curve through the same middle.
         let control = ui.canvas.Pt.new(2.0 * middle.x - 0.5 * (from.x + to.x), 2.0 * middle.y - 0.5 * (from.y + to.y))
-        c.quad_bezier(from, control, to, stroke)
+        p.quad(mut decl, from, control, to)
         from = to
     }
 }
@@ -198,17 +301,18 @@ priv fn cubic_at(a: ui.canvas.Pt, b: ui.canvas.Pt, d: ui.canvas.Pt, e: ui.canvas
 priv const FULL_TURN: f32 = 6.2831855
 priv const DEGREE: f32 = 0.017453292
 
-priv fn paint_box(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, stroke: ui.canvas.StrokeStyle) {
+/// A box from its edges, with corners of the radius `r`.
+priv fn IconPen.corners(p: IconPen, mut decl: ui.engine.Decl, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) {
     let quarter = FULL_TURN * 0.25
-    c.line(ui.canvas.Pt.new(x0 + r, y0), ui.canvas.Pt.new(x1 - r, y0), stroke)
-    c.line(ui.canvas.Pt.new(x1, y0 + r), ui.canvas.Pt.new(x1, y1 - r), stroke)
-    c.line(ui.canvas.Pt.new(x1 - r, y1), ui.canvas.Pt.new(x0 + r, y1), stroke)
-    c.line(ui.canvas.Pt.new(x0, y1 - r), ui.canvas.Pt.new(x0, y0 + r), stroke)
+    p.line(mut decl, ui.canvas.Pt.new(x0 + r, y0), ui.canvas.Pt.new(x1 - r, y0))
+    p.line(mut decl, ui.canvas.Pt.new(x1, y0 + r), ui.canvas.Pt.new(x1, y1 - r))
+    p.line(mut decl, ui.canvas.Pt.new(x1 - r, y1), ui.canvas.Pt.new(x0 + r, y1))
+    p.line(mut decl, ui.canvas.Pt.new(x0, y1 - r), ui.canvas.Pt.new(x0, y0 + r))
     if r <= 0.0 { return }
-    c.arc(ui.canvas.Pt.new(x1 - r, y1 - r), r, 0.0, quarter, stroke)
-    c.arc(ui.canvas.Pt.new(x0 + r, y1 - r), r, quarter, 2.0 * quarter, stroke)
-    c.arc(ui.canvas.Pt.new(x0 + r, y0 + r), r, 2.0 * quarter, 3.0 * quarter, stroke)
-    c.arc(ui.canvas.Pt.new(x1 - r, y0 + r), r, 3.0 * quarter, 4.0 * quarter, stroke)
+    p.arc(mut decl, ui.canvas.Pt.new(x1 - r, y1 - r), r, 0.0, quarter)
+    p.arc(mut decl, ui.canvas.Pt.new(x0 + r, y1 - r), r, quarter, 2.0 * quarter)
+    p.arc(mut decl, ui.canvas.Pt.new(x0 + r, y0 + r), r, 2.0 * quarter, 3.0 * quarter)
+    p.arc(mut decl, ui.canvas.Pt.new(x1 - r, y0 + r), r, 3.0 * quarter, 4.0 * quarter)
 }
 
 /// Part of an ellipse, by its center. Angles are in radians, clockwise from the right.
@@ -253,10 +357,10 @@ fn PathArc.at(a: PathArc, angle: f32) -> (f32, f32) {
     (a.x + cos * x - sin * y, a.y + sin * x + cos * y)
 }
 
-priv fn paint_arc(mut c: ui.canvas.Ctx, a: PathArc, unit: f32, stroke: ui.canvas.StrokeStyle) {
+priv fn PathArc.add_to(a: PathArc, mut out: Vec<f32>) {
     if std.f32.abs(a.rx - a.ry) < 0.001 * a.rx {
         // The canvas has circles, but no ellipses.
-        c.arc(ui.canvas.Pt.new(a.x * unit, a.y * unit), a.rx * unit, a.from + a.turn, a.to + a.turn, stroke)
+        out.append_copy([SHAPE_ARC, a.x, a.y, a.rx, a.from + a.turn, a.to + a.turn])
         return
     }
     let steps = (std.f32.abs(a.to - a.from) / ELLIPSE_STEP).to_u64() + 1
@@ -268,7 +372,7 @@ priv fn paint_arc(mut c: ui.canvas.Ctx, a: PathArc, unit: f32, stroke: ui.canvas
         // Where the tangents at both ends meet.
         let (x1, y1) = flat.at(angle + step * 0.5)
         let (x2, y2) = a.at(angle + step)
-        c.quad_bezier(ui.canvas.Pt.new(x0 * unit, y0 * unit), ui.canvas.Pt.new(x1 * unit, y1 * unit), ui.canvas.Pt.new(x2 * unit, y2 * unit), stroke)
+        out.append_copy([SHAPE_QUAD, x0, y0, x1, y1, x2, y2])
     }
 }
 

@@ -47,3 +47,20 @@ test "every icon draws lines inside its square" {
         }
     }
 }
+
+test "every icon has its own shapes" {
+    assert ICON_SHAPES.starts.len() == ICONS.len() + 1
+    for i in 0..ICONS.len() {
+        assert std.arena.Ordinal.index(ICONS[i]) == i
+        let shapes: Vec<f32> = []
+        read_path(ICONS[i].path(), mut shapes)
+        assert ICON_SHAPES.numbers[ICON_SHAPES.starts[i]..ICON_SHAPES.starts[i + 1]] == shapes[0..]
+    }
+}
+
+test "a see-through icon draws nothing" {
+    let scene = ui.Scene.open<Nothing>(16, 100.0, 100.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with((), mut shell, ui.OutlineText {}) { _, mut v => icon(mut v, "icon", .Undo, 24.0, ui.Color.clear()) }
+    assert scene.slab.v.decl.strokes.len() == 0
+}

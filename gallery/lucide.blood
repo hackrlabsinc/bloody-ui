@@ -98,7 +98,7 @@ fn import_icons(package: str) needs { std.sys.Fs } fails { std.sys.IoError, std.
 fn write_icons(version: str, names: [str], paths: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let out = "/// Lucide's icons, from https://lucide.dev under the license in `licenses/lucide.txt`. Made by\n"
     out.push("/// `blood run gallery.lucide.main` from lucide-static ${version}. Don't edit it.\nnamespace bloodyui\n\n")
-    out.push("pub const LUCIDE_VERSION: str = \"${version}\"\n\n@derive(Copy, Eq, Show)\npub enum Icon {\n")
+    out.push("pub const LUCIDE_VERSION: str = \"${version}\"\n\n@derive(Copy, Eq, Show, std.arena.Ordinal)\npub enum Icon {\n")
     for name in names { out.push("    ${variant(name)}\n") }
     out.push("}\n\npub const ICONS: [Icon; ${names.len()}] = [\n")
     for name in names { out.push("    .${variant(name)},\n") }
