@@ -1,0 +1,153 @@
+namespace bloodyui
+
+priv enum BoardMsg { Point { x: f32 }, Lift, Pull { dx: f32 }, Wheel { dy: f32 }, Press(u64), Late }
+
+/// A canvas, a handle that can be dragged and a button that is only there at times. It notes what happens.
+priv struct Board {
+    log: Vec<str> = []
+    draws: std.cell.Cell<u64> = std.cell.Cell.new(0)
+    is_down: bool = false
+    has_button: bool = false
+    /// Whether a drag takes its handle away.
+    hides_handle: bool = false
+    has_handle: bool = true
+    /// Whether each point also starts a timer.
+    has_timers: bool = false
+}
+
+priv fn draw_board(s: Board, mut v: ui.View<BoardMsg>) {
+    if !v.is_probe { s.draws.set(s.draws.get() + 1) }
+    let cell = ui.Box { w: .Fixed { pt: 100.0 }, h: .Fixed { pt: 100.0 } }
+    v.row("board", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.stack("canvas", cell) { mut _v => () }
+        v.describe_label("Canvas ${s.log.len()}")
+        let is_down = s.is_down
+        v.on_input_masked(ui.InputMask.pointer().with(.Wheel)) { move event => match event.kind {
+            .Down { .. } | .Move => .Send(.Point { x: event.x })
+            .Up { .. } => if is_down { .Send(.Lift) } else { .Pass }
+            .Wheel { dy, .. } => .Send(.Wheel { dy })
+            _ => .Pass
+        } }
+        if s.has_handle {
+            v.stack("handle", cell) { mut _v => () }
+            v.on_drag { event => match event.kind { .Move => .Some(.Pull { dx: event.dx }), _ => .None } }
+        }
+        if s.has_button {
+            v.stack("button", cell) { mut _v => () }
+            v.on_click(.Press(s.log.len()))
+        }
+    }
+}
+
+priv fn on_board(mut s: Board, move msg: BoardMsg, move cmds: ui.Cmds<BoardMsg>) -> ui.Cmds<BoardMsg> {
+    match msg {
+        .Point { x } => {
+            s.is_down = true
+            s.log.push("point $x")
+            if s.has_timers { cmds.after(std.time.millis(5), .Late) }
+        }
+        .Lift => { s.is_down = false; s.log.push("lift") }
+        .Pull { dx } => {
+            s.log.push("pull $dx")
+            s.has_button = !s.has_button
+            if s.hides_handle && dx > 20.0 { s.has_handle = false }
+        }
+        .Wheel { dy } => { s.log.push("wheel $dy"); s.has_button = true }
+        .Press(n) => s.log.push("press $n")
+        .Late => s.log.push("late")
+    }
+    move cmds
+}
+
+priv fn event_at(kind: u32, x: i32, t_ns: u64) -> ui.engine.HostEvent { ui.engine.HostEvent { kind, mods: 0, a: x * 16, b: 50 * 16, t_ns } }
+
+/// Handles events in groups with a frame after each, and returns how many draws that took. `is_plain`
+/// leaves it to `ui`.
+priv fn play(mut s: Board, groups: [Vec<ui.engine.HostEvent>], is_plain: bool) -> u64 needs { ui.WindowHost } {
+    let window = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<BoardMsg>(64, 400.0, 100.0)
+    let _ = scene.step_host_with(s, mut window, draw_board)
+    let l = Loop.new()
+    let before = s.draws.get()
+    for group in groups {
+        for event in group {
+            if is_plain { assert ui.engine.route_event_step_with(mut window, event, mut scene, mut s, draw_board, on_board) }
+            else { assert l.route(mut window, mut scene, mut s, event, draw_board, on_board) }
+        }
+        l.owes_draw = false
+        // Like an app that shows something new with each frame.
+        scene.invalidate()
+        let _ = scene.step_host_with(s, mut window, draw_board)
+    }
+    s.draws.get() - before
+}
+
+priv fn drag(from: i32, moves: i32) -> Vec<ui.engine.HostEvent> {
+    let out = [event_at(ui.engine.EV_DOWN, from, 1_000_000)]
+    for i in 1..moves + 1 { out.push(event_at(ui.engine.EV_MOVE, from + i * 5, (1 + i.to_u64()) * 1_000_000)) }
+    out
+}
+
+test "a drag reports every point in order, and is drawn once" {
+    provide { ui.WindowHost } {
+        let events = drag(10, 8)
+        let (s, plain) = (Board {}, Board {})
+        let groups = [events[0..1].to_vec(), events[1..9].to_vec()]
+        let draws = play(mut s, groups, false)
+        let plain_draws = play(mut plain, groups, true)
+        assert s.log == plain.log && s.log.len() == 9
+        // The press takes two of them.
+        assert draws == 3 && plain_draws == 11
+    }
+}
+
+test "turns of the wheel are drawn once" {
+    provide { ui.WindowHost } {
+        let (s, plain) = (Board {}, Board {})
+        let turn = ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods: 0, a: 0, b: 16, t_ns: 0 }
+        let groups: [Vec<ui.engine.HostEvent>; 2] = [[event_at(ui.engine.EV_MOVE, 50, 1_000_000)], [turn, turn, turn]]
+        let draws = play(mut s, groups, false)
+        let plain_draws = play(mut plain, groups, true)
+        assert s.log == plain.log && s.log.len() == 4
+        assert draws == 3 && plain_draws == 6
+    }
+}
+
+test "a click after a drag in the same frame finds what the drag changed" {
+    provide { ui.WindowHost } {
+        let events = drag(110, 1)
+        events.push(event_at(ui.engine.EV_UP, 115, 3_000_000))
+        events.push(event_at(ui.engine.EV_KEY, 0, 4_000_000))
+        let (s, plain) = (Board {}, Board {})
+        let groups = [move events, [event_at(ui.engine.EV_DOWN, 250, 5_000_000), event_at(ui.engine.EV_UP, 250, 6_000_000)]]
+        let _ = play(mut s, groups, false)
+        let _ = play(mut plain, groups, true)
+        assert s.log == plain.log && s.log.len() == 2
+        assert s.log[1] == "press 1"
+    }
+}
+
+test "a drag whose control went away ends" {
+    provide { ui.WindowHost } {
+        let events = drag(110, 8)
+        events.push(event_at(ui.engine.EV_UP, 150, 20_000_000))
+        let (s, plain) = (Board { hides_handle: true }, Board { hides_handle: true })
+        let groups = [move events, drag(10, 2)]
+        let _ = play(mut s, groups, false)
+        let _ = play(mut plain, groups, true)
+        assert s.log == plain.log
+    }
+}
+
+test "timers that a drag starts still run" {
+    provide { ui.WindowHost } {
+        let (s, plain) = (Board { has_timers: true }, Board { has_timers: true })
+        let groups = [drag(10, 12), [event_at(ui.engine.EV_TICK, 0, 90_000_000)]]
+        let _ = play(mut s, groups, false)
+        let _ = play(mut plain, groups, true)
+        assert s.log == plain.log
+        let late: u64 = 0
+        for line in s.log { if line == "late" { late += 1 } }
+        assert late == 13
+    }
+}

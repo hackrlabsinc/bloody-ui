@@ -1,0 +1,77 @@
+/// Which draws an event needs. `ui` draws the view after each message, to know which controls there are
+/// before the next event. The frame often has to draw again anyway, so some of them can wait for it.
+namespace bloodyui
+
+/// Handles `event` like `ui.Window.run_with`, with fewer draws. Returns false once the window should close.
+fn Loop.route<S, Msg: std.Clone + std.Storable>(
+    mut l: Loop, mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, event: ui.engine.HostEvent, draw: (S, mut ui.View<Msg>) -> (),
+    on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
+) -> bool needs { ui.WindowHost } {
+    if l.owes_draw && !can_go_first(scene, event) {
+        ui.start_refresh_draft(mut scene)
+        let late = ui.engine.RouteDriver { stage: .DispatchInput, input: ui.engine.InputDriver.for_dispatch(0), ev: event }
+        if !l.drive(mut window, mut scene, mut state, move late, .Draw, draw, on) { return false }
+    }
+    let (driver, pump) = ui.engine.RouteDriver.begin_step(mut window, event, mut scene)
+    l.drive(mut window, mut scene, mut state, move driver, move pump, draw, on)
+}
+
+/// Does what `ui` asks for until the event is handled.
+priv fn Loop.drive<S, Msg: std.Clone + std.Storable>(
+    mut l: Loop, mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, move first: ui.engine.RouteDriver, move asked: ui.engine.Pump<Msg>,
+    draw: (S, mut ui.View<Msg>) -> (), on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
+) -> bool needs { ui.WindowHost } {
+    let driver = move first
+    let pump = move asked
+    // Focus, timers and the like take effect after the draw.
+    let has_effects = false
+    let is_done = false
+    defer { if !is_done { driver.abort(mut scene) } }
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                if !has_effects && can_skip_draw(driver, scene) {
+                    // Leaves the event as if this draw had failed: the scene still wants one.
+                    l.owes_draw = true
+                    return true
+                }
+                draw(state, mut scene.draft)
+                if !scene.draft.is_probe { l.owes_draw = false }
+                let (next_driver, next_pump) = ui.engine.RouteDriver.after_step_draw(move driver, mut window, mut scene)
+                driver = move next_driver
+                pump = move next_pump
+            }
+            .On { msg } => {
+                let cmds = ui.dispatch_prepare(mut scene)
+                let filled = on(mut state, move msg, move cmds)
+                if !filled.is_empty() { has_effects = true }
+                ui.dispatch_enqueue(mut scene, move filled)
+                pump = driver.after_on(mut scene)
+            }
+        }
+    }
+    is_done = true
+    driver.alive()
+}
+
+/// Whether the draw that `driver` asks for can wait for the frame. That is so after a message from a
+/// drag or the wheel that asked for nothing else.
+priv fn can_skip_draw<Msg>(driver: ui.engine.RouteDriver, scene: ui.Scene<Msg>) -> bool {
+    let input = driver.input
+    // Other draws find out what a control does with the event. After a tick, more timers can follow.
+    if driver.before_dispatch() || !input.is_refresh_draw() || driver.ev.kind == ui.engine.EV_TICK || !can_go_first(scene, driver.ev) { return false }
+    input.flags == 0 && input.input_flags == 0 && input.next_drag is .None && input.next_leave is .None
+        && input.check_ancestors is .None && input.ancestor_change is .None
+}
+
+/// Whether `event` finds its control without a new draw. A drag stays with the control it started on, and
+/// the wheel goes by what the last frame showed. Both ask that control in a draw of its own, which knows
+/// the new state.
+priv fn can_go_first<Msg>(scene: ui.Scene<Msg>, event: ui.engine.HostEvent) -> bool {
+    match event.kind {
+        ui.engine.EV_MOVE => scene.has_pointer_capture()
+        ui.engine.EV_SCROLL | ui.engine.EV_TICK => true
+        _ => false
+    }
+}

@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `share_gpu`, `shared_gpu` and `show_gpu_texture`, for apps that draw pictures on the graphics card that draws the window, and show them without a copy through the CPU. So far only on Linux.
 
+### Changed
+
+- `run`, `run_with` and `Loop` draw the view once per frame during a drag or while the wheel turns, not once more after each message. The app still gets every move, and other events still find the view as the last message left it.
+
 ## [1.5.0] - 2026-12-30
 
 ### Added
