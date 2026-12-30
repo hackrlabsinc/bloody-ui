@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `run` and `run_with` join moves of the pointer while no button is down, so a fast mouse no longer draws the view many times in a frame. Drags still get every move.
+
 ## [1.4.0] - 2026-12-29
 
 ### Added

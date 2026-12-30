@@ -202,6 +202,7 @@ pub struct Loop {
     priv copies: Copies = Copies {}
     priv cursor: Cursor = .Default
     priv scale: f32 = 0.0
+    priv hover: HoverMoves = HoverMoves {}
 }
 
 pub fn Loop.new() -> Loop { Loop {} }
@@ -269,19 +270,46 @@ priv fn Loop.handle_events<S, Msg: std.Clone + std.Storable>(
     mut l: Loop, mut window: ui.Window, mut scene: ui.Scene<Msg>, mut state: S, draw: (S, mut ui.View<Msg>) -> (),
     on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
 ) -> bool needs { ui.WindowHost, NativeHost } {
+    if scene.quit { return false }
     let no_event = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let event = std.buf.filled<ui.engine.HostEvent>(1, no_event)
     for i in 0..EVENTS_PER_FRAME {
-        let before = field_selection(scene)
         event.set(0, no_event)
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut event, 0, 1)
         let wait_ms: u64 = if i == 0 { 16 } else { 0 }
-        if !window.poll_inputs_with(wait_ms, mut into, mut scene, mut state, ui.OutlineText {}, draw, on) { return false }
-        let handled = event.get(0)
-        if handled.kind == 0 { break }
-        l.follow(window, mut scene, mut state, before, handled, draw, on)
+        if window.poll_window(wait_ms, mut into, mut scene, ui.OutlineText {}) == 0 { break }
+        let next = event.get(0)
+        if l.hover.keeps(next) { continue }
+        if l.hover.take() is .Some(moved) && !l.handle_event(mut window, mut scene, mut state, moved, draw, on) { return false }
+        if !l.handle_event(mut window, mut scene, mut state, next, draw, on) { return false }
     }
+    if l.hover.take() is .Some(moved) { return l.handle_event(mut window, mut scene, mut state, moved, draw, on) }
     true
+}
+
+/// Joins moves of the pointer while no button is down, because each one draws the view again and only
+/// the last one shows. Fast mice send thousands in a second. Drags keep all of theirs, for drawings.
+struct HoverMoves {
+    /// A bit for each button that is down.
+    down: u32 = 0
+    /// The last move, until it is clear that no other one follows.
+    kept: Option<ui.engine.HostEvent> = .None
+}
+
+/// Whether `event` can wait for the one after it. If not, `take` has the move to handle before it.
+fn HoverMoves.keeps(mut h: HoverMoves, event: ui.engine.HostEvent) -> bool {
+    if event.kind == ui.engine.EV_DOWN { h.down = h.down | button_bit(event) }
+    if event.kind == ui.engine.EV_UP { h.down = h.down & ~button_bit(event) }
+    if event.kind != ui.engine.EV_MOVE || h.down != 0 { return false }
+    if h.kept is .Some(before) && before.mods != event.mods { return false }
+    h.kept = .Some(event)
+    true
+}
+
+fn HoverMoves.take(mut h: HoverMoves) -> Option<ui.engine.HostEvent> { std.mem.replace(mut h.kept, .None) }
+
+priv fn button_bit(event: ui.engine.HostEvent) -> u32 {
+    match ui.engine.button_from_mods(event.mods) { .Left => 1, .Right => 2, _ => 4 }
 }
 
 /// Does what `ui` leaves out, after `scene` handled `event`. `before` is the selection until then.
@@ -294,6 +322,7 @@ priv fn Loop.follow<S, Msg: std.Clone + std.Storable>(
     l.scroll_bars.follow(mut scene, event)
     // The system takes the pointer for the move, so its release never arrives here.
     if l.window_drag.follow(scene, event) && NativeHost.begin_move(window.core.host_handle()) != 0 {
+        l.hover.down = 0
         scene.input_with(mut state, .Cancel, draw, on)
     }
 }

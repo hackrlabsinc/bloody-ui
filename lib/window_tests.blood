@@ -1,0 +1,31 @@
+namespace bloodyui
+
+priv fn moved(x: i32, mods: u32) -> ui.engine.HostEvent { ui.engine.HostEvent { kind: ui.engine.EV_MOVE, mods, a: x, b: 0, t_ns: 0 } }
+
+test "moves without a button are joined until something else happens" {
+    let h = HoverMoves {}
+    assert h.keeps(moved(1, 0)) && h.keeps(moved(2, 0))
+    let press = ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 0, a: 2, b: 0, t_ns: 0 }
+    assert !h.keeps(press)
+    // The press has to find the pointer where it was last.
+    assert h.take() is .Some(last) && last.a == 2
+    assert h.take() is .None
+}
+
+test "a drag keeps all of its moves until every button is up" {
+    let h = HoverMoves {}
+    let right: u32 = 1 << ui.engine.BUTTON_SHIFT
+    assert !h.keeps(ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 0, a: 0, b: 0, t_ns: 0 })
+    assert !h.keeps(ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: right, a: 0, b: 0, t_ns: 0 })
+    assert !h.keeps(moved(1, 0)) && h.take() is .None
+    assert !h.keeps(ui.engine.HostEvent { kind: ui.engine.EV_UP, mods: right, a: 0, b: 0, t_ns: 0 })
+    assert !h.keeps(moved(2, 0))
+    assert !h.keeps(ui.engine.HostEvent { kind: ui.engine.EV_UP, mods: 0, a: 0, b: 0, t_ns: 0 })
+    assert h.keeps(moved(3, 0))
+}
+
+test "a move with other keys held is not joined" {
+    let h = HoverMoves {}
+    assert h.keeps(moved(1, 0)) && !h.keeps(moved(2, 2))
+    assert h.take() is .Some(last) && last.a == 1
+}
