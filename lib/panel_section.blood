@@ -1,0 +1,43 @@
+/// The parts of a dense panel, such as the inspector of an editor.
+namespace bloodyui
+
+priv const SECTION: Class = css("w-full")
+priv const SECTION_HEAD: Class = css("w-full h-8 px-1.5 gap-1 items-center")
+priv const SECTION_TITLE: Class = css("w-full h-6 px-1 gap-1 items-center rounded-sm")
+priv const SECTION_LABEL: Class = css("w-full text-[12px] font-medium")
+priv const SECTION_ACTIONS: Class = css("w-fit gap-0.5 items-center")
+priv const SECTION_BODY: Class = css("w-full px-3 pt-1 pb-3 gap-2")
+
+/// A part of a panel with a title, 32 points tall, that shows or hides `body`. It ends with a line.
+/// Clicking the title sends `toggle`. `actions` draws small buttons at the right end, such as a
+/// `toolbar_button` of size `.Small`. They stay while the section is closed.
+///
+/// For content on a page, `collapsible` has more room.
+pub fn panel_section<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, title: str, is_open: bool, move toggle: Msg, actions: (mut ui.View<Msg>) -> (), body: (mut ui.View<Msg>) -> (),
+) {
+    let (frame, head, buttons) = (SECTION.frame(mut v, t), SECTION_HEAD.frame(mut v, t), SECTION_ACTIONS.frame(mut v, t))
+    v.col(key, frame) { mut v =>
+        v.row("head", head) { mut v =>
+            let id = v.scope_id().child("title")
+            let is_hovered = v.hover_within(id)
+            let row = SECTION_TITLE.focus_frame(mut v, t, id)
+            v.row("title", row) { mut v =>
+                v.on_click(move toggle)
+                v.describe_label(title)
+                v.describe(if is_open { ui.EXPANDED } else { 0 }, "")
+                let color = if is_hovered { t.foreground } else { t.muted_foreground }
+                // To the right while closed, and down while open.
+                turning_chevron(mut v, "icon", 14.0, color, progress_to(mut v, "turned", is_open))
+                text(mut v, t, "label", title, SECTION_LABEL)
+                v.decorative()
+            }
+            v.row("actions", buttons) { mut v => actions(mut v) }
+        }
+        expandable(mut v, "body", is_open) { mut v =>
+            let content = SECTION_BODY.frame(mut v, t)
+            v.col("content", content) { mut v => body(mut v) }
+        }
+        separator(mut v, t, "line")
+    }
+}

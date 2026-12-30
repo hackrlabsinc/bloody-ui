@@ -1,0 +1,27 @@
+namespace gallery.samples.panel_section
+
+@derive(Copy)
+pub struct State {
+    is_open: bool = true
+    effects: u64 = 0
+}
+
+@derive(Copy)
+pub enum Msg {
+    Toggle
+    AddEffect
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let add = bloodyui.ToolbarButtonOptions {}
+    bloodyui.panel_section(mut v, t, "effects", "Effects", s.is_open, .Toggle, { mut v => bloodyui.toolbar_button(mut v, t, "add", "Add effect", .Plus, add, .AddEffect) }) { mut v =>
+        bloodyui.text(mut v, t, "count", "${s.effects} effects", bloodyui.css("text-sm"))
+    }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Toggle => s.is_open = !s.is_open
+        .AddEffect => s.effects += 1
+    }
+}

@@ -280,3 +280,17 @@ test "a guide is pulled out of a ruler, and goes away over it" {
     send(mut scene, mut s, .Move { x, y: y + 50.0 })
     assert s.editor.pulled is .None
 }
+
+test "a panel's section opens from its title, and its buttons stay apart from it" {
+    let s = State {}
+    let scene = open_measured(mut s, .PanelSection)
+    let section = on_page(.PanelSection, ["Inspector", "preview", "panel", "Transform"])
+    click(mut scene, mut s, section.child("head").child("actions").child("link").child("button"))
+    assert !s.editor.is_size_linked && s.editor.sections[0]
+    assert scene.rect_of(section.child("body").child("clip")) is .Some(_)
+    click(mut scene, mut s, section.child("head").child("title"))
+    assert !s.editor.sections[0]
+    wait(mut scene, mut s, 0, 1000)
+    assert scene.rect_of(section.child("body").child("clip")) is .None
+    assert scene.rect_of(section.child("head").child("actions").child("link")) is .Some(_)
+}

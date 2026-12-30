@@ -47,6 +47,7 @@ pub enum Page {
     GradientEditor
     DocumentTabs
     Ruler
+    PanelSection
     Toolbar
     Menu
     Histogram
@@ -73,7 +74,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .FileBrowser, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .ColorPicker, .Rating, .Tabs] }
-        PageGroup { title: "Editor", pages: [.LayerList, .NumberField, .ToolStrip, .GradientEditor, .DocumentTabs, .Ruler] }
+        PageGroup { title: "Editor", pages: [.LayerList, .NumberField, .ToolStrip, .GradientEditor, .DocumentTabs, .Ruler, .PanelSection] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -124,6 +125,7 @@ pub fn Page.title(page: Page) -> str {
         .GradientEditor => "Gradient editor"
         .DocumentTabs => "Document tabs"
         .Ruler => "Ruler"
+        .PanelSection => "Panel section"
         .Toolbar => "Toolbar"
         .Menu => "Menu"
         .Histogram => "Histogram"
@@ -195,6 +197,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .GradientEditor => .Blend
         .DocumentTabs => .Files
         .Ruler => .PencilRuler
+        .PanelSection => .PanelRight
         .Toolbar => .PanelTop
         .Menu => .SquareMenu
         .Histogram => .ChartArea

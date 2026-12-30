@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `gradient_editor`, a bar to add, move and remove the colors of a gradient and the midpoints between them, `gradient_bar`, which only shows a gradient, and `gradient_color`, its color at any place.
 - `document_tabs`, tabs for open documents that can be closed, dragged and scrolled, with a dot for unsaved changes.
 - `ruler`, for the top or left edge of an `image_viewer`, in pixels, inches, millimeters, centimeters, points or percent. It marks the pointer, and guides can be pulled out of it.
+- `panel_section`, a part of a dense panel that opens and closes, with room for small buttons next to its title.
 
 ### Fixed
 

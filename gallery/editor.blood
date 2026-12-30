@@ -2,6 +2,8 @@
 namespace gallery
 
 pub enum EditorMsg {
+    ToggleSection(u64)
+    LinkSize
     Canvas(bloodyui.ViewerEvent)
     Unit(u64)
     PullGuide { is_vertical: bool, event: bloodyui.RulerEvent }
@@ -20,6 +22,9 @@ pub enum EditorMsg {
 /// What the pages in this file keep.
 pub struct Editor {
     pub pictures: Pictures = Pictures {}
+    /// Whether each of `SECTIONS` is open.
+    pub sections: [bool; 3] = [true, true, false]
+    pub is_size_linked: bool = true
     pub viewer: bloodyui.ImageViewerState = bloodyui.ImageViewerState {}
     /// The pixel under the pointer.
     pub pointed: Option<ui.canvas.Pt> = .None
@@ -68,6 +73,8 @@ fn Editor.update(mut s: Editor, move msg: EditorMsg, mut cmds: ui.Cmds<Msg>) {
             if event is .Pointer(pointer) { s.pointed = if pointer.kind == .Leave { .None } else { .Some(ui.canvas.Pt.new(pointer.x, pointer.y)) } }
             s.viewer.update(event, canvas_options())
         }
+        .ToggleSection(index) => s.sections[index] = !s.sections[index]
+        .LinkSize => s.is_size_linked = !s.is_size_linked
         .Unit(index) => s.unit = index
         .PullGuide { is_vertical, event } => match event {
             .Pull { x, y } => {
@@ -441,5 +448,37 @@ fn draw_guides(s: Editor, mut v: ui.View<Msg>, space: bloodyui.ViewerSpace) {
             if guide.is_vertical { c.line(ui.canvas.Pt.new(at.x, 0.0), ui.canvas.Pt.new(at.x, space.size.h), line) }
             else { c.line(ui.canvas.Pt.new(0.0, at.y), ui.canvas.Pt.new(space.size.w, at.y), line) }
         }
+    }
+}
+
+const SECTIONS: [str; 3] = ["Transform", "Fill", "Effects"]
+const INSPECTOR: bloodyui.Class = bloodyui.css("w-64 rounded-lg border bg-background overflow-hidden")
+
+fn draw_panel_section_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let frame = INSPECTOR.frame(mut v, t)
+    example(mut v, t, "Inspector") { mut v =>
+        v.col("panel", frame) { mut v =>
+            for i in 0..SECTIONS.len() {
+                bloodyui.panel_section(mut v, t, SECTIONS[i], SECTIONS[i], s.sections[i], .Editor(.ToggleSection(i)), { mut v => draw_section_actions(s, mut v, t, i) }, { mut v => draw_section(s, mut v, t, i) })
+            }
+        }
+    }
+}
+
+fn draw_section_actions(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme, index: u64) {
+    if index != 0 { return }
+    let options = bloodyui.ToolbarButtonOptions { is_pressed: s.is_size_linked }
+    bloodyui.toolbar_button(mut v, t, "link", "Link width and height", .Link, options, .Editor(.LinkSize))
+}
+
+fn draw_section(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme, index: u64) {
+    let row = MEASURE_ROW.frame(mut v, t)
+    match index {
+        0 => for line in 0..2 { v.row_ix(line, row) { mut v => for i in line * 2..line * 2 + 2 { draw_measure(s, mut v, t, i, false) } } }
+        1 => {
+            bloodyui.gradient_bar(mut v, t, "gradient", s.stops, ui.Size { w: 232.0, h: 24.0 })
+            draw_measure(s, mut v, t, 4, false)
+        }
+        _ => bloodyui.text(mut v, t, "none", "No effects", bloodyui.css("text-[12px] text-muted-foreground"))
     }
 }

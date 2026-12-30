@@ -151,6 +151,10 @@ bloodyui.ruler(mut v, t, "above", s.viewer.space_with(options), bloodyui.RulerOp
 
 A drag out of a ruler sends `Pull` with points in the window, then `Drop` for a guide to keep or `Cancel`. The app draws the guides. `RULER_SIZE` is how thick a ruler is, for the corner where two meet.
 
+## Panel sections
+
+`panel_section` is a part of a dense panel, such as an inspector. Its title shows or hides what is below, and small buttons can be at its right end, which stay while it is closed. The app keeps whether it is open. For content on a page, use `collapsible`.
+
 ## Text area
 
 `text_area` takes text with several lines. Your app keeps a `TextAreaState`, passes every `TextAreaEvent` to its `update`, and reads the text from `value`. The field grows with its text from `rows.min` to `rows.max` lines, then scrolls. Enter starts a new line. Ctrl+Enter, or ⌘Enter on a Mac, is left for your app, for example to send a message.

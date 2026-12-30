@@ -111,6 +111,7 @@ fn draw_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .GradientEditor => draw_gradient_editor_page(s.editor, mut v, t)
         .DocumentTabs => draw_document_tabs_page(s.editor, mut v, t)
         .Ruler => draw_ruler_page(s.editor, mut v, t)
+        .PanelSection => draw_panel_section_page(s.editor, mut v, t)
         .Toolbar => draw_toolbar_page(s.studio, mut v, t)
         .Menu => draw_menu_page(s.studio, mut v, t)
         .Histogram => draw_histogram_page(s.studio, mut v, t)
