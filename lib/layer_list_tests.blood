@@ -15,7 +15,7 @@ fn all_open() -> LayerListState {
 /// The place at `rows` rows from the top, for something that isn't in the list, at a depth.
 fn test_place(s: LayerListState, rows: f32, depth: f32, moving: [u64]) -> LayerPlace {
     let items = test_layers()
-    target_at(items, shown_items(items, s.open), s.open, LAYER_START + depth * LAYER_INDENT + 1.0, rows, moving).place
+    target_at(items, shown_items(items, s.open), s.open, LAYER_START + depth * LAYER_INDENT + 1.0, rows, id_set(moving)).place
 }
 
 test "a drop goes between layers, into groups, and to the depth of the pointer" {
@@ -44,12 +44,13 @@ test "a place is never named after a layer that moves" {
     assert test_place(s, 1.5, 0.0, [3]) == (LayerPlace { parent: .Some(2), before: .Some(4) })
 }
 
+fn test_move(ids: [u64], place: LayerPlace) -> bool { can_move(test_layers(), ids, id_set(ids), place) }
+
 test "layers can't move into themselves or to where they are" {
-    let items = test_layers()
-    assert !can_move(items, [2], LayerPlace { parent: .Some(2) }) && !can_move(items, [2], LayerPlace { parent: .Some(4) })
-    assert !can_move(items, [1], LayerPlace { before: .Some(2) }) && !can_move(items, [7], LayerPlace {})
-    assert !can_move(items, [6, 7], LayerPlace {}) && !can_move(items, [], LayerPlace {})
-    assert can_move(items, [1], LayerPlace {}) && can_move(items, [1, 7], LayerPlace {}) && can_move(items, [5], LayerPlace { parent: .Some(6) })
+    assert !test_move([2], LayerPlace { parent: .Some(2) }) && !test_move([2], LayerPlace { parent: .Some(4) })
+    assert !test_move([1], LayerPlace { before: .Some(2) }) && !test_move([7], LayerPlace {})
+    assert !test_move([6, 7], LayerPlace {}) && !test_move([], LayerPlace {})
+    assert test_move([1], LayerPlace {}) && test_move([1, 7], LayerPlace {}) && test_move([5], LayerPlace { parent: .Some(6) })
 }
 
 test "a selected group moves what is in it only once" {
@@ -90,4 +91,103 @@ test "closing a group selects it instead of what was in it" {
     s.select([1, 5])
     assert s.toggle(test_layers(), 2) && s.selected == [1, 2]
     assert !s.toggle(test_layers(), 2)
+}
+
+/// Groups in groups, some of them empty, with ids in no order.
+fn random_layers(count: u64, mut r: std.rand.Rng) -> Vec<LayerItem> {
+    let out: Vec<LayerItem> = []
+    for i in 0..count {
+        let deepest = if i == 0 { 0 } else { out[i - 1].depth + (if out[i - 1].has_children { 1 } else { 0 }) }
+        out.push(LayerItem { id: i * 7919 % 1009, label: "$i", depth: r.below(deepest + 1), has_children: r.below(3) == 0 })
+    }
+    out
+}
+
+/// The selected layers without those in a selected group, by a look at each group around them.
+fn plain_roots(items: [LayerItem], selected: Vec<u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..items.len() {
+        if !selected.contains(items[i].id) { continue }
+        let around = parent_of(items, i)
+        let is_inside = false
+        while around is .Some(index) {
+            if selected.contains(items[index].id) { is_inside = true }
+            around = parent_of(items, index)
+        }
+        if !is_inside { out.push(items[i].id) }
+    }
+    out
+}
+
+/// The items directly in a group, or at the top.
+fn plain_children(items: [LayerItem], parent: Option<u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..items.len() {
+        let around: Option<u64> = if parent_of(items, i) is .Some(index) { .Some(items[index].id) } else { .None }
+        if around == parent { out.push(items[i].id) }
+    }
+    out
+}
+
+/// Moves the place on past the layers that move.
+fn plain_place(items: [LayerItem], place: LayerPlace, moving: Vec<u64>) -> LayerPlace {
+    let is_after = false
+    for id in plain_children(items, place.parent) {
+        if place.before == .Some(id) { is_after = true }
+        if is_after && !moving.contains(id) { return LayerPlace { parent: place.parent, before: .Some(id) } }
+    }
+    LayerPlace { parent: place.parent }
+}
+
+fn plain_can_move(items: [LayerItem], ids: Vec<u64>, place: LayerPlace) -> bool {
+    if ids.is_empty() { return false }
+    let around = place.parent
+    while around is .Some(id) {
+        if ids.contains(id) { return false }
+        around = if nested_index(items, id) is .Some(index) && parent_of(items, index) is .Some(parent) { .Some(items[parent].id) } else { .None }
+    }
+    let now = plain_children(items, place.parent)
+    let next: Vec<u64> = []
+    for id in now {
+        if place.before == .Some(id) { next.append_cloned(ids) }
+        if !ids.contains(id) { next.push(id) }
+    }
+    if place.before is .None { next.append_cloned(ids) }
+    now != next
+}
+
+test "many layers move like with a look at each of them" {
+    let r = std.rand.seeded(11)
+    let (moves, stays): (u64, u64) = (0, 0)
+    for _ in 0..60 {
+        let items = random_layers(40, mut r)
+        let s = LayerListState {}
+        for item in items { if item.has_children && r.below(4) > 0 { s.set_open(item.id, true) } }
+        let share = r.below(9) + 1
+        s.select([item.id for item in items if r.below(10) < share])
+        let ids = s.selected_roots(items)
+        assert ids == plain_roots(items, s.selected)
+        let shown = shown_items(items, s.open)
+        for _ in 0..20 {
+            let (x, rows) = (LAYER_START + r.below(6).to_f32() * LAYER_INDENT, r.below(shown.len() * 10 + 10).to_f32() / 10.0)
+            let free = target_at(items, shown, s.open, x, rows, new_id_set())
+            let target = target_at(items, shown, s.open, x, rows, id_set(ids))
+            assert target.is_on_group == free.is_on_group && target.place == plain_place(items, free.place, ids)
+            for place in [free.place, target.place] {
+                let can = can_move(items, ids, id_set(ids), place)
+                assert can == plain_can_move(items, ids, place)
+                if can { moves += 1 } else { stays += 1 }
+            }
+        }
+        for item in items {
+            if !s.is_open(item.id) { continue }
+            let index = nested_index(items, item.id) ?? 0
+            let inside = [other.id for other in items[index + 1..end_of(items, index)]]
+            let kept = [id for id in s.selected if !inside.contains(id)]
+            if kept.len() < s.selected.len() && !kept.contains(item.id) { kept.push(item.id) }
+            let _ = s.toggle(items, item.id)
+            assert s.selected == kept
+        }
+    }
+    assert moves > 200 && stays > 200
 }

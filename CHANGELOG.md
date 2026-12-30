@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Dragging thousands of selected layers in a `layer_list` no longer slows down with the square of their number.
+
 ## [1.6.0] - 2026-12-30
 
 ### Added

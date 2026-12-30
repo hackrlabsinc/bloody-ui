@@ -202,10 +202,11 @@ pub fn LayerListState.start_rename<Msg>(mut s: LayerListState, items: [LayerItem
 /// The selected layers in the order of the list, without those in a group that is selected too.
 pub fn LayerListState.selected_roots(s: LayerListState, items: [LayerItem]) -> Vec<u64> {
     let out: Vec<u64> = []
+    let selected = id_set(s.selected)
     let inside: Option<u64> = .None
     for item in items {
         if inside is .Some(depth) && item.depth > depth { continue }
-        let is_root = s.is_selected(item.id)
+        let is_root = selected.contains(item.id)
         if is_root { out.push(item.id) }
         inside = if is_root { .Some(item.depth) } else { .None }
     }
@@ -218,11 +219,11 @@ pub fn LayerListState.selected_roots(s: LayerListState, items: [LayerItem]) -> V
 pub fn LayerListState.place_at(s: LayerListState, items: [LayerItem], x: f32, y: f32) -> Option<LayerPlace> {
     let view = s.view.get()
     if x < view.x || x >= view.x + view.room.w || y < view.y || y >= view.y + view.room.h { return .None }
-    .Some(target_at(items, shown_items(items, s.open), s.open, x - view.x, (y - view.y + view.top) / view.row_height, []).place)
+    .Some(target_at(items, shown_items(items, s.open), s.open, x - view.x, (y - view.y + view.top) / view.row_height, new_id_set()).place)
 }
 
 /// The place at `rows` rows from the top, for layers that move from `moving`.
-fn target_at(items: [LayerItem], shown: [u64], open: Set<u64>, x: f32, rows: f32, moving: [u64]) -> LayerTarget {
+fn target_at(items: [LayerItem], shown: [u64], open: Set<u64>, x: f32, rows: f32, moving: Set<u64>) -> LayerTarget {
     if shown.len() == 0 { return LayerTarget { place: LayerPlace {}, is_on_group: false } }
     let at = positive(rows).to_u64()
     let part = rows - at.to_f32()
@@ -233,7 +234,7 @@ fn target_at(items: [LayerItem], shown: [u64], open: Set<u64>, x: f32, rows: f32
 }
 
 /// The place above the row `below`.
-priv fn place_between(items: [LayerItem], shown: [u64], open: Set<u64>, x: f32, below: u64, moving: [u64]) -> LayerPlace {
+priv fn place_between(items: [LayerItem], shown: [u64], open: Set<u64>, x: f32, below: u64, moving: Set<u64>) -> LayerPlace {
     if below == 0 { return LayerPlace { before: next_sibling(items, 0, 0, moving) } }
     let above = shown[if below < shown.len() { below - 1 } else { shown.len() - 1 }]
     // The start of an open group comes right after it.
@@ -249,13 +250,15 @@ priv fn place_between(items: [LayerItem], shown: [u64], open: Set<u64>, x: f32, 
 }
 
 /// The start of the group at `index`.
-priv fn start_of(items: [LayerItem], index: u64, moving: [u64]) -> LayerPlace {
+priv fn start_of(items: [LayerItem], index: u64, moving: Set<u64>) -> LayerPlace {
     LayerPlace { parent: .Some(items[index].id), before: next_sibling(items, index + 1, items[index].depth + 1, moving) }
 }
 
-priv fn has_id(ids: [u64], id: u64) -> bool {
-    for other in ids { if other == id { return true } }
-    false
+/// To look for many ids among many others.
+fn id_set(ids: [u64]) -> Set<u64> {
+    let out = new_id_set()
+    for id in ids { let _ = out.insert(id) }
+    out
 }
 
 /// One past the item at `index` and everything in it.
@@ -266,22 +269,22 @@ fn end_of(items: [LayerItem], index: u64) -> u64 {
 }
 
 /// The first item from `start` on in the same group at `depth` that isn't about to move.
-priv fn next_sibling(items: [LayerItem], start: u64, depth: u64, moving: [u64]) -> Option<u64> {
+priv fn next_sibling(items: [LayerItem], start: u64, depth: u64, moving: Set<u64>) -> Option<u64> {
     let at = start
     while at < items.len() && items[at].depth >= depth {
-        if items[at].depth == depth && !has_id(moving, items[at].id) { return .Some(items[at].id) }
+        if items[at].depth == depth && !moving.contains(items[at].id) { return .Some(items[at].id) }
         at += 1
     }
     .None
 }
 
-/// Whether `ids` can go to `place`: not into themselves, and not where they are.
-fn can_move(items: [LayerItem], ids: [u64], place: LayerPlace) -> bool {
+/// Whether `ids` can go to `place`: not into themselves, and not where they are. `moving` has the same ids.
+fn can_move(items: [LayerItem], ids: [u64], moving: Set<u64>, place: LayerPlace) -> bool {
     if ids.len() == 0 { return false }
     let group: Option<u64> = if place.parent is .Some(id) { nested_index(items, id) } else { .None }
     let around = group
     while around is .Some(index) {
-        if has_id(ids, items[index].id) { return false }
+        if moving.contains(items[index].id) { return false }
         around = parent_of(items, index)
     }
     // The items of the group as they are, and as they would be.
@@ -292,7 +295,7 @@ fn can_move(items: [LayerItem], ids: [u64], place: LayerPlace) -> bool {
         if items[i].depth != depth { continue }
         if place.before == .Some(items[i].id) { for id in ids { next.push(id) } }
         now.push(items[i].id)
-        if !has_id(ids, items[i].id) { next.push(items[i].id) }
+        if !moving.contains(items[i].id) { next.push(items[i].id) }
     }
     if place.before is .None { for id in ids { next.push(id) } }
     now != next
@@ -329,10 +332,11 @@ pub fn LayerListState.update<Msg>(mut s: LayerListState, move event: LayerEvent,
             s.drag = .Some(ui.canvas.Pt { x, y })
             let top = positive(view.top + edge_pull(y, view.y, view.room.h, view.row_height * 0.5))
             s.view.set(LayerView { top, ..view })
-            let moving = s.selected_roots(items)
+            let ids = s.selected_roots(items)
+            let moving = id_set(ids)
             let is_inside = x >= view.x && x < view.x + view.room.w
             let target = target_at(items, shown_items(items, s.open), s.open, x - view.x, (y - view.y + top) / view.row_height, moving)
-            s.target = if is_inside && can_move(items, moving, target.place) { .Some(target) } else { .None }
+            s.target = if is_inside && can_move(items, ids, moving, target.place) { .Some(target) } else { .None }
         }
         .Moved { .. } | .DragEnd => {
             s.drag = .None
@@ -394,8 +398,8 @@ fn LayerListState.toggle(mut s: LayerListState, items: [LayerItem], id: u64) -> 
     let .Some(index) = nested_index(items, id) else { return false }
     if opens { return false }
     // What was selected in a closed group can't be seen, so the group itself takes over.
-    let inside: Vec<u64> = []
-    for i in index + 1..end_of(items, index) { inside.push(items[i].id) }
+    let inside = new_id_set()
+    for i in index + 1..end_of(items, index) { let _ = inside.insert(items[i].id) }
     let kept = [other for other in s.selected if !inside.contains(other)]
     if kept.len() == s.selected.len() { return false }
     if !kept.contains(id) { kept.push(id) }
