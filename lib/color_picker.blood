@@ -295,7 +295,7 @@ priv fn draw_picker_strip<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: C
 
 /// A white ring around the color, with a thin dark edge that shows on white.
 priv fn draw_picker_handle<Msg>(mut v: ui.View<Msg>, size: ui.Size, x: f32, y: f32, rgb: u32) {
-    v.canvas("handle", size) { mut c, _ =>
+    v.canvas_static("handle", size) { mut c =>
         let at = ui.canvas.Pt.new(x, y)
         // Lines without a length are dots.
         c.line(at, at, ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(0x000000, 0.35), width: 17.0 })

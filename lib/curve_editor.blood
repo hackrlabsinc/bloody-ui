@@ -346,7 +346,7 @@ priv fn draw_curve_line<Msg>(mut v: ui.View<Msg>, t: Theme, samples: [f32], o: C
     if o.marker is .Some(x) {
         let at = ui.canvas.Pt.new(ui.clamp01(x) * o.size, (1.0 - ui.clamp01(sample_at(samples, x))) * o.size)
         let faint = ui.canvas.StrokeStyle { ink: ink.scale_alpha(0.4), width: 1.0 }
-        v.canvas("marker", size) { mut c, _ =>
+        v.canvas_static("marker", size) { mut c =>
             c.line(ui.canvas.Pt.new(at.x, o.size), at, faint)
             c.arc(at, 3.0, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { ink, width: 1.0 })
         }
@@ -372,7 +372,7 @@ priv const CURVE_DOT: f32 = 9.0
 
 priv fn draw_curve_points<Msg>(mut v: ui.View<Msg>, t: Theme, points: [CurvePoint], o: CurveOptions, s: CurveState) {
     let ink = o.line ?? t.foreground
-    v.canvas("points", ui.Size { w: o.size, h: o.size }) { mut c, _ =>
+    v.canvas_static("points", ui.Size { w: o.size, h: o.size }) { mut c =>
         for i in 0..points.len() {
             let at = ui.canvas.Pt.new(points[i].x * o.size, (1.0 - points[i].y) * o.size)
             // A line without a length is a dot.

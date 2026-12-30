@@ -140,7 +140,7 @@ priv fn draw_ruler_marks<Msg>(mut v: ui.View<Msg>, t: Theme, space: ViewerSpace,
     }
     let edge = ui.canvas.StrokeStyle { ink: t.border, width: 1.0 }
     let marker: Option<f32> = if o.marker is .Some(pixel) { .Some(ruler_pixel((start + pixel * space.scale).to_f64(), pixels)) } else { .None }
-    v.canvas("marker", size) { mut c, _ =>
+    v.canvas_static("marker", size) { mut c =>
         let side = RULER_SIZE - 0.5
         if o.is_vertical { c.line(ui.canvas.Pt.new(side, 0.0), ui.canvas.Pt.new(side, length), edge) } else { c.line(ui.canvas.Pt.new(0.0, side), ui.canvas.Pt.new(length, side), edge) }
         if marker is .Some(at) { draw_ruler_line(mut c, o.is_vertical, at, RULER_SIZE, ui.canvas.StrokeStyle { ink: t.foreground, width: 1.0 }) }

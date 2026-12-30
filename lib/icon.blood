@@ -13,13 +13,17 @@ priv fn icon_stroke(unit: f32, color: ui.Color) -> ui.canvas.StrokeStyle {
 
 /// Draws a decorative icon in a `size` point square. Label the control that holds it.
 pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui.Color) {
-    // This is `canvas_static` without its canvas, which clears and copies room for 256 lines.
-    let (node, from) = ui.canvas_begin(mut v, key, ui.Size { w: size, h: size })
-    if !v.is_probe && color.a > 0.0 {
+    draw_strokes(mut v, key, size, color) { pen, mut decl =>
         let index = std.arena.Ordinal.index(name)
-        let shapes = ICON_SHAPES.numbers[ICON_SHAPES.starts[index]..ICON_SHAPES.starts[index + 1]]
-        IconPen { unit: size / ICON_GRID, color }.paint(mut v.decl, shapes)
+        pen.paint(mut decl, ICON_SHAPES.numbers[ICON_SHAPES.starts[index]..ICON_SHAPES.starts[index + 1]])
     }
+}
+
+/// A decorative square with what `draw` adds to `Decl.strokes`. This is `canvas_static` without its
+/// canvas, which clears and copies room for 256 lines.
+priv fn draw_strokes<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, draw: (IconPen, mut ui.engine.Decl) -> ()) {
+    let (node, from) = ui.canvas_begin(mut v, key, ui.Size { w: size, h: size })
+    if !v.is_probe && color.a > 0.0 { draw(IconPen { unit: size / ICON_GRID, color }, mut v.decl) }
     let to = v.decl.strokes.len().to_u32()
     let overlay = is_in_overlay(v.decl, node)
     v.decl.canvases.push(ui.canvas.Rec { node, from, to, live: true, overlay, pure: true })
@@ -386,7 +390,7 @@ priv const CHECK_TURN: f32 = 0.32
 fn check_marks<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, check: f32, dash: f32) {
     let unit = size / ICON_GRID
     let stroke = icon_stroke(unit, color)
-    v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
         // Lucide's check starts on the right.
         let turn = ui.canvas.Pt.new(9.0 * unit, 17.0 * unit)
         if check > 0.0 { c.line(ui.canvas.Pt.new(4.0 * unit, 12.0 * unit), turn, stroke.sliced(0.0, ui.clamp01(check / CHECK_TURN))) }
@@ -401,15 +405,13 @@ fn check_marks<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, c
 /// A chevron that points right, and turns to point down as `amount` goes from 0 to 1. A rotated
 /// style doesn't turn the lines of an icon.
 fn turning_chevron<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color, amount: f32) {
-    let unit = size / ICON_GRID
-    let stroke = icon_stroke(unit, color)
     let angle = 1.5707964 * amount
     let (sin, cos) = (std.f32.sin(angle), std.f32.cos(angle))
-    v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
+    draw_strokes(mut v, key, size, color) { pen, mut decl =>
         // Both lines meet at the tip, 3 points in front of the center.
+        let unit = pen.unit
         let tip = ui.canvas.Pt.new((12.0 + 3.0 * cos) * unit, (12.0 + 3.0 * sin) * unit)
-        c.line(ui.canvas.Pt.new((12.0 - 3.0 * cos + 6.0 * sin) * unit, (12.0 - 3.0 * sin - 6.0 * cos) * unit), tip, stroke)
-        c.line(tip, ui.canvas.Pt.new((12.0 - 3.0 * cos - 6.0 * sin) * unit, (12.0 - 3.0 * sin + 6.0 * cos) * unit), stroke)
+        pen.line(mut decl, ui.canvas.Pt.new((12.0 - 3.0 * cos + 6.0 * sin) * unit, (12.0 - 3.0 * sin - 6.0 * cos) * unit), tip)
+        pen.line(mut decl, tip, ui.canvas.Pt.new((12.0 - 3.0 * cos - 6.0 * sin) * unit, (12.0 - 3.0 * sin + 6.0 * cos) * unit))
     }
-    v.decorative()
 }

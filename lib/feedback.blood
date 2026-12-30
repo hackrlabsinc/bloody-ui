@@ -207,7 +207,7 @@ pub fn progress_ring<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, v
     let share = ui.clamp01(value)
     let filled = ui.clamp01(spring_from_zero(mut v, key, share, FILL))
     let stroke = ui.canvas.StrokeStyle { width: size / 8.0, caps: ui.CAP_ROUND }
-    v.canvas(key, ui.Size { w: size, h: size }) { mut c, _ =>
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
         let center = ui.canvas.Pt.new(size * 0.5, size * 0.5)
         let radius = size * 0.42
         let top = -0.5 * std.f32.PI

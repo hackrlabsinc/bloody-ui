@@ -48,7 +48,7 @@ pub fn rating<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, stars: u
 
 priv fn draw_star<Msg>(mut v: ui.View<Msg>, size: f32, ink: ui.Color, is_filled: bool) {
     let line = ui.canvas.StrokeStyle { ink, width: 1.2, caps: ui.CAP_ROUND }
-    v.canvas("star", ui.Size { w: size, h: size }) { mut c, _ =>
+    v.canvas_static("star", ui.Size { w: size, h: size }) { mut c =>
         // A star's points reach less far down than up, so its middle is a bit lower.
         let middle = ui.canvas.Pt.new(size * 0.5, size * 0.53)
         for i in 0..10 {

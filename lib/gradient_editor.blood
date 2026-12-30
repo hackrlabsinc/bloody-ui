@@ -363,7 +363,7 @@ priv fn next_handle(stops: [GradientStop], from: GradientHandle, width: f32, is_
 priv fn draw_gradient_handles<Msg>(mut v: ui.View<Msg>, t: Theme, stops: [GradientStop], s: GradientEditorState, size: ui.Size) {
     let width = size.w - 2.0 * GRADIENT_INSET
     let y = GRADIENT_HEIGHT + 14.0
-    v.canvas("marks", size) { mut c, _ =>
+    v.canvas_static("marks", size) { mut c =>
         for i in 0..stops.len() {
             if !has_middle(stops, i, width) { continue }
             let x = GRADIENT_INSET + handle_place(stops, .Middle(i)) * width
