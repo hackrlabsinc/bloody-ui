@@ -1,0 +1,55 @@
+namespace bloodyui
+
+@derive(Copy)
+priv enum Pressed { Tool(ToolStripEvent), Button }
+
+test "a state that starts at 0 moves the same without a spring at rest" {
+    let scene = ui.Scene.open<Pressed>(16, 100.0, 100.0)
+    let shell = ui.FakeShell {}
+    let seen: std.cell.Cell<f32> = std.cell.Cell.new(0.0)
+    // On for 300 ms, off again before it landed, on until it landed, and off.
+    for i in 0..200 {
+        let is_on = (i > 5 && i < 24) || (i > 30 && i < 100)
+        let _ = scene.step_with((), mut shell, ui.OutlineText {}) { _, mut v =>
+            v.now_ns = 1_000_000_000 + i * 16_000_000
+            let kept = progress_to(mut v, "kept", is_on)
+            let eased = progress_from_rest(mut v, "eased", is_on)
+            assert kept == eased
+            seen.set(std.num.max(seen.get(), eased))
+        }
+        scene.invalidate()
+    }
+    assert seen.get() == 1.0
+    // Only the one that is always asked for is left.
+    assert scene.slab.v.springs.items.len() == 1
+}
+
+test "a memo keeps a toolbar while the pointer is somewhere else" {
+    let scene = ui.Scene.open<Pressed>(64, 200.0, 200.0)
+    let shell = ui.FakeShell {}
+    let t = Theme.dark()
+    let groups = [ToolGroup { tools: [ToolItem { id: 1, label: "Move", icon: .Move }] }]
+    let strip = ToolStripState { active: 1 }
+    let stamp = ui.Stamp.stamp(strip)
+    let draws: std.cell.Cell<u64> = std.cell.Cell.new(0)
+    for _ in 0..5 {
+        let _ = scene.step_with((), mut shell, ui.OutlineText {}) { _, mut v =>
+            if v.begin_memo("tools", stamp) is .Some(memo) {
+                draws.set(draws.get() + 1)
+                v.col("bar", ui.Box {}) { mut v =>
+                    toolbar_button(mut v, t, "undo", "Undo", .Undo, ToolbarButtonOptions {}, .Button)
+                    tool_strip(mut v, t, "strip", "Tools", groups, ToolStripOptions {}, strip) { event => .Tool(event) }
+                }
+                v.end_memo(move memo)
+            }
+        }
+        scene.invalidate()
+    }
+    assert draws.get() == 1
+    assert scene.slab.v.decl.strokes.len() > 0
+    strip.update(.Open(0))
+    assert ui.Stamp.stamp(strip) != stamp
+    strip.update(.Pick(1))
+    // It is the last one that was used now.
+    assert ui.Stamp.stamp(strip) != stamp
+}

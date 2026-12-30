@@ -7,11 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `share_gpu`, `shared_gpu` and `show_gpu_texture`, for apps that draw pictures on the graphics card that draws the window, and show them without a copy through the CPU. So far only on Linux.
+- `ui.Stamp` for `ToolStripState`, for a `tool_strip` in a `ui.View.memo`.
 
 ### Changed
 
 - `run`, `run_with` and `Loop` draw the view once per frame during a drag or while the wheel turns, not once more after each message. The app still gets every move, and other events still find the view as the last message left it.
 - `icon` takes less than half the time, because an app no longer reads the paths of icons while it draws.
+- A `ui.View.memo` around a `toolbar_button`, a `tool_strip` or the edge of a `split` is used again while nothing in it changes. They kept a spring at rest for it before, which stopped that.
 
 ## [1.5.0] - 2026-12-30
 

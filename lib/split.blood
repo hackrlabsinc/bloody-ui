@@ -192,7 +192,7 @@ struct EdgeLook {
 fn resize_edge<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, look: EdgeLook, label: str, move toggle: Msg, drag: (ui.DragEvent) -> Option<Msg>,
 ) {
-    let lit = progress_to(mut v, "lit", look.is_held || v.hover_within(v.scope_id().child("grip")))
+    let lit = progress_from_rest(mut v, "lit", look.is_held || v.hover_within(v.scope_id().child("grip")))
     let thickness = 1.0 + lit
     let line = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(if look.is_alone { look.rest.with_alpha(0.0) } else { look.rest }, t.ring, lit)), focus_for: v.scope_id().child("grip") })
     // The line is the last point of what it resizes.

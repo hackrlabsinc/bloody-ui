@@ -24,6 +24,18 @@ fn progress_to<Msg>(mut v: ui.View<Msg>, name: str, is_on: bool) -> f32 {
     ui.clamp01(v.spring(name, if is_on { 1.0 } else { 0.0 }, motion.SNAP))
 }
 
+/// Like `progress_to`, for what starts at 0 whenever it first shows. While it rests there it has no
+/// spring, because one would keep a `memo` around it from ever being used again.
+fn progress_from_rest<Msg>(mut v: ui.View<Msg>, name: str, is_on: bool) -> f32 {
+    if !is_on {
+        let id = v.scope_id().child(name)
+        let is_resting = true
+        for spring in v.springs.items { if spring.id == id && (spring.track.is_active(v.now_ns) || spring.track.sample(v.now_ns).x > 0.0) { is_resting = false } }
+        if is_resting { return 0.0 }
+    }
+    ui.clamp01(spring_from_zero(mut v, name, if is_on { 1.0 } else { 0.0 }, motion.SNAP))
+}
+
 @derive(Copy, Eq, Show)
 pub enum CheckState {
     Unchecked

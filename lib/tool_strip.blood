@@ -84,6 +84,16 @@ priv fn ToolStripState.close(mut s: ToolStripState) {
     s.is_held_open.set(false)
 }
 
+/// Changes with everything a `tool_strip` shows of its state, for an app that keeps it in a `memo`.
+impl ui.Stamp for ToolStripState {
+    fn stamp(s: Self) -> u64 {
+        let held = if s.hold is .Some(hold) { hold.number + 1 } else { 0 }
+        let out = ui.Stamp.stamp((s.active, s.open, held, s.is_held_open.get()))
+        for id in s.recent { out = ui.stamp_mix(out, id) }
+        out
+    }
+}
+
 /// Applies `event`.
 pub fn ToolStripState.update(mut s: ToolStripState, event: ToolStripEvent) {
     match event {
@@ -212,7 +222,7 @@ priv fn draw_tool<Msg: std.Storable>(
                 _ => .Pass
             }
         }
-        let waited = progress_to(mut v, "tip", v.hover_within(v.scope_id()) && !s.is_open())
+        let waited = progress_from_rest(mut v, "tip", v.hover_within(v.scope_id()) && !s.is_open())
         if waited > TIP_DELAY && !s.is_open() {
             let tip = ToolbarButtonOptions { shortcut: tool.shortcut.clone(), tip: if options.is_horizontal { .Below } else { .Right } }
             draw_toolbar_tip(mut v, t, tool.label, tip, side, (waited - TIP_DELAY) / (1.0 - TIP_DELAY))

@@ -118,7 +118,7 @@ pub fn toolbar_button<Msg: std.Storable>(
             v.on_click(move msg)
             v.describe(if options.is_pressed { ui.SELECTABLE | ui.SELECTED } else { 0 }, options.shortcut)
         }
-        let waited = progress_to(mut v, "tip", v.hover_within(v.scope_id()))
+        let waited = progress_from_rest(mut v, "tip", v.hover_within(v.scope_id()))
         if waited > TIP_DELAY { draw_toolbar_tip(mut v, t, label, options, side, (waited - TIP_DELAY) / (1.0 - TIP_DELAY)) }
     }
 }
