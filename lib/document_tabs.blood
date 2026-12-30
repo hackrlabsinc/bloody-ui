@@ -1,0 +1,231 @@
+/// Tabs for open documents, which can be closed and moved.
+namespace bloodyui
+
+pub struct DocumentTab {
+    /// Tells it apart from the others, also after a move.
+    pub id: u64
+    pub label: str
+    /// Shows a dot until the pointer is over the tab.
+    pub is_unsaved: bool = false
+}
+
+@derive(Copy)
+pub struct DocumentTabsOptions {
+    /// Whether there is a plus button after the last tab.
+    pub has_new: bool = true
+    /// Tabs get narrower until this width, and scroll from then on.
+    pub min_width: f32 = 112.0
+    pub max_width: f32 = 200.0
+}
+
+/// What `document_tabs` report. Do what the first four say, and pass each one to
+/// `DocumentTabsState.update`.
+@derive(Copy)
+pub enum DocumentTabsEvent {
+    Pick(u64)
+    Close(u64)
+    /// The tab at `from` goes to `to`, where `to` is its index afterwards. See `moved_tab`.
+    Move { from: u64, to: u64 }
+    New
+    /// The pointer went down on a tab, at a place in the window.
+    Grab { index: u64, x: f32 }
+    /// The pointer moved, and pulls more tabs into view near an end.
+    Drag { x: f32, pull: f32 }
+    Release
+    ScrollTo(f32)
+}
+
+@derive(Copy)
+priv struct TabDrag { from: u64, start_x: f32, x: f32, start_scroll: f32, has_moved: bool }
+
+/// What the tabs showed last.
+@derive(Copy)
+priv struct TabsView {
+    scroll: f32 = 0.0
+    /// The active tab that was scrolled into view.
+    shown: Option<u64> = .None
+    room: f32 = 0.0
+}
+
+/// How far `document_tabs` have scrolled and what is dragged, which the app keeps.
+pub struct DocumentTabsState {
+    drag: Option<TabDrag> = .None
+    view: std.cell.Cell<TabsView> = new_tabs_view()
+}
+
+priv fn new_tabs_view() -> std.cell.Cell<TabsView> { std.cell.Cell.new(TabsView {}) }
+
+pub fn DocumentTabsState.update(mut s: DocumentTabsState, event: DocumentTabsEvent) {
+    match event {
+        .Grab { index, x } => s.drag = .Some(TabDrag { from: index, start_x: x, x, start_scroll: s.view.get().scroll, has_moved: false })
+        .Drag { x, pull } => {
+            let .Some(drag) = s.drag else { return }
+            // A click may move a bit.
+            let has_moved = drag.has_moved || std.f32.abs(x - drag.start_x) >= 4.0
+            s.drag = .Some(TabDrag { x, has_moved, ..drag })
+            if has_moved { s.scroll_to(s.view.get().scroll + pull) }
+        }
+        .ScrollTo(scroll) => s.scroll_to(scroll)
+        .Pick(_) | .Close(_) | .Move { .. } | .New | .Release => s.drag = .None
+    }
+}
+
+/// The next frame keeps it within the tabs.
+priv fn DocumentTabsState.scroll_to(s: DocumentTabsState, scroll: f32) { s.view.set(TabsView { scroll, ..s.view.get() }) }
+
+/// `tabs` after a `Move`, or anything else in the same order.
+pub fn moved_tab<T: std.Clone>(tabs: [T], from: u64, to: u64) -> Vec<T> {
+    let out: Vec<T> = []
+    for i in 0..tabs.len() { out.push(tabs[old_place(i, from, to)].clone()) }
+    out
+}
+
+/// Where the tab that is at `place` after a move was before it.
+priv fn old_place(place: u64, from: u64, to: u64) -> u64 {
+    if place == to { from } else if place >= from && place < to { place + 1 } else if place > to && place <= from { place - 1 } else { place }
+}
+
+/// Where the tab at `index` is while the one at `from` is held over `to`.
+fn new_place(index: u64, from: u64, to: u64) -> u64 { old_place(index, to, from) }
+
+priv const TABS_HEIGHT: f32 = 36.0
+priv const TAB_HEIGHT: f32 = 28.0
+priv const TABS_PAD: f32 = 4.0
+priv const TABS_GAP: f32 = 2.0
+priv const TAB_BUTTON: f32 = 18.0
+priv const TABS_EDGE: f32 = 32.0
+priv const DOCUMENT_LABEL: Class = css("text-[12px] text-muted-foreground")
+priv const DOCUMENT_LABEL_ACTIVE: Class = css("text-[12px] text-foreground")
+
+/// A row of tabs, 36 points tall and as wide as its parent. A click picks a tab, a middle click closes
+/// it, and a drag moves it. When there are too many, the wheel scrolls them. Enter, Delete and the
+/// arrow keys with Alt do the same for the tab with keyboard focus.
+pub fn document_tabs<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, tabs: [DocumentTab], active: u64, options: DocumentTabsOptions, s: DocumentTabsState,
+    send: (DocumentTabsEvent) -> Msg,
+) {
+    v.stack(key, ui.Box { h: .Fixed { pt: TABS_HEIGHT } }) { mut v =>
+        let rect = measured_rect(mut v)
+        let room = positive(rect.w - 2.0 * TABS_PAD - (if options.has_new { TAB_HEIGHT + TABS_PAD } else { 0.0 }))
+        if room <= 0.0 { return }
+        let step = tab_step(tabs.len(), room, options)
+        let hidden = positive(tabs.len().to_f32() * step - TABS_GAP - room)
+        let scroll = s.place_tabs(active, step, room, hidden)
+        v.row("row", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            // The space around the tabs has room for a focus ring.
+            let clip = v.style(ui.Style { clip_children: true, pad: ui.Insets.all(TABS_PAD) })
+            let width = if hidden > 0.0 { room } else { positive(tabs.len().to_f32() * step - TABS_GAP) }
+            v.stack("tabs", ui.Box { style: clip, w: .Fixed { pt: width + 2.0 * TABS_PAD }, h: .Fill }) { mut v =>
+                let view = ui.Rect { x: rect.x + TABS_PAD, y: rect.y, w: room, h: rect.h }
+                let held: Option<TabDrag> = if s.drag is .Some(drag) && drag.has_moved && drag.from < tabs.len() { .Some(drag) } else { .None }
+                let (from, left): (u64, f32) = if held is .Some(drag) { (drag.from, held_left(drag, step, scroll, tabs.len())) } else { (tabs.len(), 0.0) }
+                let to = if held is .Some(_) { (left / step + 0.5).to_u64() } else { from }
+                for i in 0..tabs.len() {
+                    if i == from { continue }
+                    let place = new_place(i, from, to).to_f32() * step
+                    // They only slide during a drag, and are in their new places when it ends.
+                    let x = (if held is .Some(_) { v.spring("place-${tabs[i].id}", place, motion.SNAP) } else { place }) - scroll
+                    if x + step > 0.0 && x < room { draw_document_tab(mut v, t, tabs, i, i == active, x, step - TABS_GAP, view, .None, s, send) }
+                }
+                // On top of the others.
+                if held is .Some(_) { draw_document_tab(mut v, t, tabs, from, from == active, left - scroll, step - TABS_GAP, view, .Some(to), s, send) }
+            }
+            v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
+                let .Wheel { dx, dy, .. } = event.kind else { return .Pass }
+                let next = clamp_f32(scroll + (if dx == 0.0 { dy } else { dx }), 0.0, hidden)
+                if next == scroll { .Pass } else { .Send(send(.ScrollTo(next))) }
+            }
+            if options.has_new { toolbar_button(mut v, t, "new", "New tab", .Plus, ToolbarButtonOptions {}, send(.New)) }
+        }
+        v.describe_label(label)
+    }
+}
+
+/// From the start of a tab to the start of the next one.
+fn tab_step(count: u64, room: f32, o: DocumentTabsOptions) -> f32 {
+    if count == 0 { return o.max_width }
+    std.f32.floor(clamp_f32((room + TABS_GAP) / count.to_f32(), o.min_width + TABS_GAP, o.max_width + TABS_GAP))
+}
+
+/// Where the held tab is among all of them, which is never outside.
+priv fn held_left(drag: TabDrag, step: f32, scroll: f32, count: u64) -> f32 {
+    let left = drag.from.to_f32() * step - drag.start_scroll + drag.x - drag.start_x + scroll
+    clamp_f32(left, 0.0, (count - 1).to_f32() * step)
+}
+
+/// Works out how far the tabs have scrolled. A tab that just became the active one comes into view.
+priv fn DocumentTabsState.place_tabs(s: DocumentTabsState, active: u64, step: f32, room: f32, hidden: f32) -> f32 {
+    let view = s.view.get()
+    let scroll = clamp_f32(view.scroll, 0.0, hidden)
+    if view.shown != .Some(active) || view.room != room { scroll = top_showing(active, step, room, hidden, scroll) }
+    s.view.set(TabsView { scroll, shown: .Some(active), room })
+    scroll
+}
+
+/// One tab at `x`. `goes_to` is where it lands while it is dragged.
+priv fn draw_document_tab<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, tabs: [DocumentTab], index: u64, is_active: bool, x: f32, width: f32, view: ui.Rect, goes_to: Option<u64>,
+    s: DocumentTabsState, send: (DocumentTabsEvent) -> Msg,
+) {
+    let tab = tabs[index]
+    let is_held = goes_to is .Some(_)
+    // A tab that is wider than what it is in sticks out of the start, which is how it scrolls away.
+    v.row("tab-${tab.id}", ui.Box { w: .Fixed { pt: positive(x + width) }, h: .Hug, justify: .End }) { mut v =>
+        let id = v.scope_id().child("tab")
+        let is_hovered = v.hover_within(id) && !is_held
+        let clear = ui.Color.clear()
+        let look = v.style(ui.Style {
+            bg: .Some(if is_held { t.popover } else if is_active { t.input } else { clear }), hover_bg: .Some(if is_held { t.popover } else if is_active { t.input } else { t.accent })
+            radius: 6.0, focus_for: id, border_w: 1.0, border: .Some(if is_held { t.border } else { clear }), pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0 }
+        })
+        v.row("tab", ui.Box { style: look, w: .Fixed { pt: width }, h: .Fixed { pt: TAB_HEIGHT }, align: .Center, gap: 4.0 }) { mut v =>
+            v.row("name", ui.Box { h: .Hug }) { mut v => fading_text(mut v, t, "label", tab.label, if is_active || is_held { DOCUMENT_LABEL_ACTIVE } else { DOCUMENT_LABEL }, is_hovered) }
+            v.decorative()
+            draw_tab_button(mut v, t, tab, is_hovered || (is_active && !tab.is_unsaved), send(.Close(index)))
+        }
+        v.describe_label(tab.label)
+        v.describe(if is_active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, if tab.is_unsaved { "Unsaved changes" } else { "" })
+        v.on_click(send(.Pick(index)))
+        v.on_input_masked(ui.InputMask.pointer().with(.Key)) { move event =>
+            let at = event.rect.x + event.x
+            let is_grabbed: bool = if s.drag is .Some(drag) { drag.from == index } else { false }
+            match event.kind {
+                // The close button has the right end.
+                .Down { button: .Left, .. } => if event.x > width - TAB_BUTTON - 4.0 { .Pass } else { .Send(send(.Grab { index, x: at })) }
+                .Down { button: .Middle, .. } => .Send(send(.Close(index)))
+                .Move => if is_grabbed { .Send(send(.Drag { x: at, pull: edge_pull(at, view.x, view.w, TABS_EDGE) })) } else { .Pass }
+                .Up { .. } => {
+                    if !is_grabbed { return .Pass }
+                    .Send(send(if goes_to is .Some(to) { if to == index { .Release } else { .Move { from: index, to } } } else { .Pick(index) }))
+                }
+                .Cancel => if is_grabbed { .Send(send(.Release)) } else { .Pass }
+                .Key { key, .. } => {
+                    if key == .Delete || key == .Backspace { return .Send(send(.Close(index))) }
+                    if !event.mods.opt { return .Pass }
+                    if key == .Left && index > 0 { return .Send(send(.Move { from: index, to: index - 1 })) }
+                    if key == .Right && index + 1 < tabs.len() { return .Send(send(.Move { from: index, to: index + 1 })) }
+                    .Pass
+                }
+                _ => .Pass
+            }
+        }
+    }
+}
+
+/// The button that closes a tab, or a dot for unsaved changes.
+priv fn draw_tab_button<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, tab: DocumentTab, has_button: bool, move close: Msg) {
+    let side = ui.Sizing.Fixed { pt: TAB_BUTTON }
+    if !has_button {
+        v.row("state", ui.Box { w: side, h: side, align: .Center, justify: .Center }) { mut v =>
+            let dot = v.style(ui.Style { bg: .Some(t.muted_foreground), radius: 3.5 })
+            if tab.is_unsaved { v.rect("dot", ui.Box { style: dot, w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 } }) }
+        }
+        v.decorative()
+        return
+    }
+    let is_hovered = v.hover_within(v.scope_id().child("close"))
+    let look = v.style(ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.foreground.with_alpha(0.1)), pressed_bg: .Some(t.foreground.with_alpha(0.18)), focus_for: v.scope_id().child("close") })
+    v.row("close", ui.Box { style: look, w: side, h: side, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", .X, 12.0, if is_hovered { t.foreground } else { t.muted_foreground }) }
+    v.describe_label("Close ${tab.label}")
+    v.on_click(move close)
+}

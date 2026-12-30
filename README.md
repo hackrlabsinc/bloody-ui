@@ -135,6 +135,12 @@ Pass events to `ToolStripState.update`, and read the tool's id from `active`. Sh
 
 To edit a color, put a `color_swatch` next to it for the stop at `s.gradient.selected_stop()`. `gradient_bar` only shows a gradient, such as in a list of presets. `gradient_color` returns the color at any place, so that an app can draw the same gradient.
 
+## Document tabs
+
+`document_tabs` shows open documents. A click picks a tab, a middle click closes it, and a drag moves it. A dot marks unsaved changes and turns into the close button under the pointer. When tabs get too narrow, the wheel scrolls them, and a newly picked one comes into view. For the tab with keyboard focus, Enter picks, Delete closes, and Alt with an arrow key moves.
+
+Your app keeps the list. Do what `Pick`, `Close`, `Move` and `New` say, and pass every event to `DocumentTabsState.update`. `moved_tab` returns the list in its new order.
+
 ## Text area
 
 `text_area` takes text with several lines. Your app keeps a `TextAreaState`, passes every `TextAreaEvent` to its `update`, and reads the text from `value`. The field grows with its text from `rows.min` to `rows.max` lines, then scrolls. Enter starts a new line. Ctrl+Enter, or ⌘Enter on a Mac, is left for your app, for example to send a message.

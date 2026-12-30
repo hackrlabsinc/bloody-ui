@@ -1,0 +1,17 @@
+namespace bloodyui
+
+test "a move shifts the tabs in between" {
+    let tabs = [10u64, 20, 30, 40]
+    assert moved_tab(tabs, 0, 2) == [20u64, 30, 10, 40].to_vec()
+    assert moved_tab(tabs, 3, 1) == [10u64, 40, 20, 30].to_vec()
+    assert moved_tab(tabs, 1, 1) == tabs.to_vec()
+    for (from, to) in [(0u64, 3u64), (3, 0), (1, 2)] {
+        let moved = moved_tab(tabs, from, to)
+        for i in 0..4 { assert moved[new_place(i, from, to)] == tabs[i] }
+    }
+}
+
+test "tabs share the room until they are too narrow" {
+    let o = DocumentTabsOptions {}
+    assert tab_step(2, 900.0, o) == 202.0 && tab_step(6, 898.0, o) == 150.0 && tab_step(40, 900.0, o) == 114.0
+}

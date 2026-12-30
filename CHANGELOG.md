@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `tool_strip` and `tool_flyout`, an editor's tools in one or more columns or in a row. Tools can share a button, which shows the last one, and a long press, a right click or an arrow key opens the rest.
 - `TipSide.Right`, for a `toolbar_button` in a bar on the left.
 - `gradient_editor`, a bar to add, move and remove the colors of a gradient and the midpoints between them, `gradient_bar`, which only shows a gradient, and `gradient_color`, its color at any place.
+- `document_tabs`, tabs for open documents that can be closed, dragged and scrolled, with a dot for unsaved changes.
 
 ### Fixed
 

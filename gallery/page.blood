@@ -45,6 +45,7 @@ pub enum Page {
     NumberField
     ToolStrip
     GradientEditor
+    DocumentTabs
     Toolbar
     Menu
     Histogram
@@ -71,7 +72,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Display", pages: [.Avatar, .Badge, .Card, .Collapsible, .CodeBlock, .Kbd, .Separator, .DataTable] }
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .FileBrowser, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .ColorPicker, .Rating, .Tabs] }
-        PageGroup { title: "Editor", pages: [.LayerList, .NumberField, .ToolStrip, .GradientEditor] }
+        PageGroup { title: "Editor", pages: [.LayerList, .NumberField, .ToolStrip, .GradientEditor, .DocumentTabs] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -120,6 +121,7 @@ pub fn Page.title(page: Page) -> str {
         .NumberField => "Number field"
         .ToolStrip => "Tool strip"
         .GradientEditor => "Gradient editor"
+        .DocumentTabs => "Document tabs"
         .Toolbar => "Toolbar"
         .Menu => "Menu"
         .Histogram => "Histogram"
@@ -189,6 +191,7 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .NumberField => .Ruler
         .ToolStrip => .Brush
         .GradientEditor => .Blend
+        .DocumentTabs => .Files
         .Toolbar => .PanelTop
         .Menu => .SquareMenu
         .Histogram => .ChartArea

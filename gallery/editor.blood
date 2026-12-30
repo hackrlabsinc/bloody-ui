@@ -2,6 +2,7 @@
 namespace gallery
 
 pub enum EditorMsg {
+    Tab(bloodyui.DocumentTabsEvent)
     Gradient(bloodyui.GradientEvent)
     OpenStopColor(ui.Rect)
     StopColor(bloodyui.ColorPickerEvent)
@@ -16,6 +17,11 @@ pub enum EditorMsg {
 /// What the pages in this file keep.
 pub struct Editor {
     pub pictures: Pictures = Pictures {}
+    pub documents: Vec<bloodyui.DocumentTab> = sample_documents()
+    pub document: u64 = 1
+    /// The id of the next new one.
+    pub next_document: u64 = 4
+    pub tabs: bloodyui.DocumentTabsState = bloodyui.DocumentTabsState {}
     pub stops: Vec<bloodyui.GradientStop> = sunset()
     pub gradient: bloodyui.GradientEditorState = bloodyui.GradientEditorState {}
     pub stop_color: bloodyui.ColorPickerState = bloodyui.ColorPickerState {}
@@ -47,6 +53,27 @@ fn sample_measures() -> Vec<Measure> {
 
 fn Editor.update(mut s: Editor, move msg: EditorMsg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
+        .Tab(event) => {
+            match event {
+                .Pick(index) => s.document = index
+                .Close(index) => {
+                    s.documents = [s.documents[i].clone() for i in 0..s.documents.len() if i != index]
+                    if s.document > index || (s.document > 0 && s.document == s.documents.len()) { s.document -= 1 }
+                }
+                .Move { from, to } => {
+                    let active = s.documents[s.document].id
+                    s.documents = bloodyui.moved_tab(s.documents, from, to)
+                    for i in 0..s.documents.len() { if s.documents[i].id == active { s.document = i } }
+                }
+                .New => {
+                    s.documents.push(bloodyui.DocumentTab { id: s.next_document, label: "Untitled ${s.next_document}" })
+                    s.document = s.documents.len() - 1
+                    s.next_document += 1
+                }
+                _ => ()
+            }
+            s.tabs.update(event)
+        }
         .Gradient(event) => match s.gradient.update(event, s.stops) {
             .Some(.Change(stops)) => s.stops = stops
             .Some(.Commit(stops)) => { s.stops = stops; s.steps += 1 }
@@ -306,5 +333,28 @@ fn draw_gradient_editor_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) 
     example_row(mut v, t, "Bars") { mut v =>
         let gradients = sample_gradients()
         for i in 0..gradients.len() { bloodyui.gradient_bar(mut v, t, "bar-${i}", gradients[i], ui.Size { w: 72.0, h: 24.0 }) }
+    }
+}
+
+fn sample_documents() -> Vec<bloodyui.DocumentTab> {
+    [
+        bloodyui.DocumentTab { id: 1, label: "Poster" }
+        bloodyui.DocumentTab { id: 2, label: "Harbor at night", is_unsaved: true }
+        bloodyui.DocumentTab { id: 3, label: "A rather long name for a picture of the harbor" }
+    ]
+}
+
+const TABS_WINDOW: bloodyui.Class = bloodyui.css("w-full h-40 rounded-lg border bg-background overflow-hidden")
+const TABS_NOTE: bloodyui.Class = bloodyui.css("w-full h-full items-center justify-center")
+
+fn draw_document_tabs_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let (frame, note) = (TABS_WINDOW.frame(mut v, t), TABS_NOTE.frame(mut v, t))
+    example(mut v, t, "Documents") { mut v =>
+        v.col("window", frame) { mut v =>
+            bloodyui.document_tabs(mut v, t, "tabs", "Documents", s.documents, s.document, bloodyui.DocumentTabsOptions {}, s.tabs) { event => .Editor(.Tab(event)) }
+            bloodyui.separator(mut v, t, "line")
+            let label = if s.documents.len() > 0 { s.documents[s.document].label } else { "No open documents" }
+            v.col("note", note) { mut v => bloodyui.text(mut v, t, "label", label, bloodyui.css("text-sm text-muted-foreground")) }
+        }
     }
 }

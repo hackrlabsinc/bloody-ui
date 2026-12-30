@@ -1,0 +1,33 @@
+namespace gallery.samples.document_tabs
+
+pub struct State {
+    documents: Vec<bloodyui.DocumentTab> = [bloodyui.DocumentTab { id: 1, label: "Poster" }, bloodyui.DocumentTab { id: 2, label: "Harbor", is_unsaved: true }]
+    active: u64 = 0
+    tabs: bloodyui.DocumentTabsState = bloodyui.DocumentTabsState {}
+}
+
+@derive(Copy)
+pub enum Msg { Tabs(bloodyui.DocumentTabsEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.DocumentTabsOptions { has_new: false }
+    bloodyui.document_tabs(mut v, t, "tabs", "Documents", s.documents, s.active, options, s.tabs) { event => .Tabs(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    let .Tabs(event) = msg
+    match event {
+        .Pick(index) => s.active = index
+        .Close(index) => {
+            // Ask about unsaved changes first.
+            s.documents = [s.documents[i].clone() for i in 0..s.documents.len() if i != index]
+            if s.active > index || (s.active > 0 && s.active == s.documents.len()) { s.active -= 1 }
+        }
+        .Move { from, to } => {
+            s.documents = bloodyui.moved_tab(s.documents, from, to)
+            if s.active == from { s.active = to } else if from < s.active && to >= s.active { s.active -= 1 } else if from > s.active && to <= s.active { s.active += 1 }
+        }
+        _ => ()
+    }
+    s.tabs.update(event)
+}

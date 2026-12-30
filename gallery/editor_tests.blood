@@ -209,3 +209,45 @@ test "a gradient's stop is dragged below the bar, and out of it" {
     send(mut scene, mut s, .Up { x, y: y + 80.0 })
     assert s.editor.steps == 1 && s.editor.gradient.selected == .Stop(1)
 }
+
+fn document_tab(id: u64) -> ui.Id { on_page(.DocumentTabs, ["Documents", "preview", "window", "tabs", "row", "tabs", "tab-${id}", "tab"]) }
+
+fn document_order(s: State) -> Vec<u64> { [tab.id for tab in s.editor.documents] }
+
+test "a document's tab is picked, closed and dragged to another place" {
+    let s = State {}
+    let scene = open_measured(mut s, .DocumentTabs)
+    let (x, y) = middle_of(scene, document_tab(1))
+    press_at(mut scene, mut s, x, y)
+    assert s.editor.document == 0
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + 230.0, y })
+    assert document_order(s) == [1u64, 2, 3].to_vec()
+    send(mut scene, mut s, .Up { x: x + 230.0, y })
+    // The picked one stays picked.
+    assert document_order(s) == [2u64, 1, 3].to_vec() && s.editor.document == 1
+    click(mut scene, mut s, document_tab(1).child("close"))
+    assert document_order(s) == [2u64, 3].to_vec() && s.editor.document == 1
+}
+
+test "many documents scroll, and a picked one comes into view" {
+    let s = State {}
+    let scene = open_measured(mut s, .DocumentTabs)
+    let plus = on_page(.DocumentTabs, ["Documents", "preview", "window", "tabs", "row", "new", "button"])
+    for _ in 0..12 { click(mut scene, mut s, plus) }
+    assert s.editor.documents.len() == 15 && s.editor.document == 14
+    assert scene.rect_of(document_tab(1)) is .None && scene.rect_of(document_tab(15)) is .Some(_)
+    let (x, y) = middle_of(scene, document_tab(15))
+    send(mut scene, mut s, .Wheel { x, y, dx: 0.0, dy: -5000.0 })
+    assert scene.rect_of(document_tab(1)) is .Some(_) && scene.rect_of(document_tab(15)) is .None
+}
+
+test "the keyboard moves and closes a document's tab" {
+    let s = State {}
+    let scene = open_measured(mut s, .DocumentTabs)
+    focus(mut scene, mut s, document_tab(3))
+    press_key(mut scene, mut s, .Left, ui.Mods { opt: true })
+    assert document_order(s) == [1u64, 3, 2].to_vec() && scene.focused() == document_tab(3)
+    press_key(mut scene, mut s, .Delete, ui.Mods {})
+    assert document_order(s) == [1u64, 2].to_vec()
+}
