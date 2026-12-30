@@ -56,6 +56,7 @@ priv fn marked_cursor<Msg>(scene: ui.Scene<Msg>) -> Option<Cursor> {
     let decl = scene.slab.v.decl
     let control = scene.hovered()
     for i in 0..decl.id.len() {
+        if !(decl.kind[i] is .Spacer) { continue }
         let parent = decl.parent[i].to_u64()
         if parent < i && decl.id[i] == decl.id[parent].child(HELD_CURSOR_MARKER) { control = decl.id[parent] }
     }
@@ -88,12 +89,15 @@ pub fn cursor<Msg>(scene: ui.Scene<Msg>) -> Cursor {
 
 priv fn is_dragging<Msg>(scene: ui.Scene<Msg>) -> bool { has_marker(scene, GRABBING_MARKER, .None) }
 
-/// Whether there is a node called `marker`, in the node called `inside` if there is one.
+/// Whether there is a spacer called `marker`, in the node called `inside` if there is one.
 priv fn has_marker<Msg>(scene: ui.Scene<Msg>, marker: str, inside: Option<ui.Id>) -> bool {
     let decl = scene.slab.v.decl
     for i in 0..decl.id.len() {
+        // This runs in every frame, and a name takes longer to compare.
+        if !(decl.kind[i] is .Spacer) { continue }
         let parent = decl.parent[i].to_u64()
-        if parent < i && decl.id[i] == decl.id[parent].child(marker) && (inside ?? decl.id[parent]) == decl.id[parent] { return true }
+        if parent >= i || (inside ?? decl.id[parent]) != decl.id[parent] { continue }
+        if decl.id[i] == decl.id[parent].child(marker) { return true }
     }
     false
 }
