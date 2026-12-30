@@ -1,0 +1,181 @@
+/// Rulers for the edges of an `image_viewer`.
+namespace bloodyui
+
+@derive(Copy, Eq, Show)
+pub enum RulerUnit {
+    Pixels
+    Inches
+    Millimeters
+    Centimeters
+    Points
+    /// Parts of the picture's width or height.
+    Percent
+}
+
+/// How many pixels of a picture that is `length` pixels wide or tall are in one of the unit.
+pub fn RulerUnit.pixels(unit: RulerUnit, pixels_per_inch: f32, length: f32) -> f32 {
+    match unit {
+        .Pixels => 1.0
+        .Inches => pixels_per_inch
+        .Millimeters => pixels_per_inch / 25.4
+        .Centimeters => pixels_per_inch / 2.54
+        .Points => pixels_per_inch / 72.0
+        .Percent => length / 100.0
+    }
+}
+
+@derive(Copy)
+pub struct RulerOptions {
+    /// Whether it goes down the left side, and not along the top.
+    pub is_vertical: bool = false
+    pub unit: RulerUnit = .Pixels
+    /// How many pixels of the picture are in an inch.
+    pub pixels_per_inch: f32 = 72.0
+    /// The pixel of the picture where the numbers start.
+    pub origin: f32 = 0.0
+    /// The pixel of the picture to mark, such as the one under the pointer.
+    pub marker: Option<f32> = .None
+}
+
+/// A drag from a `ruler`, to pull out a guide. Points are in the window, and
+/// `ImageViewerState.corner` and `space_now` turn them into pixels of the picture.
+@derive(Copy, Eq, Show)
+pub enum RulerEvent {
+    /// The pointer left the ruler with the button down, and moves.
+    Pull { x: f32, y: f32 }
+    /// The button is up again, at the place of the last `Pull`.
+    Drop
+    /// The button is up over the ruler, or the drag was stopped. A guide goes away.
+    Cancel
+}
+
+/// How thick a ruler is.
+pub const RULER_SIZE: f32 = 18.0
+
+/// Between closer numbers there is no room for the next one.
+priv const NUMBER_ROOM: f32 = 60.0
+priv const TICK_ROOM: f32 = 5.0
+/// How many ticks go in one canvas, which has room for 256 lines.
+priv const TICKS_EACH: u64 = 240
+
+/// The distance between numbers, in the unit, and how many parts the ticks divide it into.
+@derive(Copy, Eq, Show)
+struct RulerScale { step: f64, parts: u64, decimals: u64 }
+
+/// The smallest step of 1, 2 or 5 and any zeros whose numbers have room, where a unit takes `points`.
+fn ruler_scale(points: f64, is_whole: bool) -> RulerScale {
+    let power: i64 = std.f64.floor(std.f64.log10(NUMBER_ROOM.to_f64() / points)).to_i64()
+    if is_whole && power < 0 { power = 0 }
+    let ten = std.f64.pow(10.0, power.to_f64())
+    let lead: u64 = 10
+    for part in [5u64, 2, 1] { if part.to_f64() * ten * points >= NUMBER_ROOM.to_f64() { lead = part } }
+    let step = lead.to_f64() * ten
+    let options: [u64; 3] = if lead == 2 { [4, 2, 1] } else { [10, 5, 1] }
+    let parts: u64 = 1
+    for i in 0..3 {
+        let count = options[2 - i]
+        let is_fit = step * points / count.to_f64() >= TICK_ROOM.to_f64()
+        if is_fit && (!is_whole || step >= count.to_f64()) { parts = count }
+    }
+    RulerScale { step, parts, decimals: if power < 0 { (-power).to_u64() } else { 0 } }
+}
+
+/// A ruler for the picture of an `image_viewer`, 18 points thick and as long as the viewer. Put one
+/// above the viewer or to the left of it, with its `space` from `ImageViewerState.space_with`.
+pub fn ruler<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, space: ViewerSpace, options: RulerOptions, send: (RulerEvent) -> Msg) {
+    let is_vertical = options.is_vertical
+    let length = if is_vertical { space.size.h } else { space.size.w }
+    let (long, thick) = (ui.Sizing.Fixed { pt: length }, ui.Sizing.Fixed { pt: RULER_SIZE })
+    let look = v.style(ui.Style { bg: .Some(t.background), clip_children: true })
+    v.stack(key, ui.Box { style: look, w: if is_vertical { thick } else { long }, h: if is_vertical { long } else { thick } }) { mut v =>
+        let pixels = measured_scale(mut v)
+        if space.scale > 0.0 && length > 0.0 { draw_ruler_marks(mut v, t, space, options, length, pixels) }
+        mark_cursor(mut v, if is_vertical { .Resize } else { .ResizeRow }, false)
+    }
+    v.describe_label(if is_vertical { "Vertical ruler" } else { "Horizontal ruler" })
+    v.on_input_masked(ui.InputMask.pointer()) { move event =>
+        let is_over = event.x >= 0.0 && event.y >= 0.0 && event.x < event.rect.w && event.y < event.rect.h
+        match event.kind {
+            .Down { button: .Left, .. } => .Take
+            // Only a ruler that was pressed hears of moves outside of it.
+            .Move => if is_over { .Pass } else { .Send(send(.Pull { x: event.rect.x + event.x, y: event.rect.y + event.y })) }
+            .Up { .. } => .Send(send(if is_over { .Cancel } else { .Drop }))
+            .Cancel => .Send(send(.Cancel))
+            _ => .Pass
+        }
+    }
+}
+
+priv fn draw_ruler_marks<Msg>(mut v: ui.View<Msg>, t: Theme, space: ViewerSpace, o: RulerOptions, length: f32, pixels: f32) {
+    let (start, extent) = if o.is_vertical { (space.rect.y, space.rect.h) } else { (space.rect.x, space.rect.w) }
+    let points = (o.unit.pixels(o.pixels_per_inch, extent / space.scale) * space.scale).to_f64()
+    if points <= 0.0 || !std.f64.is_finite(points) { return }
+    let zero = (start + o.origin * space.scale).to_f64()
+    let scale = ruler_scale(points, o.unit == .Pixels)
+    let gap = scale.step * points / scale.parts.to_f64()
+    let size = if o.is_vertical { ui.Size { w: RULER_SIZE, h: length } } else { ui.Size { w: length, h: RULER_SIZE } }
+    // From the last number before the start, which can still reach into view.
+    let first = std.f64.floor(-zero / gap / scale.parts.to_f64()).to_i64() * scale.parts.to_i64()
+    let last = std.f64.ceil((length.to_f64() - zero) / gap).to_i64()
+    let line = ui.canvas.StrokeStyle { ink: t.muted_foreground.scale_alpha(0.55), width: 1.0 }
+    let count = (last - first + 1).to_u64()
+    for group in 0..(count + TICKS_EACH - 1) / TICKS_EACH {
+        v.canvas_static("ticks-${group}", size) { mut c =>
+            for i in group * TICKS_EACH..(group + 1) * TICKS_EACH {
+                if i >= count { break }
+                let part = i % scale.parts
+                let reach: f32 = if part == 0 { RULER_SIZE } else if part * 2 == scale.parts { 7.0 } else { 4.0 }
+                draw_ruler_line(mut c, o.is_vertical, ruler_pixel(zero + (first + i.to_i64()).to_f64() * gap, pixels), reach, line)
+            }
+        }
+    }
+    let format = NumberFieldOptions { decimals: scale.decimals }
+    let ink = v.style(ui.Style { font: number_font(9.0), color: .Some(t.muted_foreground) })
+    let number = first
+    while number <= last {
+        let at = ruler_pixel(zero + number.to_f64() * gap, pixels)
+        let shown = format.format((number / scale.parts.to_i64()).to_f64() * scale.step)
+        draw_ruler_number(mut v, o.is_vertical, shown, at, ink)
+        number += scale.parts.to_i64()
+    }
+    let edge = ui.canvas.StrokeStyle { ink: t.border, width: 1.0 }
+    let marker: Option<f32> = if o.marker is .Some(pixel) { .Some(ruler_pixel((start + pixel * space.scale).to_f64(), pixels)) } else { .None }
+    v.canvas("marker", size) { mut c, _ =>
+        let side = RULER_SIZE - 0.5
+        if o.is_vertical { c.line(ui.canvas.Pt.new(side, 0.0), ui.canvas.Pt.new(side, length), edge) } else { c.line(ui.canvas.Pt.new(0.0, side), ui.canvas.Pt.new(length, side), edge) }
+        if marker is .Some(at) { draw_ruler_line(mut c, o.is_vertical, at, RULER_SIZE, ui.canvas.StrokeStyle { ink: t.foreground, width: 1.0 }) }
+    }
+    v.decorative()
+}
+
+/// The start of the closest pixel of the screen, so that lines are sharp.
+priv fn ruler_pixel(at: f64, pixels: f32) -> f32 { std.f32.round(at.to_f32() * pixels) / pixels }
+
+/// A line at `at` that is `reach` long, from the side of the picture.
+priv fn draw_ruler_line(mut c: ui.canvas.Ctx, is_vertical: bool, at: f32, reach: f32, line: ui.canvas.StrokeStyle) {
+    let (from, middle) = (RULER_SIZE - reach, at + 0.5)
+    if is_vertical { c.line(ui.canvas.Pt.new(from, middle), ui.canvas.Pt.new(RULER_SIZE, middle), line) }
+    else { c.line(ui.canvas.Pt.new(middle, from), ui.canvas.Pt.new(middle, RULER_SIZE), line) }
+}
+
+/// A number next to its tick. There is no room for it beside a vertical ruler's ticks, so its digits
+/// are below each other.
+priv fn draw_ruler_number<Msg>(mut v: ui.View<Msg>, is_vertical: bool, shown: str, at: f32, ink: ui.StyleId) {
+    // What is before the start sticks out of it.
+    let span: f32 = 64.0
+    let place = positive(at + 3.0 + span)
+    let (long, across) = (ui.Sizing.Fixed { pt: place }, ui.Sizing.Fixed { pt: span })
+    if is_vertical {
+        v.col("number-${shown}", ui.Box { w: .Hug, h: long, justify: .End }) { mut v =>
+            let pad = v.style(ui.Style { pad: ui.Insets { left: 3.0, top: 0.0, right: 0.0, bottom: 0.0 } })
+            v.col("digits", ui.Box { style: pad, w: .Hug, h: across }) { mut v =>
+                for i in 0..shown.len() { v.row_ix(i, ui.Box { w: .Hug, h: .Fixed { pt: 9.0 }, align: .Center }) { mut v => v.text("digit", shown[i..i + 1], ink) } }
+            }
+        }
+    } else {
+        v.row("number-${shown}", ui.Box { w: long, h: .Hug, justify: .End }) { mut v =>
+            v.row("text", ui.Box { w: across, h: .Fixed { pt: 11.0 }, align: .Center }) { mut v => v.text("digits", shown, ink) }
+        }
+    }
+    v.decorative()
+}

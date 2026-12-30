@@ -141,6 +141,16 @@ To edit a color, put a `color_swatch` next to it for the stop at `s.gradient.sel
 
 Your app keeps the list. Do what `Pick`, `Close`, `Move` and `New` say, and pass every event to `DocumentTabsState.update`. `moved_tab` returns the list in its new order.
 
+## Rulers
+
+`ruler` goes above an `image_viewer`, or to the left of it with `is_vertical`. Its numbers and ticks follow the zoom. `unit` and `pixels_per_inch` set what they count, `origin` is the pixel where they start, and `marker` marks a pixel, such as the one under the pointer. Give it `ImageViewerState.space_with` with the options of the viewer:
+
+```blood
+bloodyui.ruler(mut v, t, "above", s.viewer.space_with(options), bloodyui.RulerOptions {}) { event => .Ruler(event) }
+```
+
+A drag out of a ruler sends `Pull` with points in the window, then `Drop` for a guide to keep or `Cancel`. The app draws the guides. `RULER_SIZE` is how thick a ruler is, for the corner where two meet.
+
 ## Text area
 
 `text_area` takes text with several lines. Your app keeps a `TextAreaState`, passes every `TextAreaEvent` to its `update`, and reads the text from `value`. The field grows with its text from `rows.min` to `rows.max` lines, then scrolls. Enter starts a new line. Ctrl+Enter, or ⌘Enter on a Mac, is left for your app, for example to send a message.

@@ -2,6 +2,9 @@
 namespace gallery
 
 pub enum EditorMsg {
+    Canvas(bloodyui.ViewerEvent)
+    Unit(u64)
+    PullGuide { is_vertical: bool, event: bloodyui.RulerEvent }
     Tab(bloodyui.DocumentTabsEvent)
     Gradient(bloodyui.GradientEvent)
     OpenStopColor(ui.Rect)
@@ -17,6 +20,14 @@ pub enum EditorMsg {
 /// What the pages in this file keep.
 pub struct Editor {
     pub pictures: Pictures = Pictures {}
+    pub viewer: bloodyui.ImageViewerState = bloodyui.ImageViewerState {}
+    /// The pixel under the pointer.
+    pub pointed: Option<ui.canvas.Pt> = .None
+    /// The index of a unit in `UNITS`.
+    pub unit: u64 = 0
+    pub guides: Vec<Guide> = []
+    /// The guide that is on its way from a ruler.
+    pub pulled: Option<Guide> = .None
     pub documents: Vec<bloodyui.DocumentTab> = sample_documents()
     pub document: u64 = 1
     /// The id of the next new one.
@@ -53,6 +64,23 @@ fn sample_measures() -> Vec<Measure> {
 
 fn Editor.update(mut s: Editor, move msg: EditorMsg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
+        .Canvas(event) => {
+            if event is .Pointer(pointer) { s.pointed = if pointer.kind == .Leave { .None } else { .Some(ui.canvas.Pt.new(pointer.x, pointer.y)) } }
+            s.viewer.update(event, canvas_options())
+        }
+        .Unit(index) => s.unit = index
+        .PullGuide { is_vertical, event } => match event {
+            .Pull { x, y } => {
+                let corner = s.viewer.corner()
+                let (px, py) = s.viewer.space_now().to_picture(x - corner.x, y - corner.y)
+                s.pulled = .Some(Guide { is_vertical, at: std.f32.round(if is_vertical { px } else { py }) })
+            }
+            .Drop => {
+                if s.pulled is .Some(guide) { s.guides.push(guide) }
+                s.pulled = .None
+            }
+            .Cancel => s.pulled = .None
+        }
         .Tab(event) => {
             match event {
                 .Pick(index) => s.document = index
@@ -355,6 +383,63 @@ fn draw_document_tabs_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.separator(mut v, t, "line")
             let label = if s.documents.len() > 0 { s.documents[s.document].label } else { "No open documents" }
             v.col("note", note) { mut v => bloodyui.text(mut v, t, "label", label, bloodyui.css("text-sm text-muted-foreground")) }
+        }
+    }
+}
+
+/// A line over the canvas, at a pixel from the left or from the top.
+@derive(Copy, Eq, Show)
+pub struct Guide { pub is_vertical: bool, pub at: f32 }
+
+const CANVAS: ui.Size = ui.Size { w: 1500.0, h: 1000.0 }
+const UNITS: [(str, bloodyui.RulerUnit); 6] = [("px", .Pixels), ("in", .Inches), ("mm", .Millimeters), ("cm", .Centimeters), ("pt", .Points), ("%", .Percent)]
+
+fn canvas_options() -> bloodyui.ViewerOptions {
+    bloodyui.ViewerOptions { label: "Sunset", picture: CANVAS, pad: 24.0, is_free: true, wheel_pans: true, max_ratio: 64.0 }
+}
+
+const RULER_WINDOW: bloodyui.Class = bloodyui.css("w-full h-[420px] rounded-lg border bg-background overflow-hidden")
+
+fn draw_ruler_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let frame = RULER_WINDOW.frame(mut v, t)
+    let desk = v.style(ui.Style { bg: .Some(t.sidebar) })
+    let (thick, options) = (ui.Sizing.Fixed { pt: bloodyui.RULER_SIZE }, canvas_options())
+    let segments = [bloodyui.Segment { label: name.clone() } for (name, _) in UNITS]
+    bloodyui.segmented(mut v, t, "unit", "Unit", segments, s.unit, bloodyui.SegmentedOptions {}) { index => .Editor(.Unit(index)) }
+    v.col("window", frame) { mut v =>
+        let space = s.viewer.space_with(options)
+        v.row("top", ui.Box { h: thick }) { mut v =>
+            v.spacer("corner", thick, thick)
+            draw_canvas_ruler(s, mut v, t, space, false)
+        }
+        v.row("rest", ui.Box { h: .Fill }) { mut v =>
+            draw_canvas_ruler(s, mut v, t, space, true)
+            v.stack("desk", ui.Box { style: desk, h: .Fill }) { mut v =>
+                let area = ui.Rect { x: 0.0, y: 0.0, w: CANVAS.w, h: CANVAS.h }
+                let images = [bloodyui.ViewerImage { image: s.pictures.sky, area }, bloodyui.ViewerImage { image: s.pictures.sun, area }]
+                bloodyui.image_viewer(mut v, t, "viewer", images, options, s.viewer, { mut v, move space => draw_guides(s, mut v, space) }) { event => .Editor(.Canvas(event)) }
+            }
+        }
+    }
+}
+
+fn draw_canvas_ruler(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme, space: bloodyui.ViewerSpace, is_vertical: bool) {
+    let (_, unit) = UNITS[s.unit]
+    let marker: Option<f32> = if s.pointed is .Some(at) { .Some(if is_vertical { at.y } else { at.x }) } else { .None }
+    let options = bloodyui.RulerOptions { is_vertical, unit, pixels_per_inch: 150.0, marker }
+    // The ruler on the left has vertical guides, and the one above horizontal ones.
+    bloodyui.ruler(mut v, t, if is_vertical { "left" } else { "above" }, space, options) { event => .Editor(.PullGuide { is_vertical, event }) }
+}
+
+fn draw_guides(s: Editor, mut v: ui.View<Msg>, space: bloodyui.ViewerSpace) {
+    let line = ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(0x18a0fb, 1.0) }
+    v.canvas("guides", space.size) { mut c, _ =>
+        let guides = s.guides.clone()
+        if s.pulled is .Some(guide) { guides.push(guide) }
+        for guide in guides {
+            let at = space.to_view(guide.at, guide.at)
+            if guide.is_vertical { c.line(ui.canvas.Pt.new(at.x, 0.0), ui.canvas.Pt.new(at.x, space.size.h), line) }
+            else { c.line(ui.canvas.Pt.new(0.0, at.y), ui.canvas.Pt.new(space.size.w, at.y), line) }
         }
     }
 }

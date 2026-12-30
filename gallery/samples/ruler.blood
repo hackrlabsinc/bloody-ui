@@ -1,0 +1,40 @@
+namespace gallery.samples.ruler
+
+pub struct State {
+    viewer: bloodyui.ImageViewerState = bloodyui.ImageViewerState {}
+    /// The height of a guide that is pulled out, in pixels of the picture.
+    guide: Option<f32> = .None
+}
+
+@derive(Copy)
+pub enum Msg {
+    Viewer(bloodyui.ViewerEvent)
+    Ruler(bloodyui.RulerEvent)
+}
+
+fn viewer_options() -> bloodyui.ViewerOptions { bloodyui.ViewerOptions { picture: ui.Size { w: 1500.0, h: 1000.0 }, is_free: true } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = viewer_options()
+    let above = bloodyui.RulerOptions { unit: .Millimeters, pixels_per_inch: 300.0 }
+    v.col("canvas", ui.Box { h: .Fill }) { mut v =>
+        bloodyui.ruler(mut v, t, "above", s.viewer.space_with(options), above) { event => .Ruler(event) }
+        bloodyui.image_viewer(mut v, t, "viewer", [], options, s.viewer, { _, move _ => }) { event => .Viewer(event) }
+    }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Viewer(event) => s.viewer.update(event, viewer_options())
+        .Ruler(event) => match event {
+            .Pull { x, y } => {
+                let corner = s.viewer.corner()
+                let (_, height) = s.viewer.space_now().to_picture(x - corner.x, y - corner.y)
+                s.guide = .Some(height)
+            }
+            // Keep the guide here.
+            .Drop => ()
+            .Cancel => s.guide = .None
+        }
+    }
+}

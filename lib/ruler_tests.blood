@@ -1,0 +1,21 @@
+namespace bloodyui
+
+test "a ruler's steps are 1, 2 or 5 and suit the zoom" {
+    // (points for each unit, step, parts)
+    let cases: [(f64, f64, u64); 7] = [(1.0, 100.0, 10), (0.4, 200.0, 4), (0.15, 500.0, 10), (3.0, 20.0, 4), (64.0, 1.0, 1), (15.0, 5.0, 5), (0.01, 10000.0, 10)]
+    for (points, step, parts) in cases {
+        let scale = ruler_scale(points, true)
+        assert scale.step == step && scale.parts == parts && scale.decimals == 0
+    }
+}
+
+test "only units that aren't pixels go below 1" {
+    let scale = ruler_scale(400.0, false)
+    assert std.f64.abs(scale.step - 0.2) < 0.0001 && scale.decimals == 1
+    assert ruler_scale(400.0, true).step == 1.0
+}
+
+test "units know how many pixels they are" {
+    assert RulerUnit.Inches.pixels(300.0, 1000.0) == 300.0 && RulerUnit.Points.pixels(144.0, 1000.0) == 2.0
+    assert std.f32.abs(RulerUnit.Centimeters.pixels(254.0, 1000.0) - 100.0) < 0.001 && RulerUnit.Percent.pixels(72.0, 1500.0) == 15.0
+}

@@ -338,6 +338,10 @@ pub fn image_viewer<Msg: std.Storable>(
     v.stack(key, ui.Box { style: clip, h: .Fill }) { mut v =>
         let room = measured_rect(mut v)
         let space = s.space(ui.Size { w: room.w, h: room.h }, options)
+        let last = s.frame.get()
+        let is_new_place = last.x != room.x || last.y != room.y || last.space.size.w != room.w || last.space.size.h != room.h
+        // Asks for one more frame, for what an app drew before the viewer from its last place, such as rulers.
+        if is_new_place { let _ = count_down(mut v, "new-place", 1.0, 1) }
         s.frame.set(ViewerFrame { x: room.x, y: room.y, space, device_scale: options.device_scale })
         for i in 0..images.len() {
             let area = images[i].area
