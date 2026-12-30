@@ -1,0 +1,72 @@
+/// Pictures that an app draws on the graphics card itself, without a copy through the CPU.
+namespace bloodyui
+
+/// What sharing the graphics card asks of the system. Only apps that call `share_gpu` provide it.
+pub extern service GpuHost {
+    priv fn share() = "bloodyui_gpu_share"
+    /// Returns 0 if there is nothing to share.
+    priv fn get(mut out: GpuInfo) -> u32 = "bloodyui_gpu_get"
+    /// Has the next image that `ui` makes show a texture.
+    priv fn show(view: u64) = "bloodyui_gpu_show"
+    /// Returns 1 if an image took it.
+    priv fn has_shown() -> u32 = "bloodyui_gpu_has_shown"
+}
+
+/// `bloodyui_gpu` in `native/gpu.c`.
+@repr(C)
+@derive(Copy)
+priv struct GpuInfo {
+    device: u64 = 0
+    kind: u32 = 0
+    name_length: u32 = 0
+    name: [u8; 128] = [0; 128]
+}
+
+@derive(Copy, Eq, Show)
+pub enum GpuKind {
+    Discrete
+    /// Shares its memory with the CPU.
+    Integrated
+    /// A driver that draws on the CPU, which is slower than drawing there directly.
+    Software
+    Unknown
+}
+
+/// The graphics device that draws the window. It belongs to `ui`, which releases it when the window
+/// closes, so don't release it or call it after that.
+@derive(Eq, Show)
+pub struct SharedGpu {
+    /// A `WGPUDevice` of wgpu-native. Only use it on the thread of the window. Its buffers can be as
+    /// large as the graphics card allows.
+    pub device: u64
+    pub kind: GpuKind
+    pub name: str
+}
+
+/// Asks for a device that an app can use too, on the strongest graphics card. Call it before
+/// opening the window. So far this only works on Linux.
+pub fn share_gpu() needs { GpuHost } { GpuHost.share() }
+
+/// The device of the open window, or none if `share_gpu` wasn't called or can't work here.
+pub fn shared_gpu() -> Option<SharedGpu> needs { GpuHost } {
+    let info = GpuInfo {}
+    if GpuHost.get(mut info) == 0 { return .None }
+    let kind: GpuKind = match info.kind { 1 => .Discrete, 2 => .Integrated, 3 => .Software, _ => .Unknown }
+    .Some(SharedGpu { device: info.device, kind, name: std.text.from_utf8_lossy(info.name[0..info.name_length.to_u64()]) })
+}
+
+/// Shows a texture of the shared device wherever `image` is drawn, or makes an image for it. `view`
+/// is a `WGPUTextureView` with `TextureBinding` usage. It is read like a picture from
+/// `ui.Window.upload_image`: sRGB, and colors aren't multiplied by their alpha.
+///
+/// The image stays the same when the app draws on the texture again, so call this once for each
+/// texture. Release it with `ui.Window.release_image`. Returns `ui.ImageId.none()` on failure, and
+/// then `image` is released.
+pub fn show_gpu_texture(mut window: ui.Window, image: ui.ImageId, view: u64) -> ui.ImageId needs { ui.WindowHost, GpuHost } {
+    if view == 0 { return ui.ImageId.none() }
+    GpuHost.show(view)
+    let shown = window.replace_image(image, [0, 0, 0, 0], 1, 1)
+    if GpuHost.has_shown() == 1 && !shown.is_none() { return shown }
+    window.release_image(if shown.is_none() { image } else { shown })
+    ui.ImageId.none()
+}

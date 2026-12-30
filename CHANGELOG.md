@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `share_gpu`, `shared_gpu` and `show_gpu_texture`, for apps that draw pictures on the graphics card that draws the window, and show them without a copy through the CPU. So far only on Linux.
+
 ## [1.5.0] - 2026-12-30
 
 ### Added

@@ -77,6 +77,21 @@ Start both date states with `bloodyui.today()`, and use `CalendarOptions` for th
 
 A `slider` has no state of its own. It sends you the new value, already on one of the steps in its `SliderOptions`.
 
+## Drawing on the graphics card
+
+An app can draw pictures on the device that draws its window, and show them without a copy through the CPU. Provide `bloodyui.GpuHost`, and call `share_gpu` before opening the window. After that, `shared_gpu` returns the `WGPUDevice` of wgpu-native, for your own C code. It is `None` where sharing doesn't work, which is everywhere but on Linux so far, so keep a way to draw on the CPU.
+
+```blood
+bloodyui.share_gpu()
+let window = ui.Window.open(800.0, 600.0, "Paint", .Dark, .Standard {})
+if bloodyui.shared_gpu() is .Some(gpu) {
+    let texture = my_texture(gpu.device)
+    image = bloodyui.show_gpu_texture(mut window, ui.ImageId.none(), texture.view)
+}
+```
+
+The image shows whatever the texture has in it, so draw on it again at any time and ask for another frame.
+
 ## Slider rows
 
 `slider_row` is a slider on one line, with its label on the left and its number on the right, for panels with many of them. Drag the track, or scrub the label or the number sideways. Hold Shift for a finer drag. Click the number to type one, and double-click the label or the thumb to go back to `default_value`.

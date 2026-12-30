@@ -15,6 +15,7 @@
 #endif
 
 #ifdef HAS_WGPU
+#include "gpu_linux.h"
 #include <dlfcn.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -218,9 +219,7 @@ static WGPUShaderModule make_module(Blur *blur) {
     wgsl.code = (WGPUStringView){.data = source, .length = length + sizeof blur_shader - 1};
     WGPUShaderModuleDescriptor desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     desc.nextInChain = &wgsl.chain;
-    WGPUStringView original = blur->shader;
     WGPUShaderModule module = wgpuDeviceCreateShaderModule(blur->device, &desc);
-    blur->shader = original;
     free(source);
     return module;
 }
@@ -403,7 +402,8 @@ static bool is_split(WGPURenderPassEncoder pass) { return frame.blur && pass == 
 WGPUShaderModule wgpuDeviceCreateShaderModule(WGPUDevice device, const WGPUShaderModuleDescriptor *desc) {
     REAL(wgpuDeviceCreateShaderModule);
     Blur *blur = blur_of(device);
-    if (blur && desc->nextInChain && desc->nextInChain->sType == WGPUSType_ShaderSourceWGSL) {
+    // The first one is from `ui`, before an app can add its own.
+    if (blur && !blur->shader.data && desc->nextInChain && desc->nextInChain->sType == WGPUSType_ShaderSourceWGSL) {
         blur->shader = ((const WGPUShaderSourceWGSL *)desc->nextInChain)->code;
     }
     return real(device, desc);
@@ -427,6 +427,14 @@ WGPUBindGroup wgpuDeviceCreateBindGroup(WGPUDevice device, const WGPUBindGroupDe
     if (desc->entryCount == FRAME_BINDINGS) {
         Blur *blur = blur_of(device);
         if (blur) blur->frame_layout = desc->layout;
+    }
+    WGPUTextureView shown = bloodyui_take_shown_view(device, desc);
+    if (shown) {
+        WGPUBindGroupEntry entries[2] = {desc->entries[0], desc->entries[1]};
+        entries[0].textureView = shown;
+        WGPUBindGroupDescriptor own = *desc;
+        own.entries = entries;
+        return real(device, &own);
     }
     return real(device, desc);
 }
@@ -510,6 +518,7 @@ void wgpuRenderPassEncoderRelease(WGPURenderPassEncoder pass) {
 
 void wgpuDeviceRelease(WGPUDevice device) {
     REAL(wgpuDeviceRelease);
+    bloodyui_forget_gpu(device);
     for (Blur **link = &blurs; *link; link = &(*link)->next) {
         Blur *blur = *link;
         if (blur->device != device) continue;

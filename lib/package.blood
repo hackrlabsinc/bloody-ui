@@ -9,8 +9,8 @@ Package {
     ]
     ffi: .Some { value: Ffi {
         symbols: ["bloodyui_*"]
-        macos: Link { c_sources: ["native/window_mac.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit", "QuartzCore"] }
-        linux: Link { c_sources: ["native/window_linux.c", "native/blur_linux.c", "native/backdrop_linux.c"], c_flags: ["-std=c23"] }
-        windows: Link { c_sources: ["native/window_win.c"], c_flags: ["-std=c23"], libs: ["user32", "dwmapi"] }
+        macos: Link { c_sources: ["native/window_mac.m", "native/gpu.c"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit", "QuartzCore"] }
+        linux: Link { c_sources: ["native/window_linux.c", "native/blur_linux.c", "native/backdrop_linux.c", "native/gpu.c"], c_flags: ["-std=c23"] }
+        windows: Link { c_sources: ["native/window_win.c", "native/gpu.c"], c_flags: ["-std=c23"], libs: ["user32", "dwmapi"] }
     } }
 }
