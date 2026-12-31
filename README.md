@@ -123,6 +123,38 @@ All fields in a window can share one `NumberFieldsState`. Its `update` returns a
 
 `NumberFieldOptions` sets the icon, unit, limits, step and decimals. Pass `None` as the value when several selected things have different ones. While `is_editing()` is true, leave your app's shortcuts without modifiers alone.
 
+## Clip timeline
+
+`clip_timeline` is the timeline of a video editor: tracks with clips, transitions and gaps, with pictures above a divider and sound below it. It draws only what is in view, so it stays quick with tens of thousands of clips. Times are whole ticks, and `ticks_per_second` says how long one is.
+
+It changes none of the clips. `ClipTimelineState.update` returns a `TimelineAction`, and the app does the edit:
+
+```blood
+.Timeline(event) => match s.timeline.update(event, s.tracks, s.marks, options, { event => .Timeline(event) }, mut cmds) {
+    .Some(.Press { hit: .Ruler, at, .. }) => s.marks.playhead = at
+    .Some(.Press { hit: .Clip(clip), .. }) => s.select(clip.id)
+    .Some(.Drag(drag)) => s.drag(drag)
+    _ => ()
+}
+```
+
+A `TimelineHit` says what is under the pointer: a clip, one of its edges, a cut, a transition, a fade, a keyframe, a header or nothing. A `Drag` has the one that it started on, how far it went in ticks and tracks, and a phase. Show what a drag would do with `TimelineMarks`, which has ghosts, a snap line, selected edit points and a small text, and change the clips at `Drop`. For a file from another panel, `place_at` returns the track and time under it.
+
+- Give each track a new `revision` whenever anything in it changes. Other tracks aren't drawn again, and the playhead moves without drawing any clip. With `revision: 0` a track is always drawn again.
+- The app draws the headers and the ruler in callbacks. `TimelineSpace` converts between times and points.
+- `thumbnail` returns the picture for a time in the source of a clip, or `ui.ImageId.none()` while it loads. `wave` fills in the lowest and highest sample of each column.
+- The wheel scrolls through time, with Ctrl or ⌘ through the tracks, with Alt it zooms, and with Shift it makes tracks taller. The ends of the bar at the bottom zoom too.
+
+## Time field
+
+`time_field` is a time that can be dragged sideways, typed or stepped with the arrow keys. The app writes and reads the text, so it can be a timecode, frames or seconds:
+
+```blood
+time_field(mut v, t, "playhead", "Playhead", s.time, options, s.fields, { time => timecode(time) }, { typed => read_timecode(typed) }) { move event => .Time(move event) }
+```
+
+A drag adds `step` for each point, and ten times that with Shift. All fields in a window can share one `TimeFieldsState`. Its `update` returns a `TimeChange`, and `is_final` says when to add an undo step.
+
 ## Tool strips
 
 `tool_strip` shows an editor's tools as a column, as several columns or as a row. Each `ToolGroup` is one button. When it has more than one tool, the button shows the last one that was used, with a small corner. A long press, a right click or an arrow key opens the flyout with all of them. Letting go over a tool after a long press picks it.

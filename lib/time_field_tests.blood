@@ -1,0 +1,34 @@
+namespace bloodyui
+
+enum TimeTestMsg { Time(TimeFieldEvent) }
+
+priv fn send_time(mut s: TimeFieldsState, move event: TimeFieldEvent) -> Option<TimeChange> {
+    let cmds = ui.Cmds.new<TimeTestMsg>()
+    s.update(move event, mut cmds)
+}
+
+test "a time stays within its limits" {
+    let o = TimeFieldOptions { min: .Some(0), max: .Some(500) }
+    assert o.limit(-3) == 0 && o.limit(900) == 500 && o.limit(42) == 42
+}
+
+test "a drag reports each new time and then the last one" {
+    let s = TimeFieldsState {}
+    let field = ui.key("time")
+    assert send_time(mut s, .Grab { field, value: 100, x: 10.0 }) is .None
+    assert send_time(mut s, .Slide { value: 105, steps: 1.0, x: 11.0 }) == .Some(TimeChange { value: 105, is_final: false })
+    assert send_time(mut s, .Slide { value: 105, steps: 1.2, x: 11.2 }) is .None
+    assert send_time(mut s, .Release) == .Some(TimeChange { value: 105, is_final: true })
+    assert send_time(mut s, .Release) is .None
+}
+
+test "a field closes with what was typed or with nothing" {
+    let s = TimeFieldsState {}
+    let field = ui.key("time")
+    let _ = send_time(mut s, .Open { field, text: "100", is_typed: false })
+    assert s.is_editing()
+    assert send_time(mut s, .Close { value: .Some(250), refocuses: true }) == .Some(TimeChange { value: 250, is_final: true })
+    assert !s.is_editing()
+    let _ = send_time(mut s, .Open { field, text: "100", is_typed: false })
+    assert send_time(mut s, .Close { value: .None, refocuses: true }) is .None
+}

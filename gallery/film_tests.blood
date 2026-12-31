@@ -1,0 +1,77 @@
+namespace gallery
+
+test "a timecode reads what it writes" {
+    for (typed, shown) in [("01:02:03:04", "01:02:03:04"), ("2:12", "00:00:02:12"), ("1200", "00:00:12:00"), ("25", "00:00:01:01")] {
+        assert timecode(read_timecode(typed) ?? -1) == shown
+    }
+    for text in ["", "abc", "1:2:3:4:5", "1::2"] { assert read_timecode(text) is .None }
+}
+
+fn time_box(move row: str, move label: str) -> ui.Id { on_page(.TimeField, [row, "preview", label]) }
+
+test "a time field is dragged a frame for each point" {
+    let s = State {}
+    let scene = open_measured(mut s, .TimeField)
+    let (x, y) = middle_of(scene, time_box("Large", "Playhead"))
+    let start = s.film.times[0]
+    send(mut scene, mut s, .Down { x, y })
+    assert bloodyui.cursor(scene) == .Resize
+    send(mut scene, mut s, .Move { x: x + 12.0, y })
+    send(mut scene, mut s, .Up { x: x + 12.0, y })
+    assert s.film.times[0] == start + 12 * FILM_FRAME && !s.film.fields.is_editing()
+}
+
+test "a time field takes a typed time, and Escape keeps the old one" {
+    let s = State {}
+    let scene = open_measured(mut s, .TimeField)
+    let field = time_box("Large", "Playhead")
+    click(mut scene, mut s, field)
+    assert s.film.fields.is_editing() && scene.focused() == field.child("input")
+    type_text(mut scene, mut s, "3:00")
+    press_key(mut scene, mut s, .Enter, ui.Mods {})
+    assert s.film.times[0] == 3 * FILM_SECOND && scene.focused() == field
+    press_key(mut scene, mut s, .Up, ui.Mods { shift: true })
+    assert s.film.times[0] == 3 * FILM_SECOND + 10 * FILM_FRAME
+    type_text(mut scene, mut s, "7")
+    assert s.film.fields.is_editing()
+    press_key(mut scene, mut s, .Escape, ui.Mods {})
+    assert s.film.times[0] == 3 * FILM_SECOND + 10 * FILM_FRAME && !s.film.fields.is_editing()
+}
+
+test "the pointer and the wheel reach the timeline" {
+    let s = State {}
+    let scene = open_measured(mut s, .ClipTimeline)
+    let timeline = on_page(.ClipTimeline, ["frame", "film"])
+    let .Some(rect) = scene.rect_of(timeline) else { assert false; return }
+    let space = s.film.timeline.space()
+    let clip = s.film.tracks[3].clips[1].clone()
+    let x = rect.x + 116.0 + space.x_of((clip.start + clip.end) / 2)
+    // Its track stands on the divider.
+    let y = rect.y + 28.0 + (560.0 - 2.0 - 28.0 - 14.0 - 5.0) * 0.5 - 30.0
+    send(mut scene, mut s, .Move { x, y })
+    assert s.film.timeline.hovered() is .Some(hit) && hit.clip() is .Some(ref) && ref.id == clip.id
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Up { x, y })
+    assert s.film.tracks[3].clips[1].is_selected && !s.film.tracks[3].clips[0].is_selected
+    assert scene.focused() == timeline
+}
+
+test "a clip is selected, moved and put over others" {
+    let s = Film {}
+    let first = s.tracks[3].clips[0].clone()
+    let ref = bloodyui.ClipRef { track: 3, clip: 0, id: first.id }
+    let mods = ui.Mods {}
+    s.act(.Press { hit: .Clip(ref), at: 0, clicks: 1, mods })
+    assert s.tracks[3].clips[0].is_selected
+    let drag = bloodyui.TimelineDrag { phase: .Start, hit: .Clip(ref), from: 0, by: 600 * FILM_SECOND, track: .Some(2), tracks_by: -1, value: 0.0, value_by: 0.0, mods }
+    s.act(.Drag(drag))
+    assert s.marks.ghosts.len() == 1 && s.tracks[3].clips[0].id == first.id
+    s.act(.Drag(bloodyui.TimelineDrag { phase: .Drop, ..drag }))
+    assert s.tracks[3].clips[0].id != first.id && s.marks.ghosts.len() == 0
+    let is_there = false
+    for i in 0..s.tracks[2].clips.len() {
+        if i > 0 { assert s.tracks[2].clips[i].start >= s.tracks[2].clips[i - 1].end }
+        if s.tracks[2].clips[i].id == first.id { is_there = true }
+    }
+    assert is_there
+}

@@ -1229,6 +1229,34 @@ fn State.select(mut s: State, id: u64) {
         track.revision = s.changes
     }
 }"##
+        .TimeField => r##"pub struct State {
+    /// In seconds.
+    time: i64 = 90
+    fields: bloodyui.TimeFieldsState = bloodyui.TimeFieldsState {}
+}
+
+pub enum Msg { Time(bloodyui.TimeFieldEvent) }
+
+fn format(time: i64) -> str { "${time / 60}:${time % 60 / 10}${time % 10}" }
+
+fn parse(typed: str) -> Option<i64> {
+    let parts = typed.trim().split(":")
+    if parts.len() != 2 { return .None }
+    let minutes = std.num.parse_i64(parts[0]) ?? return .None
+    let seconds = std.num.parse_i64(parts[1]) ?? return .None
+    .Some(minutes * 60 + seconds)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.TimeFieldOptions { size: .Large, min: .Some(0) }
+    bloodyui.time_field(mut v, t, "time", "Time", s.time, options, s.fields, { time => format(time) }, { typed => parse(typed) }) { move event => .Time(move event) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Time(event) => if s.fields.update(move event, mut cmds) is .Some(change) { s.time = change.value }
+    }
+}"##
         .Command => r##"fn commands() -> Vec<bloodyui.Command> {
     [
         bloodyui.Command { label: "Light theme", hint: "Appearance", icon: .Some(.Sun) }

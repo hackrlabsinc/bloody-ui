@@ -9,6 +9,8 @@ pub enum FilmMsg {
     ZoomOut
     ShowAll
     ToggleMute(u64)
+    /// `index` is a place in `Film.times`.
+    Time { index: u64, event: bloodyui.TimeFieldEvent }
     ToggleLock(u64)
 }
 
@@ -30,6 +32,8 @@ pub struct Film {
     pub marks: bloodyui.TimelineMarks = film_marks()
     pub timeline: bloodyui.ClipTimelineState = film_view()
     pub is_playing: bool = false
+    pub times: [i64; 3] = film_times()
+    pub fields: bloodyui.TimeFieldsState = bloodyui.TimeFieldsState {}
     /// Small pictures, in the order of the source.
     pub pictures: Vec<ui.ImageId> = []
     drag: Option<FilmDrag> = .None
@@ -50,6 +54,8 @@ priv fn Dice.roll(mut d: Dice, sides: u64) -> u64 {
     d.seed = (d.seed ^ (d.seed >> 13)).wrapping_mul(0x9e3779b97f4a7c15) ^ (d.seed >> 7)
     (d.seed >> 11) % sides
 }
+
+fn film_times() -> [i64; 3] { [14 * FILM_SECOND, 6 * FILM_SECOND, 24 * FILM_SECOND] }
 
 fn film_tracks() -> Vec<bloodyui.TimelineTrack> { [film_track(i, 90) for i in 0..FILM_TRACKS.len()] }
 
@@ -163,6 +169,7 @@ fn Film.update(mut s: Film, move msg: FilmMsg, mut cmds: ui.Cmds<Msg>) {
             let action = s.timeline.update(event, s.tracks, s.marks, film_options(s), { event => Msg.Film(.Timeline(event)) }, mut cmds)
             if action is .Some(what) { s.act(what) }
         }
+        .Time { index, event } => if s.fields.update(move event, mut cmds) is .Some(change) { s.times[index] = change.value }
         .TogglePlay => {
             s.is_playing = !s.is_playing
             if s.is_playing { cmds.after(std.time.millis(PLAY_MS), .Film(.Advance)) }
@@ -447,5 +454,49 @@ priv fn draw_film_ruler(mut v: ui.View<Msg>, t: bloodyui.Theme, space: bloodyui.
         let shown = "${second / 60}:${if second % 60 < 10 { "0" } else { "" }}${second % 60}"
         let _ = v.paint_text(shown, ui.PaintText { at: ui.Rect { x: x + 4.0, y: 1.0, w: 60.0, h: 12.0 }, color: t.muted_foreground, font })
         second += step
+    }
+}
+
+/// A time as hours, minutes, seconds and frames, such as `01:02:03:04`.
+fn timecode(at: i64) -> str {
+    let frames = at / FILM_FRAME
+    let out = ""
+    for part in [frames / 86_400, frames / 1440 % 60, frames / 24 % 60, frames % 24] {
+        if !out.is_empty() { out.push(":") }
+        if part < 10 { out.push("0") }
+        out.push("${part}")
+    }
+    out
+}
+
+/// Reads a timecode from the right, so `2:12` is two seconds and twelve frames. Digits alone can leave
+/// out the colons.
+fn read_timecode(typed: str) -> Option<i64> {
+    let text = typed.trim()
+    if text.is_empty() { return .None }
+    let parts: [i64; 4] = [0, 0, 0, 0]
+    if !text.contains(":") {
+        let digits = std.num.parse_u64(text) ?? return .None
+        for i in 0..4 { parts[3 - i] = (digits % 100).to_i64(); digits /= 100 }
+    } else {
+        let words = text.split(":")
+        if words.len() > 4 { return .None }
+        for i in 0..words.len() { parts[4 - words.len() + i] = (std.num.parse_u64(words[i]) ?? return .None).to_i64() }
+    }
+    .Some((((parts[0] * 60 + parts[1]) * 60 + parts[2]) * 24 + parts[3]) * FILM_FRAME)
+}
+
+fn draw_time_field_page(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example_row(mut v, t, "Large") { mut v => draw_time(s, mut v, t, 0, "Playhead", bloodyui.TimeFieldOptions { size: .Large, step: FILM_FRAME, min: .Some(0) }) }
+    example_row(mut v, t, "Small") { mut v =>
+        draw_time(s, mut v, t, 1, "In", bloodyui.TimeFieldOptions { step: FILM_FRAME, min: .Some(0), max: .Some(s.times[2]) })
+        draw_time(s, mut v, t, 2, "Out", bloodyui.TimeFieldOptions { step: FILM_FRAME, min: .Some(s.times[1]) })
+    }
+    example_row(mut v, t, "Disabled") { mut v => draw_time(s, mut v, t, 2, "Duration", bloodyui.TimeFieldOptions { is_disabled: true }) }
+}
+
+priv fn draw_time(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme, index: u64, label: str, options: bloodyui.TimeFieldOptions) {
+    bloodyui.time_field(mut v, t, label, label, s.times[index], options, s.fields, { time => timecode(time) }, { typed => read_timecode(typed) }) { move event =>
+        .Film(.Time { index, event: move event })
     }
 }

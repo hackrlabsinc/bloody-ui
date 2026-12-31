@@ -1,0 +1,198 @@
+/// A time in a video or sound, such as a timecode. It can be dragged and typed. The app decides how it
+/// is written.
+namespace bloodyui
+
+@derive(Copy, Eq, Show)
+pub enum TimeFieldSize {
+    /// 24 points tall, for panels.
+    Small
+    /// 34 points tall, for the current time of a player.
+    Large
+}
+
+/// Times are in ticks, of any length.
+@derive(Copy)
+pub struct TimeFieldOptions {
+    /// What a drag adds for each point, and an arrow key adds. This is usually one frame. Shift makes it
+    /// ten times as much.
+    pub step: i64 = 1
+    pub min: Option<i64> = .None
+    pub max: Option<i64> = .None
+    pub size: TimeFieldSize = .Small
+    pub is_disabled: bool = false
+}
+
+/// The allowed time closest to `value`.
+pub fn TimeFieldOptions.limit(o: TimeFieldOptions, value: i64) -> i64 {
+    if o.min is .Some(min) && value < min { return min }
+    if o.max is .Some(max) && value > max { return max }
+    value
+}
+
+/// What a `time_field` reports. Pass each one to `TimeFieldsState.update`.
+pub enum TimeFieldEvent {
+    /// The pointer went down at `x`, where the field has `value`.
+    Grab { field: ui.Id, value: i64, x: f32 }
+    /// The pointer moved to `x`. `steps` are the ones since it went down, with parts of one.
+    Slide { value: i64, steps: f32, x: f32 }
+    Release
+    /// A key set the time.
+    Set(i64)
+    /// Opens the field with `text` in it, which is selected unless someone just typed it.
+    Open { field: ui.Id, text: str, is_typed: bool }
+    Edit(ui.FieldChange)
+    /// Closes the field, with the time typed in it or with none.
+    Close { value: Option<i64>, refocuses: bool }
+}
+
+/// A new time from a `time_field`.
+@derive(Copy, Eq, Show)
+pub struct TimeChange {
+    pub value: i64
+    /// False during a drag, so that all of it can be undone at once.
+    pub is_final: bool
+}
+
+@derive(Copy)
+priv struct TimeDrag { field: ui.Id, from: i64, value: i64, steps: f32, x: f32, has_moved: bool }
+
+/// What someone is doing to a `time_field`. All fields in a window can share one.
+pub struct TimeFieldsState {
+    drag: Option<TimeDrag> = .None
+    /// The field that is open.
+    open: ui.Id = ui.Id.none()
+    text: ui.TextField = ui.TextField {}
+}
+
+/// Whether someone types in a field, so that an app can leave its shortcuts alone.
+pub fn TimeFieldsState.is_editing(s: TimeFieldsState) -> bool { !s.open.is_none() }
+
+/// Applies `event`, and returns the new time if there is one.
+pub fn TimeFieldsState.update<Msg>(mut s: TimeFieldsState, move event: TimeFieldEvent, mut cmds: ui.Cmds<Msg>) -> Option<TimeChange> {
+    match move event {
+        .Grab { field, value, x } => s.drag = .Some(TimeDrag { field, from: value, value, steps: 0.0, x, has_moved: false })
+        .Slide { value, steps, x } => {
+            let .Some(drag) = s.drag else { return .None }
+            s.drag = .Some(TimeDrag { value, steps, x, has_moved: true, ..drag })
+            if value != drag.value { return .Some(TimeChange { value, is_final: false }) }
+        }
+        .Release => {
+            let .Some(drag) = s.drag else { return .None }
+            s.drag = .None
+            if drag.has_moved { return .Some(TimeChange { value: drag.value, is_final: true }) }
+        }
+        .Set(value) => return .Some(TimeChange { value, is_final: true })
+        .Open { field, text, is_typed } => {
+            s.drag = .None
+            s.open = field
+            s.text = ui.TextField {}
+            s.text.set(text)
+            if !is_typed { s.text.select_all() }
+            cmds.focus(field.child("input"))
+        }
+        .Edit(change) => { let _ = s.text.apply_change(change) }
+        .Close { value, refocuses } => {
+            if refocuses { cmds.focus(s.open) }
+            s.open = ui.Id.none()
+            if value is .Some(typed) { return .Some(TimeChange { value: typed, is_final: true }) }
+        }
+    }
+    .None
+}
+
+/// The height of a field, its room at the sides and the size of its digits.
+priv fn TimeFieldSize.metrics(size: TimeFieldSize) -> (f32, f32, f32) {
+    match size { .Small => (24.0, 6.0, 12.0), .Large => (34.0, 8.0, 21.0) }
+}
+
+/// A time that is as wide as its text. A drag to the side changes it, a click edits it, and the arrow
+/// keys step it. While it is edited, Enter keeps the text and Escape doesn't. `format` writes a time,
+/// and `parse` reads what someone typed, which returns `None` if it isn't a time. `label` names the
+/// field for screen readers.
+pub fn time_field<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: i64, options: TimeFieldOptions, s: TimeFieldsState,
+    format: (i64) -> str, parse: (str) -> Option<i64>, send: (move TimeFieldEvent) -> Msg,
+) {
+    let field = v.scope_id().child(key)
+    let is_open = s.open == field && !options.is_disabled
+    let held: Option<TimeDrag> = if s.drag is .Some(drag) && drag.field == field { .Some(drag) } else { .None }
+    let (height, pad, digits) = options.size.metrics()
+    let font = number_font(digits)
+    let shown = format(value)
+    let is_quiet = is_open || options.is_disabled || held is .Some(_)
+    let look = v.style(ui.Style {
+        radius: 5.0, pad: ui.Insets.xy(pad, 0.0), border_w: 1.0, border: .Some(if is_open { t.ring } else { ui.Color.clear() })
+        bg: .Some(if is_open { t.background } else if held is .Some(_) { t.accent } else { ui.Color.clear() }), hover_bg: if is_quiet { .None } else { .Some(t.accent) }
+        focus_for: field, opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }
+    })
+    v.row(key, ui.Box { style: look, w: .Hug, h: .Fixed { pt: height }, align: .Center }) { mut v =>
+        // As wide with the text open, so that nothing beside it moves.
+        let width = std.f32.ceil(v.measure_text(shown, font)) + 1.0
+        if is_open { draw_open_time(mut v, t, label, value, options, s.text, width, font, parse, send) } else {
+            let ink = v.style(ui.Style { font, color: .Some(t.foreground) })
+            v.text("text", shown, ink)
+            v.decorative()
+            if !options.is_disabled { scrub_marker(mut v, held is .Some(_)) }
+        }
+    }
+    if is_open { return }
+    v.describe_label(label)
+    v.describe(if options.is_disabled { ui.DISABLED } else { 0 }, shown)
+    if options.is_disabled { return }
+    v.on_click(send(.Open { field, text: shown.clone(), is_typed: false }))
+    v.on_input_masked(ui.InputMask.pointer().with(.Key).with(.Text)) { move event => time_reply(event, field, value, shown, options, held, send) }
+}
+
+/// What the pointer and keys do to a field that isn't open.
+priv fn time_reply<Msg: std.Storable>(
+    event: ui.InputEvent, field: ui.Id, value: i64, shown: str, o: TimeFieldOptions, held: Option<TimeDrag>, send: (move TimeFieldEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    let times: i64 = if event.mods.shift { 10 } else { 1 }
+    match event.kind {
+        .Down { button: .Left, .. } => .Send(send(.Grab { field, value, x: event.x }))
+        .Move => {
+            let .Some(drag) = held else { return .Pass }
+            // A click may move a bit.
+            if !drag.has_moved && std.f32.abs(event.x - drag.x) < DRAG_DISTANCE { return .Take }
+            let steps = drag.steps + (event.x - drag.x) * times.to_f32()
+            let next = drag.from + std.f32.round(steps).to_i64() * o.step
+            let limited = o.limit(next)
+            // Past a limit, the way back starts right away.
+            let kept = if limited == next || o.step == 0 { steps } else { ((limited - drag.from) / o.step).to_f32() }
+            .Send(send(.Slide { value: limited, steps: kept, x: event.x }))
+        }
+        .Up { .. } => {
+            let .Some(drag) = held else { return .Pass }
+            .Send(send(if drag.has_moved { .Release } else { .Open { field, text: shown.clone(), is_typed: false } }))
+        }
+        .Cancel => if held is .Some(_) { .Send(send(.Release)) } else { .Pass }
+        .Key { key, .. } => {
+            if event.mods.cmd || event.mods.ctrl || event.mods.opt { return .Pass }
+            let steps: i64 = match key { .Up => 1, .Down => -1, _ => return .Pass }
+            .Send(send(.Set(o.limit(value + steps * times * o.step))))
+        }
+        .Text { text } => {
+            let first = if text.is_empty() { ' ' } else { text.byte(0) }
+            if is_digit(first) || first == '-' || first == '+' || first == '.' { .Send(send(.Open { field, text: text.clone(), is_typed: true })) } else { .Pass }
+        }
+        _ => .Pass
+    }
+}
+
+priv fn draw_open_time<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, label: str, value: i64, o: TimeFieldOptions, field: ui.TextField, width: f32, font: ui.Font,
+    parse: (str) -> Option<i64>, send: (move TimeFieldEvent) -> Msg,
+) {
+    let typed = parse(field.value)
+    let is_wrong = typed is .None && !field.value.trim().is_empty()
+    let clear = Option.Some(ui.Color.clear())
+    let style = v.style(ui.Style { bg: clear, hover_bg: clear, border: clear, pressed_border: clear, pad: ui.Insets.xy(0.0, 1.0), color: .Some(if is_wrong { t.destructive_text } else { t.foreground }), caret_ink: .Some(t.foreground), font })
+    let (height, _, _) = o.size.metrics()
+    v.text_field("input", "", field, ui.FieldSpec { w: .Fixed { pt: width }, h: .Fixed { pt: height - 4.0 }, style }) { move change => send(.Edit(move change)) }
+    v.describe_label(label)
+    // Leaving the field keeps what was typed, as long as that changes something.
+    let kept: Option<i64> = if typed is .Some(time) && o.limit(time) != value { .Some(o.limit(time)) } else { .None }
+    v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Close { value: kept, refocuses: false })) }
+    v.on_key(.Enter, ui.Mods {}, send(.Close { value: kept, refocuses: true }))
+    v.on_key(.Escape, ui.Mods {}, send(.Close { value: .None, refocuses: true }))
+}
