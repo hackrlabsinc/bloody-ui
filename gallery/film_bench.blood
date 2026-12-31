@@ -1,0 +1,53 @@
+namespace gallery
+
+/// How a frame differs from the one before it.
+priv enum FilmMove { Nothing, Playhead, Scroll, Zoom }
+
+/// A timeline that fills a large window, with 24 tracks and 20 000 clips.
+priv fn long_film() -> Film {
+    let s = Film {}
+    s.tracks = [film_track(i % FILM_TRACKS.len(), 834) for i in 0..24]
+    for i in 0..s.tracks.len() {
+        s.tracks[i].id = i + 1
+        s.tracks[i].is_audio = i >= 12
+        s.tracks[i].height = 48.0
+        s.tracks[i].revision = i + 1
+    }
+    s
+}
+
+priv fn draw_film_window(s: Film, mut v: ui.View<Msg>) {
+    let t = bloodyui.Theme.dark()
+    v.col("root", ui.Box { h: .Fill }) { mut v => draw_film(s, mut v, t) }
+}
+
+priv fn rebuild_film(mut b: std.perf.Bencher, change: FilmMove, ticks_per_point: f64) -> u64 {
+    let s = long_film()
+    s.timeline.go_to(0, ticks_per_point)
+    let scene = ui.Scene.open<Msg>(4096, 1920.0, 1240.0)
+    let shell = ui.FakeShell {}
+    for _ in 0..3 {
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_film_window)
+        bloodyui.measure_rects(mut scene)
+    }
+    let frame: i64 = 0
+    while b.step() {
+        frame += 1
+        match change {
+            .Nothing => ()
+            .Playhead => s.marks.playhead = (frame % 600) * FILM_FRAME
+            .Scroll => s.timeline.go_to(FILM_SECOND * 60 + (frame % 4000) * FILM_FRAME, ticks_per_point)
+            .Zoom => s.timeline.go_to(FILM_SECOND * 60, ticks_per_point * (1.0 + (frame % 100).to_f64() * 0.01))
+        }
+        scene.invalidate()
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_film_window)
+    }
+    scene.node_count()
+}
+
+pub fn bench_film_still(mut b: std.perf.Bencher) -> u64 { rebuild_film(mut b, .Nothing, FILM_SECOND.to_f64() / 20.0) }
+pub fn bench_film_playing(mut b: std.perf.Bencher) -> u64 { rebuild_film(mut b, .Playhead, FILM_SECOND.to_f64() / 20.0) }
+pub fn bench_film_scrolling(mut b: std.perf.Bencher) -> u64 { rebuild_film(mut b, .Scroll, FILM_SECOND.to_f64() / 20.0) }
+pub fn bench_film_zooming(mut b: std.perf.Bencher) -> u64 { rebuild_film(mut b, .Zoom, FILM_SECOND.to_f64() / 20.0) }
+/// All of the film at once.
+pub fn bench_film_whole(mut b: std.perf.Bencher) -> u64 { rebuild_film(mut b, .Scroll, FILM_SECOND.to_f64() * 4.0) }

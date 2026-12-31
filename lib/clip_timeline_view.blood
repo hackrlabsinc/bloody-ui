@@ -1,0 +1,308 @@
+/// Puts a `clip_timeline` together: headers, tracks, the ruler's place, marks and scrollbars.
+namespace bloodyui
+
+/// The tracks of a video editor, which fill their parent: those for pictures above a divider, and
+/// those for sound below it. `ruler` draws above the tracks and `header` to the left of each, both
+/// into a stack of the given size. `thumbnail` returns the picture of a clip at a time, or
+/// `ui.ImageId.none()` while it loads. `wave` fills in a part of a waveform.
+///
+/// The wheel scrolls through time, with Ctrl or ⌘ through the tracks, with Alt it zooms at the
+/// pointer, and with Shift it makes the tracks taller. The middle button moves the view.
+pub fn clip_timeline<Msg: std.Clone + std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, tracks: [TimelineTrack], marks: TimelineMarks, options: ClipTimelineOptions, s: ClipTimelineState,
+    header: (mut ui.View<Msg>, move TimelineHeader) -> (), ruler: (mut ui.View<Msg>, move TimelineSpace) -> (),
+    thumbnail: (ThumbnailRequest) -> ui.ImageId, wave: (WaveRequest, mut WaveColumns) -> (), send: (ClipTimelineEvent) -> Msg,
+) {
+    let clip = v.style(ui.Style { bg: .Some(t.background), clip_children: true })
+    v.stack(key, ui.Box { style: clip, h: .Fill }) { mut v =>
+        let rect = measured_rect(mut v)
+        let scale = measured_scale(mut v)
+        let l = s.place(tracks, options, rect, marks.playhead)
+        if l.space.width > 0.0 && l.height > 0.0 {
+            let plan = TrackPlan { space: l.space, ink: TimelineInk.of(t), scale, ratio: options.thumbnail_ratio }
+            draw_half(mut v, t, plan, l, tracks, false, header, thumbnail, wave)
+            draw_half(mut v, t, plan, l, tracks, true, header, thumbnail, wave)
+            draw_ruler_row(mut v, t, l, header, ruler)
+            draw_marks(mut v, t, plan, l, tracks, marks, s)
+            draw_frame_lines(mut v, t, plan, l, s)
+        }
+        mark_cursor(mut v, options.cursor ?? s.usual_cursor(options), s.press is .Some(_))
+        inner_focus_ring(mut v, 4.0)
+    }
+    v.describe_label(options.label)
+    if s.active_clip(tracks) is .Some(active) { v.describe(0, tracks[active.track].clips[active.clip].label) }
+    // Makes it focusable.
+    v.on_click(send(.Focus))
+    v.on_input_masked(ui.InputMask.pointer().with(.Wheel).with(.Key)) { move event => timeline_reply(event, tracks, marks, options, s, send) }
+}
+
+/// A box at a place, which `close_place` ends.
+priv struct OpenPlace { column: ui.Group, line: ui.Group, box: ui.Group }
+
+/// Opens a box at a place in the open stack. What is above it or left of it sticks out, where it is
+/// cut off.
+priv fn open_place<Msg>(mut v: ui.View<Msg>, key: str, rect: ui.Rect, style: ui.StyleId) -> OpenPlace {
+    let column = v.open_col(key, ui.Box { w: .Fixed { pt: positive(rect.x + rect.w) }, h: .Fixed { pt: positive(rect.y + rect.h) }, justify: .End })
+    let line = v.open_row("line", ui.Box { h: .Fixed { pt: rect.h }, justify: .End })
+    let box = v.open_stack("box", ui.Box { style, w: .Fixed { pt: rect.w }, h: .Fixed { pt: rect.h } })
+    OpenPlace { column, line, box }
+}
+
+priv fn close_place<Msg>(mut v: ui.View<Msg>, move place: OpenPlace) {
+    let OpenPlace { column, line, box } = move place
+    v.end(move box)
+    v.end(move line)
+    v.end(move column)
+}
+
+priv fn draw_half<Msg: std.Clone + std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, plan: TrackPlan, l: TimelineLayout, tracks: [TimelineTrack], is_audio: bool,
+    header: (mut ui.View<Msg>, move TimelineHeader) -> (), thumbnail: (ThumbnailRequest) -> ui.ImageId, wave: (WaveRequest, mut WaveColumns) -> (),
+) {
+    let half = l.half(is_audio)
+    if half.height <= 0.0 { return }
+    let clip = v.style(ui.Style { clip_children: true })
+    let place = open_place(mut v, if is_audio { "below" } else { "above" }, ui.Rect { x: 0.0, y: half.top, w: l.width, h: half.height }, clip)
+    let top = half.start - half.top
+    for i in 0..tracks.len() {
+        let track = tracks[i]
+        if track.is_audio != is_audio { continue }
+        if top < half.height && top + track.height > 0.0 {
+            draw_row(mut v, t, plan, l.header, top, track, i, header, thumbnail, wave)
+        }
+        top += track.height
+    }
+    close_place(mut v, move place)
+}
+
+/// A track with its header.
+priv fn draw_row<Msg: std.Clone + std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, plan: TrackPlan, width: f32, top: f32, track: TimelineTrack, index: u64,
+    header: (mut ui.View<Msg>, move TimelineHeader) -> (), thumbnail: (ThumbnailRequest) -> ui.ImageId, wave: (WaveRequest, mut WaveColumns) -> (),
+) {
+    let place = open_place(mut v, "track-${track.id}", ui.Rect { x: 0.0, y: top, w: width + plan.space.width, h: track.height }, ui.StyleId.none())
+    v.row("parts", ui.Box { h: .Fill }) { mut v =>
+        draw_header(mut v, t, width, track.height, .Some(index), header)
+        draw_memo_track(mut v, plan, track, index, thumbnail, wave)
+    }
+    close_place(mut v, move place)
+}
+
+priv fn draw_header<Msg>(mut v: ui.View<Msg>, t: Theme, width: f32, height: f32, track: Option<u64>, header: (mut ui.View<Msg>, move TimelineHeader) -> ()) {
+    let style = v.style(ui.Style { bg: .Some(t.card), clip_children: true })
+    v.stack("header", ui.Box { style, w: .Fixed { pt: width }, h: .Fixed { pt: height } }) { mut v =>
+        header(mut v, TimelineHeader { track, width, height })
+        v.col("edge", ui.Box { h: .Fill, justify: .End }) { mut v =>
+            let line = v.style(ui.Style { bg: .Some(t.border) })
+            v.rect("line", ui.Box { style: line, h: .Fixed { pt: 1.0 } })
+        }
+        v.decorative()
+    }
+}
+
+/// Draws a track, or repeats what it was in the last frame.
+priv fn draw_memo_track<Msg: std.Clone + std.Storable>(
+    mut v: ui.View<Msg>, plan: TrackPlan, track: TimelineTrack, index: u64,
+    thumbnail: (ThumbnailRequest) -> ui.ImageId, wave: (WaveRequest, mut WaveColumns) -> (),
+) {
+    if track.revision == 0 { draw_track_box(mut v, plan, track, index, thumbnail, wave); return }
+    let box = ui.Box { w: .Fixed { pt: plan.space.width }, h: .Fixed { pt: track.height } }
+    v.col_rev("clips", plan.stamp(track, index), box) { mut v => draw_track_box(mut v, plan, track, index, thumbnail, wave) }
+}
+
+priv fn draw_track_box<Msg>(
+    mut v: ui.View<Msg>, plan: TrackPlan, track: TimelineTrack, index: u64,
+    thumbnail: (ThumbnailRequest) -> ui.ImageId, wave: (WaveRequest, mut WaveColumns) -> (),
+) {
+    let style = v.style(ui.Style { clip_children: true, opacity: if track.is_muted { 0.45 } else { 1.0 } })
+    v.stack("track", ui.Box { style, w: .Fixed { pt: plan.space.width }, h: .Fixed { pt: track.height } }) { mut v => draw_clip_track(mut v, plan, track, index, thumbnail, wave) }
+}
+
+priv fn draw_ruler_row<Msg>(mut v: ui.View<Msg>, t: Theme, l: TimelineLayout, header: (mut ui.View<Msg>, move TimelineHeader) -> (), ruler: (mut ui.View<Msg>, move TimelineSpace) -> ()) {
+    if l.ruler <= 0.0 { return }
+    v.row("top", ui.Box { h: .Fixed { pt: l.ruler } }) { mut v =>
+        draw_header(mut v, t, l.header, l.ruler, .None, header)
+        let style = v.style(ui.Style { bg: .Some(t.card), clip_children: true })
+        v.stack("ruler", ui.Box { style, w: .Fixed { pt: l.space.width }, h: .Fill }) { mut v => ruler(mut v, l.space) }
+    }
+}
+
+/// Everything over the tracks. Its parts are flat, except for the one that moves with the playhead.
+priv fn draw_marks<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: TimelineLayout, tracks: [TimelineTrack], marks: TimelineMarks, s: ClipTimelineState) {
+    let clip = v.style(ui.Style { clip_children: true })
+    let bottom = l.height - TIMELINE_BAR
+    let place = open_place(mut v, "marks", ui.Rect { x: l.header, y: 0.0, w: l.space.width, h: bottom }, clip)
+    paint_times(mut v, t, p, l, marks, bottom)
+    if marks.gap is .Some((track, from, to)) && track < tracks.len() {
+        let box = l.box_of(tracks, track, from, to)
+        paint_box(mut v, ui.PaintRect { at: box, fill: t.foreground.with_alpha(0.16), border_w: 1.0, border_color: t.foreground.with_alpha(0.6) })
+    }
+    for ghost in marks.ghosts { paint_ghost(mut v, t, l.box_of(tracks, ghost.track, ghost.start, ghost.end), ghost) }
+    for edit in marks.edits { if edit.track < tracks.len() { paint_edit(mut v, t, l.box_of(tracks, edit.track, edit.at, edit.at), edit) } }
+    if s.active_clip(tracks) is .Some(active) {
+        let item = tracks[active.track].clips[active.clip]
+        let box = l.box_of(tracks, active.track, item.start, item.end)
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: box.x - 1.0, y: box.y, w: box.w + 1.0, h: box.h }, fill: ui.Color.clear(), radius: 4.0, border_w: 1.0, border_color: t.ring })
+    }
+    if marks.snap is .Some(at) { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: p.x_of(at), y: l.ruler, w: 1.0, h: bottom - l.ruler }, fill: t.warning }) }
+    if s.marquee_box(l) is .Some(box) {
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: box.x - l.header, ..box }, fill: t.foreground.with_alpha(0.08), radius: 2.0, border_w: 1.0, border_color: t.ring })
+    }
+    let x = p.x_of(marks.playhead)
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: x - 0.5, y: positive(l.ruler - 6.0), w: 1.5, h: bottom }, fill: t.primary })
+    if l.ruler >= 12.0 { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: x - 4.25, y: l.ruler - 13.0, w: 9.0, h: 10.0 }, fill: t.primary, radius: 2.5 }) }
+    if marks.tip is .Some(tip) && tip.track < tracks.len() { paint_tip(mut v, t, l, l.box_of(tracks, tip.track, tip.at, tip.at), tip.text) }
+    v.spacer("end", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+    close_place(mut v, move place)
+    v.decorative()
+}
+
+/// Where a part of a track is, from the left edge of all tracks. One past the last track is below it.
+fn TimelineLayout.box_of(l: TimelineLayout, tracks: [TimelineTrack], track: u64, from: i64, to: i64) -> ui.Rect {
+    let (left, right) = (clamp_f32(l.space.x_of(from), -16.0, l.space.width + 16.0), clamp_f32(l.space.x_of(to), -16.0, l.space.width + 16.0))
+    let (y, h) = if track < tracks.len() { (l.track_top(tracks, track), tracks[track].height) } else {
+        let half = l.half(l.below.height > 0.0)
+        (half.start + half.content, 40.0f32)
+    }
+    ui.Rect { x: left, y: y + 1.0, w: right - left, h: h - 2.0 }
+}
+
+/// The range, the bars under the ruler and the markers of the sequence.
+priv fn paint_times<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: TimelineLayout, marks: TimelineMarks, bottom: f32) {
+    let width = l.space.width
+    if marks.range is .Some((from, to)) {
+        let (left, right) = (clamp_f32(p.x_of(from), -2.0, width + 2.0), clamp_f32(p.x_of(to), -2.0, width + 2.0))
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: left, y: 0.0, w: right - left, h: bottom }, fill: t.foreground.with_alpha(if t.is_dark { 0.008 } else { 0.05 }) })
+        for x in [left, right - 1.0] { paint_box(mut v, ui.PaintRect { at: ui.Rect { x, y: 0.0, w: 1.0, h: bottom }, fill: t.foreground.with_alpha(0.4) }) }
+    }
+    for bar in marks.bars {
+        let (left, right) = (clamp_f32(p.x_of(bar.from), 0.0, width), clamp_f32(p.x_of(bar.to), 0.0, width))
+        if right > left { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: left, y: l.ruler - 2.0, w: right - left, h: 2.0 }, fill: bar.color }) }
+    }
+    for marker in marks.markers {
+        let (left, right) = (p.x_of(marker.at), p.x_of(marker.at + marker.length))
+        if right < -6.0 || left > width + 6.0 { continue }
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: left, y: l.ruler, w: 1.0, h: bottom - l.ruler }, fill: marker.color.with_alpha(0.35) })
+        let (from, to) = (clamp_f32(left - 3.0, -8.0, width + 8.0), clamp_f32(right + 4.0, -8.0, width + 8.0))
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: from, y: l.ruler - 11.0, w: to - from, h: 8.0 }, fill: marker.color, radius: 2.0 })
+    }
+}
+
+priv fn paint_ghost<Msg>(mut v: ui.View<Msg>, t: Theme, box: ui.Rect, ghost: TimelineGhost) {
+    paint_box(mut v, ui.PaintRect { at: box, fill: blend(t.card, ghost.color, 0.55).with_alpha(0.9), radius: 3.0, border_w: 1.5, border_color: t.foreground })
+    // What moves the rest away has a thick start.
+    if ghost.is_insert { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: box.x - 1.0, y: box.y - 3.0, w: 3.0, h: box.h + 6.0 }, fill: t.primary, radius: 1.5 }) }
+    let x = positive(box.x) + 5.0
+    let room = box.x + box.w - x - 4.0
+    if room >= 14.0 { paint_words(mut v, ghost.label, ui.PaintText { at: ui.Rect { x, y: box.y + 2.0, w: room, h: 13.0 }, color: t.foreground, font: ui.Font { size_pt: CLIP_FONT } }) }
+}
+
+/// A bracket that opens towards the clip whose edge moves, or one on both sides for a cut.
+priv fn paint_edit<Msg>(mut v: ui.View<Msg>, t: Theme, box: ui.Rect, edit: EditPoint) {
+    let ink = match edit.kind { .Ripple => t.destructive_text, .Trim => t.warning, .Roll => t.info }
+    let sides: [bool; 2] = [edit.kind == .Roll || edit.is_end, edit.kind == .Roll || !edit.is_end]
+    for i in 0..2 {
+        if !sides[i] { continue }
+        let line = if i == 0 { box.x - 3.0 } else { box.x }
+        let arm = if i == 0 { box.x - 7.0 } else { box.x }
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: line, y: box.y, w: 2.5, h: box.h }, fill: ink })
+        for y in [box.y, box.y + box.h - 2.5] { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: arm, y, w: 6.5, h: 2.5 }, fill: ink }) }
+    }
+}
+
+priv fn paint_tip<Msg>(mut v: ui.View<Msg>, t: Theme, l: TimelineLayout, box: ui.Rect, shown: str) {
+    let font = ui.Font { align: .Center, ..number_font(11.0) }
+    let width = std.f32.ceil(v.measure_text(shown, font)) + 14.0
+    let x = clamp_f32(box.x - width * 0.5, 2.0, positive(l.space.width - width - 2.0))
+    let y = if box.y - 24.0 > l.ruler { box.y - 24.0 } else { box.y + box.h + 4.0 }
+    let at = ui.Rect { x, y, w: width, h: 20.0 }
+    paint_box(mut v, ui.PaintRect { at, fill: t.popover, radius: 5.0, border_w: 1.0, border_color: t.input })
+    paint_words(mut v, shown, ui.PaintText { at: ui.Rect { y: y + 3.0, h: 14.0, ..at }, color: t.popover_foreground, font })
+}
+
+/// The lines between the parts, and the bars that scroll.
+priv fn draw_frame_lines<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: TimelineLayout, s: ClipTimelineState) {
+    v.stack("frame", ui.Box { h: .Fill }) { mut v =>
+        let held = if s.press is .Some(press) { Option.Some(press.hit) } else { s.hovered }
+        if l.has_divider {
+            paint_box(mut v, ui.PaintRect { at: ui.Rect { x: 0.0, y: l.below.top - TIMELINE_DIVIDER, w: l.width, h: TIMELINE_DIVIDER }, fill: if held == .Some(.Divider) { t.ring } else { t.border } })
+        }
+        let edge = if held == .Some(.HeaderEdge) { t.ring } else { t.border }
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: l.header - 1.0, y: 0.0, w: 1.0, h: l.height }, fill: edge })
+        if l.ruler > 0.0 { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: 0.0, y: l.ruler - 1.0 / p.scale, w: l.width, h: 1.0 / p.scale }, fill: t.border }) }
+        let bottom = l.height - TIMELINE_BAR
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: 0.0, y: bottom, w: l.width, h: TIMELINE_BAR }, fill: t.card })
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: 0.0, y: bottom, w: l.width, h: 1.0 / p.scale }, fill: t.border })
+        paint_bar(mut v, t, l, held, bottom)
+        for is_audio in [false, true] {
+            let half = l.half(is_audio)
+            let .Some((at, height)) = thumb_span(half.height, half.height, half.hidden(), half.top - half.start) else { continue }
+            let is_held = held == .Some(.TrackBar { is_audio })
+            paint_box(mut v, ui.PaintRect {
+                at: ui.Rect { x: l.width - THUMB_WIDTH - THUMB_INSET, y: half.top + at, w: THUMB_WIDTH, h: height }
+                fill: t.muted_foreground.with_alpha(if is_held { 0.8 } else { 0.4 }), radius: THUMB_WIDTH * 0.5
+            })
+        }
+        v.spacer("end", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+    }
+    v.decorative()
+}
+
+/// The bar at the bottom, whose thumb has a grip at both ends.
+priv fn paint_bar<Msg>(mut v: ui.View<Msg>, t: Theme, l: TimelineLayout, held: Option<TimelineHit>, top: f32) {
+    let (start, length) = l.bar_thumb()
+    let is_held = held == .Some(.ScrollBar) || held == .Some(.ZoomStart) || held == .Some(.ZoomEnd)
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: start, y: top + 3.0, w: length, h: 8.0 }, fill: t.muted_foreground.with_alpha(if is_held { 0.6 } else { 0.38 }), radius: 4.0 })
+    for (x, hit) in [(start + 1.0, TimelineHit.ZoomStart), (start + length - 7.0, TimelineHit.ZoomEnd)] {
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x, y: top + 4.0, w: 6.0, h: 6.0 }, fill: if held == .Some(hit) { t.foreground } else { t.muted_foreground }, radius: 3.0 })
+    }
+}
+
+/// How the pointer looks when the app doesn't say.
+priv fn ClipTimelineState.usual_cursor(s: ClipTimelineState, o: ClipTimelineOptions) -> Cursor {
+    if s.press is .Some(press) && press.is_pan { return .Grabbing }
+    let .Some(hit) = (if s.press is .Some(press) { Option.Some(press.hit) } else { s.hovered }) else { return .Default }
+    hit.usual_cursor(o.has_hand)
+}
+
+fn TimelineHit.usual_cursor(hit: TimelineHit, has_hand: bool) -> Cursor {
+    match hit {
+        .HeaderEdge | .ZoomStart | .ZoomEnd | .RangeStart | .RangeEnd => .Resize
+        .Divider | .TrackEdge(_) => .ResizeRow
+        .Header(_) | .Corner | .Ruler | .SequenceMarker { .. } | .ScrollBar | .TrackBar { .. } => .Default
+        _ => {
+            if has_hand { return .Grab }
+            match hit {
+                .ClipStart { .. } | .ClipEnd { .. } | .TransitionStart { .. } | .TransitionEnd { .. } | .FadeIn(_) | .FadeOut(_) => .Resize
+                .ValueLine(_) => .ResizeRow
+                .ValuePoint { .. } | .ValueHandle { .. } => .Pointer
+                _ => .Default
+            }
+        }
+    }
+}
+
+/// What the pointer and keys do.
+priv fn timeline_reply<Msg: std.Storable>(
+    event: ui.InputEvent, tracks: [TimelineTrack], marks: TimelineMarks, o: ClipTimelineOptions, s: ClipTimelineState, send: (ClipTimelineEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    let (x, y, mods) = (event.x, event.y, event.mods)
+    match event.kind {
+        .Down { button, clicks } => .Send(send(.Down { button, clicks, x, y, mods }))
+        .Move => {
+            if s.press is .None && !o.reports_moves && s.hovered == .Some(s.hit_at(tracks, marks, o, x, y)) { return .Pass }
+            .Send(send(.Move { x, y, mods }))
+        }
+        .Up { .. } => if s.press is .Some(_) { .Send(send(.Up { x, y, mods })) } else { .Pass }
+        .Cancel => if s.press is .Some(_) { .Send(send(.Cancel)) } else { .Pass }
+        .Leave => if s.hovered is .Some(_) { .Send(send(.Leave)) } else { .Pass }
+        .Wheel { dx, dy, precise } => .Send(send(.Wheel { x, y, dx, dy, is_precise: precise, mods }))
+        .Key { key, .. } => {
+            if key == .Escape { return if s.press is .Some(_) { .Send(send(.Key(key))) } else { .Pass } }
+            if mods.cmd || mods.ctrl || mods.opt || mods.shift || !o.has_arrow_keys { return .Pass }
+            let is_ours = key is .Left | .Right | .Up | .Down | .Home | .End || (key == .Enter && s.active is .Some(_))
+            if is_ours { .Send(send(.Key(key))) } else { .Pass }
+        }
+        _ => .Pass
+    }
+}

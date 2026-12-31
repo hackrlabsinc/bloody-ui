@@ -31,7 +31,7 @@ priv fn draw_strokes<Msg>(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Co
 }
 
 /// Whether a node is drawn over the others, because it or something around it is.
-priv fn is_in_overlay(decl: ui.engine.Decl, node: u32) -> bool {
+fn is_in_overlay(decl: ui.engine.Decl, node: u32) -> bool {
     if !decl.has_overlay { return false }
     let at = node
     while at != ui.NO_NODE {

@@ -1,0 +1,451 @@
+/// The gallery's pages for apps that edit video and sound.
+namespace gallery
+
+pub enum FilmMsg {
+    Timeline(bloodyui.ClipTimelineEvent)
+    TogglePlay
+    Advance
+    ZoomIn
+    ZoomOut
+    ShowAll
+    ToggleMute(u64)
+    ToggleLock(u64)
+}
+
+const FILM_SECOND: i64 = 720_000
+/// One frame at 24 frames each second.
+const FILM_FRAME: i64 = 30_000
+
+priv const CLIP_COLORS: [u32; 6] = [0x4f7fd6, 0x8a63d2, 0x2f9e8f, 0xc9743a, 0xb8508a, 0x5c9a4a]
+priv const SHOT_NAMES: [str; 8] = ["Harbor wide", "Interview A", "Interview B", "Drone coast", "Hands close", "Street night", "Archive 1974", "Train window"]
+priv const SOUND_NAMES: [str; 5] = ["Interview A", "Room tone", "Waves", "Score, part 2", "Footsteps"]
+priv const FILM_TRACKS: [(str, bool, f32); 7] = [("V4", false, 30.0), ("V3", false, 34.0), ("V2", false, 48.0), ("V1", false, 76.0), ("A1", true, 64.0), ("A2", true, 48.0), ("A3", true, 48.0)]
+
+/// What a drag started with.
+struct FilmDrag { tracks: Vec<bloodyui.TimelineTrack>, by: i64 = 0, tracks_by: i64 = 0 }
+
+/// What the pages in this file keep.
+pub struct Film {
+    pub tracks: Vec<bloodyui.TimelineTrack> = film_tracks()
+    pub marks: bloodyui.TimelineMarks = film_marks()
+    pub timeline: bloodyui.ClipTimelineState = film_view()
+    pub is_playing: bool = false
+    /// Small pictures, in the order of the source.
+    pub pictures: Vec<ui.ImageId> = []
+    drag: Option<FilmDrag> = .None
+    revision: u64 = 1
+    next_id: u64 = 100_000
+}
+
+/// Starts with the first half minute.
+priv fn film_view() -> bloodyui.ClipTimelineState {
+    let s = bloodyui.ClipTimelineState { header_width: 116.0 }
+    s.go_to(0, FILM_SECOND.to_f64() / 20.0)
+    s
+}
+
+/// Repeats its numbers, so that every start shows the same film.
+priv struct Dice { seed: u64 }
+priv fn Dice.roll(mut d: Dice, sides: u64) -> u64 {
+    d.seed = (d.seed ^ (d.seed >> 13)).wrapping_mul(0x9e3779b97f4a7c15) ^ (d.seed >> 7)
+    (d.seed >> 11) % sides
+}
+
+fn film_tracks() -> Vec<bloodyui.TimelineTrack> { [film_track(i, 90) for i in 0..FILM_TRACKS.len()] }
+
+/// A track with up to `count` clips.
+fn film_track(index: u64, count: u64) -> bloodyui.TimelineTrack {
+    let (_, is_audio, height) = FILM_TRACKS[index % FILM_TRACKS.len()]
+    let dice = Dice { seed: 77_000 + index * 7919 }
+    let track = bloodyui.TimelineTrack { id: index + 1, is_audio, height, revision: 1 }
+    // Upper tracks have fewer clips.
+    let is_full = height >= 60.0
+    let at: i64 = 0
+    for i in 0..count {
+        if !is_full || dice.roll(9) == 0 { at += (dice.roll(if is_full { 40 } else { 260 }) + 10).to_i64() * FILM_FRAME }
+        let length = (dice.roll(if is_audio { 200 } else { 110 }) + 24).to_i64() * FILM_FRAME
+        track.clips.push(film_clip(index, i, at, length, is_audio, mut dice))
+        at += length
+    }
+    if index == 3 { add_transitions(mut track) }
+    track
+}
+
+priv fn film_clip(track: u64, index: u64, start: i64, length: i64, is_audio: bool, mut dice: Dice) -> bloodyui.TimelineClip {
+    let name = dice.roll(if is_audio { SOUND_NAMES.len() } else { SHOT_NAMES.len() })
+    let clip = bloodyui.TimelineClip {
+        id: track * 10_000 + index, start, end: start + length, label: if is_audio { SOUND_NAMES[name].clone() } else { SHOT_NAMES[name].clone() }
+        color: ui.Color.from_rgb(CLIP_COLORS[(name + (if is_audio { 2 } else { 0 })) % CLIP_COLORS.len()], 1.0)
+        source_start: dice.roll(400).to_i64() * FILM_FRAME, waves: if is_audio { if track == 4 { 2 } else { 1 } } else { 0 }, has_thumbnails: !is_audio
+        has_effects: dice.roll(5) == 0, is_disabled: dice.roll(23) == 0, is_offline: dice.roll(37) == 0, continues: dice.roll(17) == 0
+        speed: if dice.roll(19) == 0 { 0.5 } else { 1.0 }, sync: if is_audio && dice.roll(29) == 0 { "+2" } else { "" }
+    }
+    if is_audio || dice.roll(4) == 0 {
+        clip.value = .Some(0.72)
+        clip.fades = .Some((if dice.roll(3) == 0 { 12 * FILM_FRAME } else { 0 }, if dice.roll(3) == 0 { 18 * FILM_FRAME } else { 0 }))
+    }
+    if dice.roll(6) == 0 {
+        clip.points = [
+            bloodyui.ValuePoint { at: length / 5, value: 0.3, ease: .Bezier { x1: 0.45, y1: 0.3, x2: 0.55, y2: 0.85 } }
+            bloodyui.ValuePoint { at: length / 2, value: 0.85 }, bloodyui.ValuePoint { at: length * 4 / 5, value: 0.55 }
+        ]
+    }
+    if dice.roll(9) == 0 { clip.markers = [bloodyui.ClipMarker { at: length / 3, color: ui.Color.from_rgb(0xd9a441, 1.0) }] }
+    if dice.roll(21) == 0 { clip.bands = [bloodyui.ClipBand { from: 0, to: length / 2, color: ui.Color.from_rgb(0xb8508a, 1.0) }] }
+    if dice.roll(25) == 0 { clip.missing_after = length / 6 }
+    clip
+}
+
+priv fn add_transitions(mut track: bloodyui.TimelineTrack) {
+    for i in 1..track.clips.len() {
+        let cut = track.clips[i].start
+        if i % 4 != 0 || track.clips[i - 1].end != cut { continue }
+        track.transitions.push(bloodyui.TimelineTransition { id: 50_000 + i, start: cut - 8 * FILM_FRAME, end: cut + 8 * FILM_FRAME, label: "Cross dissolve" })
+    }
+}
+
+fn film_marks() -> bloodyui.TimelineMarks {
+    let (gold, green, red) = (ui.Color.from_rgb(0xd9a441, 1.0), ui.Color.from_rgb(0x4c9a5f, 1.0), ui.Color.from_rgb(0xc4483f, 1.0))
+    bloodyui.TimelineMarks {
+        playhead: 14 * FILM_SECOND, range: .Some((6 * FILM_SECOND, 24 * FILM_SECOND))
+        bars: [bloodyui.TimelineBar { from: 0, to: 11 * FILM_SECOND, color: green }, bloodyui.TimelineBar { from: 11 * FILM_SECOND, to: 17 * FILM_SECOND, color: red }, bloodyui.TimelineBar { from: 17 * FILM_SECOND, to: 60 * FILM_SECOND, color: gold }]
+        markers: [bloodyui.SequenceMarker { id: 1, at: 9 * FILM_SECOND, color: gold, label: "Titles" }, bloodyui.SequenceMarker { id: 2, at: 19 * FILM_SECOND, length: 3 * FILM_SECOND, color: green, label: "Song" }]
+    }
+}
+
+fn film_options(s: Film) -> bloodyui.ClipTimelineOptions {
+    bloodyui.ClipTimelineOptions { label: "Film", ticks_per_second: FILM_SECOND, is_playing: s.is_playing }
+}
+
+/// How many pictures the whole source has.
+priv const PICTURES: u64 = 16
+
+/// Uploads the pictures of a landscape from left to right.
+pub fn Film.upload(mut s: Film, mut window: ui.Window) needs { ui.WindowHost } {
+    for picture in 0..PICTURES {
+        let pixels = Vec.with_capacity<u8>(128 * 72 * 4)
+        for y in 0..72 {
+            for x in 0..128 {
+                let u = (picture.to_f32() * 0.6 + x.to_f32() / 128.0) / 3.0
+                let place = u - std.f32.floor(u)
+                for part in landscape_color(place, y.to_f32() / 72.0, [ridge(0, u), ridge(1, u), ridge(2, u), ridge(3, u)]) { pixels.push((ui.clamp01(part) * 255.0 + 0.5).to_u8()) }
+                pixels.push(255)
+            }
+        }
+        s.pictures.push(window.upload_image(pixels.view_of(), 128, 72))
+    }
+}
+
+fn Film.picture(s: Film, ask: bloodyui.ThumbnailRequest) -> ui.ImageId {
+    if s.pictures.len() == 0 { return ui.ImageId.none() }
+    let shot = s.tracks[ask.track].clips[ask.clip].id
+    s.pictures[(shot * 5 + (ask.at / (4 * FILM_SECOND)).to_u64()) % s.pictures.len()]
+}
+
+/// Something between speech and music, which only depends on the time.
+fn film_wave(ask: bloodyui.WaveRequest, mut columns: bloodyui.WaveColumns) {
+    for i in 0..columns.len() {
+        let at = ((ask.from.to_f64() + i.to_f64() * ask.step) / FILM_SECOND.to_f64()).to_f32() + ask.channel.to_f32() * 0.03
+        let phrase = ui.clamp01(std.f32.sin(at * 1.7) * 0.9 + 0.55)
+        let syllable = std.f32.abs(std.f32.sin(at * 9.3) * std.f32.sin(at * 5.1 + 1.0))
+        let grain = std.f32.abs(std.f32.sin(at * 211.0) * 0.6 + std.f32.sin(at * 397.0) * 0.4)
+        let loud = 0.03 + phrase * (0.25 + 0.65 * syllable) * (0.45 + 0.55 * grain)
+        columns.set(i, -loud * 0.92, loud)
+    }
+}
+
+/// How often the playhead moves.
+priv const PLAY_MS: i64 = 16
+
+fn Film.update(mut s: Film, move msg: FilmMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Timeline(event) => {
+            let action = s.timeline.update(event, s.tracks, s.marks, film_options(s), { event => Msg.Film(.Timeline(event)) }, mut cmds)
+            if action is .Some(what) { s.act(what) }
+        }
+        .TogglePlay => {
+            s.is_playing = !s.is_playing
+            if s.is_playing { cmds.after(std.time.millis(PLAY_MS), .Film(.Advance)) }
+        }
+        .Advance => if s.is_playing {
+            s.marks.playhead += FILM_SECOND * PLAY_MS / 1000
+            cmds.after(std.time.millis(PLAY_MS), .Film(.Advance))
+        }
+        .ZoomIn => s.timeline.zoom_by(1.5, s.marks.playhead)
+        .ZoomOut => s.timeline.zoom_by(1.0 / 1.5, s.marks.playhead)
+        .ShowAll => s.timeline.show_all()
+        .ToggleMute(track) => { s.tracks[track].is_muted = !s.tracks[track].is_muted; s.touch(track) }
+        .ToggleLock(track) => { s.tracks[track].is_locked = !s.tracks[track].is_locked; s.touch(track) }
+    }
+}
+
+/// Has a track drawn again.
+priv fn Film.touch(mut s: Film, track: u64) {
+    s.revision += 1
+    s.tracks[track].revision = s.revision
+}
+
+priv fn Film.touch_all(mut s: Film) { for i in 0..s.tracks.len() { s.touch(i) } }
+
+fn Film.act(mut s: Film, action: bloodyui.TimelineAction) {
+    match action {
+        .Press { hit, at, clicks, mods } => {
+            if hit is .Ruler { s.marks.playhead = whole_frame(at); return }
+            if hit is .Track(_) | .Blank { .. } && !mods.shift { s.select_only(.None) }
+            if hit.clip() is .Some(clip) { s.press_clip(clip, clicks, mods.shift) }
+        }
+        .Click { hit, at, mods } => {
+            if hit is .ValueLine(clip) && (mods.cmd || mods.ctrl) { s.add_point(clip, at) }
+        }
+        .Drag(drag) => s.drag(drag)
+        .Marquee { from, to, first, last, .. } => {
+            for i in 0..s.tracks.len() {
+                for clip in mut s.tracks[i].clips { clip.is_selected = i >= first && i <= last && clip.start < to && clip.end > from }
+            }
+            s.touch_all()
+        }
+        .SetTrackHeight { track, height, .. } => { s.tracks[track].height = height; s.touch(track) }
+        .GrowTracks { is_audio, by } => {
+            for track in mut s.tracks { if track.is_audio == is_audio { track.height = std.num.max<f32>(22.0, std.num.min<f32>(track.height + by, 320.0)) } }
+            s.touch_all()
+        }
+        .Walk(clip) => s.select_only(.Some(clip.id))
+        .Hover { .. } | .Menu { .. } | .Open(_) => ()
+    }
+}
+
+priv fn distance(ticks: i64) -> i64 { if ticks < 0 { -ticks } else { ticks } }
+
+fn whole_frame(at: i64) -> i64 {
+    let frame = (at + FILM_FRAME / 2) / FILM_FRAME * FILM_FRAME
+    if frame > 0 { frame } else { 0 }
+}
+
+priv fn Film.select_only(mut s: Film, id: Option<u64>) {
+    for track in mut s.tracks { for clip in mut track.clips { clip.is_selected = id == .Some(clip.id) } }
+    s.touch_all()
+}
+
+priv fn Film.press_clip(mut s: Film, ref: bloodyui.ClipRef, clicks: u32, adds: bool) {
+    let is_selected = s.tracks[ref.track].clips[ref.clip].is_selected
+    if adds { s.tracks[ref.track].clips[ref.clip].is_selected = !is_selected; s.touch(ref.track) }
+    else if !is_selected || clicks == 2 { s.select_only(.Some(ref.id)) }
+}
+
+priv fn Film.add_point(mut s: Film, ref: bloodyui.ClipRef, at: i64) {
+    let clip = s.tracks[ref.track].clips[ref.clip].clone()
+    let local = at - clip.start
+    let value = if clip.points.len() > 0 { bloodyui.value_line_at(clip.points, local) } else { clip.value ?? 0.5 }
+    let points: Vec<bloodyui.ValuePoint> = [point for point in clip.points if point.at < local]
+    points.push(bloodyui.ValuePoint { at: local, value })
+    for point in clip.points { if point.at > local { points.push(point) } }
+    s.tracks[ref.track].clips[ref.clip].points = points
+    s.touch(ref.track)
+}
+
+priv fn Film.drag(mut s: Film, drag: bloodyui.TimelineDrag) {
+    if drag.hit is .Ruler { s.marks.playhead = whole_frame(drag.from + drag.by); return }
+    let .Some(ref) = drag.hit.clip() else { return }
+    if s.tracks[ref.track].is_locked { return }
+    if drag.phase == .Start { s.drag = .Some(FilmDrag { tracks: s.tracks.clone() }) }
+    let .Some(held) = s.drag else { return }
+    let before = held.tracks[ref.track].clips[ref.clip].clone()
+    if drag.phase == .Cancel {
+        for i in 0..s.tracks.len() { s.tracks[i].clips = held.tracks[i].clips.clone() }
+        s.end_drag()
+        return
+    }
+    match drag.hit {
+        .ClipStart { is_on_cut, .. } => s.trim(ref, before, s.snapped(before.start + drag.by) - before.start, true, is_on_cut)
+        .ClipEnd { is_on_cut, .. } => s.trim(ref, before, s.snapped(before.end + drag.by) - before.end, false, is_on_cut)
+        .FadeIn(_) => s.set_fades(ref, before, drag.by, 0)
+        .FadeOut(_) => s.set_fades(ref, before, 0, -drag.by)
+        .ValueLine(_) => {
+            for i in 0..before.points.len() { s.tracks[ref.track].clips[ref.clip].points[i].value = ui.clamp01(before.points[i].value + drag.value_by) }
+            if before.value is .Some(value) { s.tracks[ref.track].clips[ref.clip].value = .Some(ui.clamp01(value + drag.value_by)) }
+            s.touch(ref.track)
+        }
+        .ValuePoint { point, .. } => {
+            let low = if point > 0 { before.points[point - 1].at + 1 } else { 0 }
+            let high = if point + 1 < before.points.len() { before.points[point + 1].at - 1 } else { before.end - before.start }
+            let at = std.num.max<i64>(low, std.num.min<i64>(before.points[point].at + drag.by, high))
+            s.tracks[ref.track].clips[ref.clip].points[point].at = at
+            s.tracks[ref.track].clips[ref.clip].points[point].value = ui.clamp01(before.points[point].value + drag.value_by)
+            s.touch(ref.track)
+        }
+        .Clip(_) => s.move_clips(ref, before, drag)
+        _ => ()
+    }
+    if drag.phase == .Drop { s.end_drag() }
+}
+
+priv fn Film.end_drag(mut s: Film) {
+    s.drag = .None
+    s.marks.ghosts.clear()
+    s.marks.snap = .None
+    s.marks.tip = .None
+    s.touch_all()
+}
+
+/// The time of the playhead or a cut close to `at`, or else a whole frame.
+priv fn Film.snapped(mut s: Film, at: i64) -> i64 {
+    let reach = (s.timeline.space().ticks_per_point * 8.0).to_i64()
+    s.marks.snap = .None
+    if distance(at - s.marks.playhead) <= reach { s.marks.snap = .Some(s.marks.playhead); return s.marks.playhead }
+    let .Some(held) = s.drag else { return whole_frame(at) }
+    for track in held.tracks {
+        for clip in track.clips {
+            if clip.is_selected { continue }
+            for edge in [clip.start, clip.end] { if distance(at - edge) <= reach { s.marks.snap = .Some(edge); return edge } }
+        }
+    }
+    whole_frame(at)
+}
+
+priv fn Film.trim(mut s: Film, ref: bloodyui.ClipRef, before: bloodyui.TimelineClip, move_by: i64, is_start: bool, rolls: bool) {
+    let clips = s.drag_clips(ref.track)
+    // The clip on the other side of this edge, if there is one.
+    let other: Option<u64> = if is_start { if ref.clip > 0 { .Some(ref.clip - 1) } else { .None } } else if ref.clip + 1 < clips.len() { .Some(ref.clip + 1) } else { .None }
+    let (low, high) = if is_start {
+        let floor = if other is .Some(i) { if rolls { clips[i].start + FILM_FRAME } else { clips[i].end } } else { 0 }
+        (floor - before.start, before.end - FILM_FRAME - before.start)
+    } else {
+        let ceiling = if other is .Some(i) { if rolls { clips[i].end - FILM_FRAME } else { clips[i].start } } else { before.end + 3600 * FILM_SECOND }
+        (before.start + FILM_FRAME - before.end, ceiling - before.end)
+    }
+    let by = std.num.max<i64>(low, std.num.min<i64>(move_by, high))
+    if is_start {
+        s.tracks[ref.track].clips[ref.clip].start = before.start + by
+        s.tracks[ref.track].clips[ref.clip].source_start = before.source_start + by
+    } else { s.tracks[ref.track].clips[ref.clip].end = before.end + by }
+    if rolls && other is .Some(i) {
+        if is_start { s.tracks[ref.track].clips[i].end = clips[i].end + by } else {
+            s.tracks[ref.track].clips[i].start = clips[i].start + by
+            s.tracks[ref.track].clips[i].source_start = clips[i].source_start + by
+        }
+    }
+    let sign = if by < 0 { "−" } else { "+" }
+    s.marks.tip = .Some(bloodyui.TimelineTip { track: ref.track, at: (if is_start { before.start } else { before.end }) + by, text: "${sign}${distance(by) / FILM_FRAME}" })
+    s.touch(ref.track)
+}
+
+/// The clips of a track when the drag started.
+priv fn Film.drag_clips(s: Film, track: u64) -> Vec<bloodyui.TimelineClip> { if s.drag is .Some(held) { held.tracks[track].clips.clone() } else { [] } }
+
+priv fn Film.set_fades(mut s: Film, ref: bloodyui.ClipRef, before: bloodyui.TimelineClip, more_in: i64, more_out: i64) {
+    let .Some((fade_in, fade_out)) = before.fades else { return }
+    let length = before.end - before.start
+    let new_in = std.num.max<i64>(0, std.num.min<i64>(fade_in + more_in, length - fade_out))
+    let new_out = std.num.max<i64>(0, std.num.min<i64>(fade_out + more_out, length - fade_in))
+    s.tracks[ref.track].clips[ref.clip].fades = .Some((new_in, new_out))
+    s.touch(ref.track)
+}
+
+/// Shows where the selected clips would go, and puts them there in the end.
+priv fn Film.move_clips(mut s: Film, ref: bloodyui.ClipRef, before: bloodyui.TimelineClip, drag: bloodyui.TimelineDrag) {
+    let by = s.snapped(before.start + drag.by) - before.start
+    s.marks.ghosts.clear()
+    let moved: Vec<(u64, bloodyui.TimelineClip)> = []
+    for i in 0..s.tracks.len() {
+        for clip in s.tracks[i].clips {
+            if !clip.is_selected { continue }
+            let target = i.to_i64() + drag.tracks_by
+            let fits = target >= 0 && target < s.tracks.len().to_i64() && s.tracks[target.to_u64()].is_audio == s.tracks[i].is_audio && clip.start + by >= 0
+            if !fits { s.marks.ghosts.clear(); return }
+            let next = clip.clone()
+            next.start += by
+            next.end += by
+            s.marks.ghosts.push(bloodyui.TimelineGhost { track: target.to_u64(), start: next.start, end: next.end, label: next.label.clone(), color: next.color })
+            moved.push((target.to_u64(), next))
+        }
+    }
+    if drag.phase != .Drop { return }
+    for i in 0..s.tracks.len() {
+        let kept: Vec<bloodyui.TimelineClip> = [clip.clone() for clip in s.tracks[i].clips if !clip.is_selected]
+        s.tracks[i].clips = kept
+    }
+    for (track, clip) in moved { s.put(track, clip) }
+}
+
+/// Puts a clip over what is there.
+priv fn Film.put(mut s: Film, track: u64, clip: bloodyui.TimelineClip) {
+    let out: Vec<bloodyui.TimelineClip> = []
+    let is_placed = false
+    for old in s.tracks[track].clips {
+        if old.end <= clip.start { out.push(old.clone()); continue }
+        if old.start < clip.start { let left = old.clone(); left.end = clip.start; out.push(left) }
+        if !is_placed { out.push(clip.clone()); is_placed = true }
+        if old.start >= clip.end { out.push(old.clone()); continue }
+        if old.end > clip.end {
+            let right = old.clone()
+            right.source_start += clip.end - old.start
+            right.start = clip.end
+            right.id = s.next_id
+            s.next_id += 1
+            out.push(right)
+        }
+    }
+    if !is_placed { out.push(clip.clone()) }
+    s.tracks[track].clips = out
+}
+
+priv const FILM_FRAME_BOX: bloodyui.Class = bloodyui.css("w-full h-[560px] rounded-lg border overflow-hidden")
+
+fn draw_clip_timeline_page(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("actions", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let options = bloodyui.ButtonOptions { variant: .Outline, size: .Small }
+        bloodyui.button(mut v, t, "play", if s.is_playing { "Pause" } else { "Play" }, options, .Film(.TogglePlay))
+        bloodyui.button(mut v, t, "in", "Zoom in", options, .Film(.ZoomIn))
+        bloodyui.button(mut v, t, "out", "Zoom out", options, .Film(.ZoomOut))
+        bloodyui.button(mut v, t, "all", "Show all", options, .Film(.ShowAll))
+    }
+    let frame = FILM_FRAME_BOX.frame(mut v, t)
+    v.col("frame", frame) { mut v =>
+        draw_film(s, mut v, t)
+    }
+}
+
+/// Only the timeline, as large as its parent.
+fn draw_film(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.clip_timeline(
+        mut v, t, "film", s.tracks, s.marks, film_options(s), s.timeline
+        { mut v, move header => draw_film_header(s, mut v, t, header) }, { mut v, move space => draw_film_ruler(mut v, t, space) }
+        { ask => s.picture(ask) }, { ask, mut columns => film_wave(ask, mut columns) }
+    ) { event => .Film(.Timeline(event)) }
+}
+
+priv const TRACK_NAME: bloodyui.Class = bloodyui.css("text-[11px] font-medium text-foreground")
+priv const RULER_TIME: bloodyui.Class = bloodyui.css("text-[10px] text-muted-foreground")
+
+priv fn draw_film_header(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme, header: bloodyui.TimelineHeader) {
+    let .Some(index) = header.track else { return }
+    let track = s.tracks[index]
+    let (name, _, _) = FILM_TRACKS[index % FILM_TRACKS.len()]
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 0.0, right: 6.0, bottom: 0.0 } })
+    v.row("row", ui.Box { style: pad, h: .Fill, gap: 2.0, align: .Center }) { mut v =>
+        bloodyui.text(mut v, t, "name", name, TRACK_NAME)
+        v.spacer("room", .Fill, .Fixed { pt: 1.0 })
+        let lock = bloodyui.ToolbarButtonOptions { is_pressed: track.is_locked }
+        let mute = bloodyui.ToolbarButtonOptions { is_pressed: track.is_muted }
+        bloodyui.toolbar_button(mut v, t, "lock", "Lock", if track.is_locked { .Lock } else { .LockOpen }, lock, .Film(.ToggleLock(index)))
+        let icon: bloodyui.Icon = if track.is_audio { if track.is_muted { .VolumeX } else { .Volume2 } } else if track.is_muted { .EyeOff } else { .Eye }
+        bloodyui.toolbar_button(mut v, t, "mute", if track.is_audio { "Mute" } else { "Hide" }, icon, mute, .Film(.ToggleMute(index)))
+    }
+}
+
+/// The seconds that have room for a number.
+priv const RULER_STEPS: [i64; 8] = [1, 2, 5, 10, 30, 60, 300, 1800]
+
+priv fn draw_film_ruler(mut v: ui.View<Msg>, t: bloodyui.Theme, space: bloodyui.TimelineSpace) {
+    let step = RULER_STEPS[7]
+    for i in 0..8 { let wide = (RULER_STEPS[7 - i] * FILM_SECOND).to_f64() / space.ticks_per_point; if wide >= 64.0 { step = RULER_STEPS[7 - i] } }
+    let second = space.ticks_at(0.0) / FILM_SECOND / step * step
+    let font = ui.Font.sized(10.0, ui.FACE_TABULAR_MONO)
+    while second * FILM_SECOND < space.right() {
+        let x = space.x_of(second * FILM_SECOND)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y: 0.0, w: 1.0, h: 9.0 }, fill: t.input })
+        let shown = "${second / 60}:${if second % 60 < 10 { "0" } else { "" }}${second % 60}"
+        let _ = v.paint_text(shown, ui.PaintText { at: ui.Rect { x: x + 4.0, y: 1.0, w: 60.0, h: 12.0 }, color: t.muted_foreground, font })
+        second += step
+    }
+}

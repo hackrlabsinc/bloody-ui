@@ -1,0 +1,767 @@
+/// The zoom, the scroll position and the gestures of a `clip_timeline`.
+namespace bloodyui
+
+/// What the timeline drew last, and where it goes next. Drawing changes it too, because the size is
+/// only known then.
+@derive(Copy)
+struct TimelineView {
+    rect: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    left: f64 = 0.0
+    /// 0 until the first frame, which then shows everything.
+    ticks_per_point: f64 = 0.0
+    /// How far the tracks above the divider are scrolled up from their end, and those below it down.
+    up: f32 = 0.0
+    down: f32 = 0.0
+    playhead: i64 = 0
+}
+
+/// What the pointer went down on.
+@derive(Copy)
+priv struct TimelinePress {
+    hit: TimelineHit
+    x: f32
+    y: f32
+    at: i64
+    track: Option<u64>
+    value: f32
+    /// The view, the header and the height of the track at the start.
+    view: TimelineView
+    header_width: f32
+    height: f32
+    /// Whether it moves the view, with the middle button or a hand.
+    is_pan: bool = false
+    has_moved: bool = false
+    /// Where a box started, from the top of its half's tracks.
+    down: f32 = 0.0
+}
+
+/// Where the pointer is during a drag.
+@derive(Copy)
+priv struct TimelinePointer { x: f32 = 0.0, y: f32 = 0.0, mods: ui.Mods = ui.Mods {} }
+
+/// The view of a `clip_timeline` and what someone is doing to it, which the app keeps.
+pub struct ClipTimelineState {
+    pub header_width: f32 = 180.0
+    /// How much of the room for tracks is above the divider, from 0 to 1.
+    pub divider: f32 = 0.5
+    /// The clip that the arrow keys go on from.
+    pub active: Option<ClipRef> = .None
+    hovered: Option<TimelineHit> = .None
+    press: Option<TimelinePress> = .None
+    pointer: TimelinePointer = TimelinePointer {}
+    /// Whether a `Tick` is on its way.
+    is_ticking: bool = false
+    view: std.cell.Cell<TimelineView> = new_timeline_view()
+}
+
+priv fn new_timeline_view() -> std.cell.Cell<TimelineView> { std.cell.Cell.new(TimelineView {}) }
+
+/// What is under the pointer, or `None` when it is somewhere else.
+pub fn ClipTimelineState.hovered(s: ClipTimelineState) -> Option<TimelineHit> { s.hovered }
+
+/// Whether a drag is going on, of clips or anything else.
+pub fn ClipTimelineState.is_dragging(s: ClipTimelineState) -> bool { if s.press is .Some(press) { press.has_moved } else { false } }
+
+/// Which part of the timeline is in view, as of the last frame.
+pub fn ClipTimelineState.space(s: ClipTimelineState) -> TimelineSpace {
+    let view = s.view.get()
+    TimelineSpace { left: view.left, ticks_per_point: if view.ticks_per_point > 0.0 { view.ticks_per_point } else { 1.0 }, width: positive(view.rect.w - s.header_width) }
+}
+
+/// Zooms in by `factor`, or out if it is below 1, and keeps the time `around` in its place. For buttons
+/// and shortcuts, which usually zoom around the playhead. A time that isn't in view goes to the middle.
+pub fn ClipTimelineState.zoom_by(mut s: ClipTimelineState, factor: f64, around: i64) {
+    let space = s.space()
+    let x = space.x_of(around)
+    s.zoom_to(space.ticks_per_point / factor, around, if x >= 0.0 && x <= space.width { x } else { space.width * 0.5 })
+}
+
+/// Puts the time `at` at `x` points from the left edge of the tracks. The next frame keeps the zoom and
+/// the place within their limits.
+fn ClipTimelineState.zoom_to(s: ClipTimelineState, ticks_per_point: f64, at: i64, x: f32) {
+    s.view.set(TimelineView { ticks_per_point, left: at.to_f64() - x.to_f64() * ticks_per_point, ..s.view.get() })
+}
+
+/// Goes to a zoom and a left edge, such as those that a project was saved with. `space` returns them.
+pub fn ClipTimelineState.go_to(mut s: ClipTimelineState, left: i64, ticks_per_point: f64) { s.zoom_to(ticks_per_point, left, 0.0) }
+
+/// Shows exactly these times.
+pub fn ClipTimelineState.show(mut s: ClipTimelineState, from: i64, to: i64) {
+    let width = s.space().width
+    if to <= from || width <= 0.0 { return }
+    s.zoom_to((to - from).to_f64() / width.to_f64(), from, 0.0)
+}
+
+/// Shows everything, in the next frame.
+pub fn ClipTimelineState.show_all(mut s: ClipTimelineState) { s.view.set(TimelineView { ticks_per_point: 0.0, ..s.view.get() }) }
+
+/// Scrolls as little as it takes to bring a time into view, with some room around it.
+pub fn ClipTimelineState.scroll_to(mut s: ClipTimelineState, at: i64) {
+    let space = s.space()
+    let x = space.x_of(at)
+    let room = least(48.0, space.width * 0.25)
+    if x < room { s.zoom_to(space.ticks_per_point, at, room) }
+    if x > space.width - room { s.zoom_to(space.ticks_per_point, at, space.width - room) }
+}
+
+/// The room for the tracks of one half, and where they start.
+@derive(Copy)
+struct TimelineHalf {
+    top: f32 = 0.0
+    height: f32 = 0.0
+    /// The top of the first track, which is above the room when it is scrolled.
+    start: f32 = 0.0
+    content: f32 = 0.0
+}
+
+fn TimelineHalf.hidden(h: TimelineHalf) -> f32 { positive(h.content - h.height) }
+
+/// Where everything in a timeline is, from its top left corner.
+@derive(Copy)
+struct TimelineLayout {
+    width: f32
+    height: f32
+    header: f32
+    ruler: f32
+    space: TimelineSpace
+    above: TimelineHalf
+    below: TimelineHalf
+    has_divider: bool
+    /// The time at the end of the scrollbar.
+    extent: f64
+}
+
+const TIMELINE_BAR: f32 = 14.0
+const TIMELINE_DIVIDER: f32 = 5.0
+/// The scrollbar's ends that zoom.
+const ZOOM_GRIP: f32 = 12.0
+/// How much of an empty timeline shows.
+priv const LEAST_SECONDS: f64 = 10.0
+
+fn TimelineLayout.half(l: TimelineLayout, is_audio: bool) -> TimelineHalf { if is_audio { l.below } else { l.above } }
+
+fn least64(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+fn most64(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+
+/// The end of the last clip.
+fn timeline_end(tracks: [TimelineTrack]) -> i64 {
+    let end: i64 = 0
+    for track in tracks {
+        let count = track.clips.len()
+        if count > 0 && track.clips[count - 1].end > end { end = track.clips[count - 1].end }
+    }
+    end
+}
+
+/// Works out where everything goes, with `view` within its limits.
+fn TimelineLayout.of(tracks: [TimelineTrack], o: ClipTimelineOptions, s: ClipTimelineState, view: TimelineView) -> (TimelineLayout, TimelineView) {
+    let (width, height) = (view.rect.w, view.rect.h)
+    let header = clamp_f32(s.header_width, 0.0, width)
+    let (above, below): (f32, f32) = (0.0, 0.0)
+    let (has_above, has_below) = (false, false)
+    for track in tracks { if track.is_audio { below += track.height; has_below = true } else { above += track.height; has_above = true } }
+    let room = positive(height - o.ruler_height - TIMELINE_BAR)
+    let has_divider = has_above && has_below
+    let split = positive(room - (if has_divider { TIMELINE_DIVIDER } else { 0.0 }))
+    let above_room = if has_divider { std.f32.round(split * ui.clamp01(s.divider)) } else if has_below { 0.0 } else { split }
+    let below_top = o.ruler_height + above_room + (if has_divider { TIMELINE_DIVIDER } else { 0.0 })
+    let below_room = split - above_room
+    let up = clamp_f32(view.up, 0.0, positive(above - above_room))
+    let down = clamp_f32(view.down, 0.0, positive(below - below_room))
+    // The tracks above the divider stand on it, also when there is more room than they need.
+    let halves = (
+        TimelineHalf { top: o.ruler_height, height: above_room, start: o.ruler_height + above_room - above + up, content: above },
+        TimelineHalf { top: below_top, height: below_room, start: below_top - down, content: below },
+    )
+    let points = most64((width - header).to_f64(), 1.0)
+    let extent = most64(timeline_end(tracks).to_f64() * 1.15, LEAST_SECONDS * o.ticks_per_second.to_f64())
+    let most = extent / points
+    let closest = if o.min_ticks_per_point > 0.0 { o.min_ticks_per_point } else { o.ticks_per_second.to_f64() / 7200.0 }
+    let ticks_per_point = if view.ticks_per_point <= 0.0 { most } else { least64(most64(view.ticks_per_point, closest), most) }
+    let left = most64(least64(view.left, extent - points * ticks_per_point), 0.0)
+    let space = TimelineSpace { left, ticks_per_point, width: positive(width - header) }
+    (
+        TimelineLayout { width, height, header, ruler: o.ruler_height, space, above: halves.0, below: halves.1, has_divider, extent },
+        TimelineView { left, ticks_per_point, up, down, ..view },
+    )
+}
+
+/// The layout as of the last frame, for events.
+priv fn ClipTimelineState.layout(s: ClipTimelineState, tracks: [TimelineTrack], o: ClipTimelineOptions) -> TimelineLayout {
+    let (layout, _) = TimelineLayout.of(tracks, o, s, s.view.get())
+    layout
+}
+
+fn ClipTimelineState.hit_at(s: ClipTimelineState, tracks: [TimelineTrack], marks: TimelineMarks, o: ClipTimelineOptions, x: f32, y: f32) -> TimelineHit {
+    s.layout(tracks, o).hit(tracks, marks, x, y)
+}
+
+/// Finds the place of everything for the next frame, and remembers it.
+fn ClipTimelineState.place(s: ClipTimelineState, tracks: [TimelineTrack], o: ClipTimelineOptions, rect: ui.Rect, playhead: i64) -> TimelineLayout {
+    let before = s.view.get()
+    let view = TimelineView { rect, playhead, ..before }
+    if o.is_playing && o.follow != .None && playhead != before.playhead && s.press is .None && before.ticks_per_point > 0.0 {
+        let space = TimelineSpace { left: before.left, ticks_per_point: before.ticks_per_point, width: positive(rect.w - s.header_width) }
+        let (was, is) = (space.x_of(before.playhead), space.x_of(playhead))
+        // Someone who scrolled somewhere else stays there.
+        if was >= -1.0 && was <= space.width + 1.0 {
+            let middle = space.width * 0.5
+            if o.follow == .Smooth && is > middle { view.left = playhead.to_f64() - middle.to_f64() * space.ticks_per_point }
+            if o.follow == .Page && (is > space.width || is < 0.0) { view.left = playhead.to_f64() }
+        }
+    }
+    let (layout, limited) = TimelineLayout.of(tracks, o, s, view)
+    // The size isn't known in the first frame.
+    s.view.set(if rect.w > 0.0 { limited } else { view })
+    layout
+}
+
+/// The top of a track.
+fn TimelineLayout.track_top(l: TimelineLayout, tracks: [TimelineTrack], index: u64) -> f32 {
+    let is_audio = tracks[index].is_audio
+    let top = l.half(is_audio).start
+    for i in 0..index { if tracks[i].is_audio == is_audio { top += tracks[i].height } }
+    top
+}
+
+/// The track at `y`, in the half that `y` is in.
+fn TimelineLayout.track_at(l: TimelineLayout, tracks: [TimelineTrack], y: f32) -> Option<u64> {
+    let is_audio = l.is_below(y)
+    let half = l.half(is_audio)
+    if y < half.top || y >= half.top + half.height { return .None }
+    let top = half.start
+    for i in 0..tracks.len() {
+        if tracks[i].is_audio != is_audio { continue }
+        if y >= top && y < top + tracks[i].height { return .Some(i) }
+        top += tracks[i].height
+    }
+    .None
+}
+
+/// Whether `y` belongs to the half below the divider.
+priv fn TimelineLayout.is_below(l: TimelineLayout, y: f32) -> bool {
+    if l.has_divider { y >= l.below.top - TIMELINE_DIVIDER } else { l.below.height > 0.0 }
+}
+
+/// How many clips start at `at` or before it, so the one that `at` can be in is the last of them.
+fn clips_before(clips: [TimelineClip], at: i64) -> u64 {
+    let (low, high) = (0u64, clips.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if clips[middle].start <= at { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// The height of the name at the top of a clip.
+const CLIP_TITLE: f32 = 16.0
+/// Below this, a track has no room for more than the name.
+const LEAST_CLIP_BODY: f32 = 12.0
+
+/// Where the line and the waveform of a clip go: its top and its height, or `None` without room.
+fn clip_body(track_top: f32, height: f32) -> Option<(f32, f32)> {
+    let room = height - CLIP_TITLE - 5.0
+    if room < LEAST_CLIP_BODY { .None } else { .Some((track_top + CLIP_TITLE + 2.0, room)) }
+}
+
+/// The height in the body of a clip, from 0 at the bottom to 1. It isn't limited.
+priv fn TimelineLayout.value_at(l: TimelineLayout, tracks: [TimelineTrack], index: u64, y: f32) -> f32 {
+    let .Some((top, height)) = clip_body(l.track_top(tracks, index), tracks[index].height) else { return 0.0 }
+    1.0 - (y - top) / height
+}
+
+/// How close the pointer has to be to something small.
+priv const TIMELINE_REACH: f32 = 5.0
+/// How far an edge reaches into its clip, unless that is short.
+priv const EDGE_REACH: f32 = 8.0
+/// Right at a cut, both clips are trimmed.
+priv const CUT_REACH: f32 = 3.0
+/// The half circles of a fade, and how far below the name they are.
+const FADE_HANDLE: f32 = 7.0
+
+/// What is at a point, from the top left corner of the timeline.
+fn TimelineLayout.hit(l: TimelineLayout, tracks: [TimelineTrack], marks: TimelineMarks, x: f32, y: f32) -> TimelineHit {
+    if y >= l.height - TIMELINE_BAR { return l.bar_hit(x) }
+    if l.has_divider && y >= l.below.top - TIMELINE_DIVIDER && y < l.below.top { return .Divider }
+    if std.f32.abs(x - l.header) <= 3.0 { return .HeaderEdge }
+    let is_audio = l.is_below(y)
+    if x < l.header {
+        if y < l.ruler { return .Corner }
+        let .Some(index) = l.track_at(tracks, y) else { return .Blank { is_audio } }
+        let top = l.track_top(tracks, index)
+        let from_edge = if is_audio { top + tracks[index].height - y } else { y - top }
+        return if from_edge <= 4.0 { .TrackEdge(index) } else { .Header(index) }
+    }
+    let at = x - l.header
+    if y < l.ruler { return l.ruler_hit(marks, at, y) }
+    let half = l.half(is_audio)
+    if half.hidden() > 0.5 && x >= l.width - THUMB_WIDTH - 2.0 * THUMB_INSET { return .TrackBar { is_audio } }
+    let .Some(index) = l.track_at(tracks, y) else { return .Blank { is_audio } }
+    l.track_hit(tracks[index], index, l.track_top(tracks, index), at, y)
+}
+
+priv fn TimelineLayout.ruler_hit(l: TimelineLayout, marks: TimelineMarks, x: f32, y: f32) -> TimelineHit {
+    if y >= l.ruler - 12.0 {
+        for i in 0..marks.markers.len() {
+            let marker = marks.markers[i]
+            let (from, to) = (l.space.x_of(marker.at), l.space.x_of(marker.at + marker.length))
+            if x >= from - TIMELINE_REACH && x <= to + TIMELINE_REACH { return .SequenceMarker { index: i, id: marker.id } }
+        }
+    }
+    if marks.range is .Some((from, to)) && y < 12.0 {
+        if std.f32.abs(l.space.x_of(from) - x) <= TIMELINE_REACH { return .RangeStart }
+        if std.f32.abs(l.space.x_of(to) - x) <= TIMELINE_REACH { return .RangeEnd }
+    }
+    .Ruler
+}
+
+/// Where the thumb of the bar at the bottom starts, and how long it is.
+fn TimelineLayout.bar_thumb(l: TimelineLayout) -> (f32, f32) {
+    let track = positive(l.space.width - 4.0)
+    let shown = l.space.ticks_per_point * l.space.width.to_f64()
+    let ideal = (shown / l.extent).to_f32() * track
+    let length = clamp_f32(ideal, least(3.0 * ZOOM_GRIP, track), track)
+    let hidden = l.extent - shown
+    let share = if hidden > 0.0 { (l.space.left / hidden).to_f32() } else { 0.0 }
+    (l.header + 2.0 + (track - length) * ui.clamp01(share), length)
+}
+
+priv fn TimelineLayout.bar_hit(l: TimelineLayout, x: f32) -> TimelineHit {
+    let (start, length) = l.bar_thumb()
+    if x >= start && x < start + ZOOM_GRIP { return .ZoomStart }
+    if x > start + length - ZOOM_GRIP && x <= start + length { return .ZoomEnd }
+    .ScrollBar
+}
+
+priv fn TimelineLayout.track_hit(l: TimelineLayout, track: TimelineTrack, index: u64, top: f32, x: f32, y: f32) -> TimelineHit {
+    let at = l.space.ticks_at(x)
+    for i in 0..track.transitions.len() {
+        let item = track.transitions[i]
+        let (from, to) = (l.space.x_of(item.start), l.space.x_of(item.end))
+        if x < from || x > to { continue }
+        let (middle, reach) = (y >= transition_top(top) && y < top + track.height - 2.0, least(EDGE_REACH, (to - from) * 0.3))
+        if !middle { continue }
+        if x - from <= reach { return .TransitionStart { track: index, index: i, id: item.id } }
+        if to - x <= reach { return .TransitionEnd { track: index, index: i, id: item.id } }
+        return .Transition { track: index, index: i, id: item.id }
+    }
+    let before = clips_before(track.clips, at)
+    // Edges can be reached from the gap beside them.
+    let is_in_gap = before == 0 || track.clips[before - 1].end <= at
+    if is_in_gap && before < track.clips.len() && l.space.x_of(track.clips[before].start) - x <= 2.0 { before += 1 }
+    if before == 0 { return .Track(index) }
+    let place = before - 1
+    let clip = track.clips[place]
+    let (from, to) = (l.space.x_of(clip.start), l.space.x_of(clip.end))
+    if x > to + 2.0 { return .Track(index) }
+    let ref = ClipRef { track: index, clip: place, id: clip.id }
+    if to - from >= 24.0 && l.small_hit(clip, ref, top, track.height, x, y) is .Some(hit) { return hit }
+    let reach = least(EDGE_REACH, (to - from) * 0.3)
+    let joins_before = place > 0 && track.clips[place - 1].end == clip.start
+    let joins_after = place + 1 < track.clips.len() && track.clips[place + 1].start == clip.end
+    if x - from <= reach { return .ClipStart { clip: ref, is_on_cut: joins_before && x - from <= least(CUT_REACH, reach * 0.5) } }
+    if to - x <= reach { return .ClipEnd { clip: ref, is_on_cut: joins_after && to - x <= least(CUT_REACH, reach * 0.5) } }
+    .Clip(ref)
+}
+
+/// The top of a transition, which leaves the names of its clips free.
+fn transition_top(track_top: f32) -> f32 { track_top + 2.0 }
+
+/// The handles, markers and lines on a clip.
+priv fn TimelineLayout.small_hit(l: TimelineLayout, clip: TimelineClip, ref: ClipRef, top: f32, height: f32, x: f32, y: f32) -> Option<TimelineHit> {
+    let from = l.space.x_of(clip.start)
+    for i in 0..clip.markers.len() {
+        if y < top + 11.0 && std.f32.abs(l.space.x_of(clip.start + clip.markers[i].at) - x) <= TIMELINE_REACH { return .Some(.ClipMarker { clip: ref, marker: i }) }
+    }
+    let .Some((body, room)) = clip_body(top, height) else { return .None }
+    if clip.fades is .Some((fade_in, fade_out)) && y >= body - 2.0 && y <= body + FADE_HANDLE + 2.0 {
+        if std.f32.abs(fade_handle(from, l.space.x_of(clip.start + fade_in), true) - x) <= TIMELINE_REACH { return .Some(.FadeIn(ref)) }
+        if std.f32.abs(fade_handle(l.space.x_of(clip.end), l.space.x_of(clip.end - fade_out), false) - x) <= TIMELINE_REACH { return .Some(.FadeOut(ref)) }
+    }
+    let at = l.space.ticks_at(x) - clip.start
+    let near = points_before(clip.points, at)
+    for i in (if near > 0 { near - 1 } else { 0 })..least_count(near + 1, clip.points.len()) {
+        let point = clip.points[i]
+        if point.at < 0 || point.at > clip.end - clip.start { continue }
+        if std.f32.abs(from + ticks_long(l.space, point.at) - x) <= TIMELINE_REACH && std.f32.abs(value_y(body, room, point.value) - y) <= TIMELINE_REACH {
+            return .Some(.ValuePoint { clip: ref, point: i })
+        }
+        if i + 1 < clip.points.len() && (point.is_selected || clip.points[i + 1].is_selected) && point.ease is .Bezier { x1, y1, x2, y2 } {
+            let length = (clip.points[i + 1].at - point.at).to_f64()
+            let start = from + ticks_long(l.space, point.at)
+            let points = (length / l.space.ticks_per_point).to_f32()
+            if near_point(start + x1 * points, value_y(body, room, y1), x, y) { return .Some(.ValueHandle { clip: ref, point: i, is_out: true }) }
+            if near_point(start + x2 * points, value_y(body, room, y2), x, y) { return .Some(.ValueHandle { clip: ref, point: i, is_out: false }) }
+        }
+    }
+    let line: Option<f32> = if clip.points.len() > 0 { .Some(value_line_at(clip.points, at)) } else { clip.value }
+    if line is .Some(value) && std.f32.abs(value_y(body, room, value) - y) <= TIMELINE_REACH - 1.0 && x >= from + EDGE_REACH && x <= l.space.x_of(clip.end) - EDGE_REACH { return .Some(.ValueLine(ref)) }
+    .None
+}
+
+/// Where a value from 0 to 1 is in the body of a clip.
+fn value_y(body: f32, room: f32, value: f32) -> f32 { body + (1.0 - value) * room }
+
+/// The middle of the handle of a fade that ends at `end`. It stays inside of a clip with an edge at `edge`.
+fn fade_handle(edge: f32, end: f32, is_in: bool) -> f32 {
+    let inset = EDGE_REACH + FADE_HANDLE * 0.5
+    if is_in { if end < edge + inset { edge + inset } else { end } } else { least(end, edge - inset) }
+}
+
+priv fn near_point(x: f32, y: f32, at_x: f32, at_y: f32) -> bool { std.f32.abs(x - at_x) <= TIMELINE_REACH && std.f32.abs(y - at_y) <= TIMELINE_REACH }
+
+fn least_count(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+/// How many points a time is long.
+fn ticks_long(space: TimelineSpace, ticks: i64) -> f32 { (ticks.to_f64() / space.ticks_per_point).to_f32() }
+
+/// What is at a point of the window, such as under a file that is dragged over the tracks from
+/// somewhere else. `at` is the time there.
+@derive(Copy)
+pub struct TimelinePlace {
+    pub hit: TimelineHit
+    pub track: Option<u64>
+    pub at: i64
+}
+
+/// The place at a point of the window, or `None` outside of the tracks. Set `TimelineMarks.ghosts` to
+/// show what a drop there does.
+pub fn ClipTimelineState.place_at(s: ClipTimelineState, tracks: [TimelineTrack], options: ClipTimelineOptions, x: f32, y: f32) -> Option<TimelinePlace> {
+    let l = s.layout(tracks, options)
+    let rect = s.view.get().rect
+    let (across, down) = (x - rect.x, y - rect.y)
+    if across < l.header || across >= l.width || down < l.ruler || down >= l.height - TIMELINE_BAR { return .None }
+    .Some(TimelinePlace { hit: l.hit(tracks, TimelineMarks {}, across, down), track: l.track_at(tracks, down), at: l.space.ticks_at(across - l.header) })
+}
+
+/// Applies `event`, and returns what the app has to do about it. Pass what `clip_timeline` drew.
+pub fn ClipTimelineState.update<Msg>(
+    mut s: ClipTimelineState, event: ClipTimelineEvent, tracks: [TimelineTrack], marks: TimelineMarks, options: ClipTimelineOptions,
+    send: (ClipTimelineEvent) -> Msg, mut cmds: ui.Cmds<Msg>,
+) -> Option<TimelineAction> {
+    let l = s.layout(tracks, options)
+    match event {
+        .Down { button, clicks, x, y, mods } => return s.press_at(l, tracks, marks, options, button, clicks, TimelinePointer { x, y, mods })
+        .Move { x, y, mods } => {
+            s.pointer = TimelinePointer { x, y, mods }
+            if s.press is .None {
+                let hit = Option.Some(l.hit(tracks, marks, x, y))
+                let is_new = hit != s.hovered
+                s.hovered = hit
+                return if is_new || options.reports_moves { .Some(.Hover { hit, at: l.space.ticks_at(x - l.header), mods }) } else { .None }
+            }
+            let action = s.drag_to(l, tracks, options, false)
+            if s.pull(l) != (0.0, 0.0) && !s.is_ticking {
+                s.is_ticking = true
+                cmds.after(std.time.millis(TICK_MS), send(.Tick))
+            }
+            return action
+        }
+        .Tick => {
+            s.is_ticking = false
+            let (across, down) = s.pull(l)
+            if across == 0.0 && down == 0.0 { return .None }
+            s.scroll_by(across, down, l.is_below(s.pointer.y))
+            s.is_ticking = true
+            cmds.after(std.time.millis(TICK_MS), send(.Tick))
+            return s.drag_to(s.layout(tracks, options), tracks, options, false)
+        }
+        .Up { x, y, mods } => {
+            s.pointer = TimelinePointer { x, y, mods }
+            return s.lift(l, tracks, marks, options, .Drop)
+        }
+        .Cancel => return s.lift(l, tracks, marks, options, .Cancel)
+        .Leave => {
+            s.hovered = .None
+            return .Some(.Hover { hit: .None, at: 0, mods: ui.Mods {} })
+        }
+        .Wheel { x, y, dx, dy, is_precise, mods } => return s.wheel(l, options, TimelinePointer { x, y, mods }, dx, dy, is_precise)
+        .Key(key) => return s.press_key(l, tracks, marks, options, key)
+        .Focus => ()
+    }
+    .None
+}
+
+priv const TICK_MS: i64 = 16
+/// How close to an edge a drag scrolls, and how far in each tick at most.
+priv const PULL_REACH: f32 = 20.0
+priv const MOST_PULL: f32 = 36.0
+
+/// How far a drag at an edge scrolls in one tick.
+priv fn ClipTimelineState.pull(s: ClipTimelineState, l: TimelineLayout) -> (f32, f32) {
+    let .Some(press) = s.press else { return (0.0, 0.0) }
+    if !press.has_moved || press.is_pan { return (0.0, 0.0) }
+    let scrolls_down = match press.hit {
+        .Header(_) | .Corner | .TrackEdge(_) | .HeaderEdge | .Divider | .ScrollBar | .ZoomStart | .ZoomEnd | .TrackBar { .. } => return (0.0, 0.0)
+        .Ruler | .SequenceMarker { .. } | .RangeStart | .RangeEnd | .ClipStart { .. } | .ClipEnd { .. } | .ValueLine(_) | .ValuePoint { .. } => false
+        _ => true
+    }
+    let half = l.half(l.is_below(s.pointer.y))
+    let across = edge_pull(s.pointer.x, l.header, l.space.width, PULL_REACH)
+    let down = if scrolls_down && half.hidden() > 0.0 { edge_pull(s.pointer.y, half.top, half.height, PULL_REACH * 0.5) } else { 0.0 }
+    let can_go = (across < 0.0 && l.space.left > 0.0) || (across > 0.0 && l.space.left + l.space.ticks_per_point * l.space.width.to_f64() < l.extent)
+    (if can_go { clamp_f32(across, -MOST_PULL, MOST_PULL) } else { 0.0 }, clamp_f32(down, -MOST_PULL, MOST_PULL))
+}
+
+/// Scrolls through time by `across` points, and one half by `down`. The next frame limits both.
+priv fn ClipTimelineState.scroll_by(mut s: ClipTimelineState, across: f32, down: f32, is_audio: bool) {
+    let view = s.view.get()
+    view.left = most64(view.left + across.to_f64() * view.ticks_per_point, 0.0)
+    if is_audio { view.down += down } else { view.up -= down }
+    s.view.set(view)
+}
+
+priv fn ClipTimelineState.press_at(
+    mut s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], marks: TimelineMarks, o: ClipTimelineOptions, button: ui.Button, clicks: u32, pointer: TimelinePointer,
+) -> Option<TimelineAction> {
+    s.pointer = pointer
+    let (x, y) = (pointer.x, pointer.y)
+    let hit = l.hit(tracks, marks, x, y)
+    let at = l.space.ticks_at(x - l.header)
+    let view = s.view.get()
+    if button == .Right { return .Some(.Menu { hit, at, x: view.rect.x + x, y: view.rect.y + y }) }
+    let track = l.track_at(tracks, y)
+    let value = if track is .Some(index) { l.value_at(tracks, index, y) } else { 0.0 }
+    let is_over_tracks = x >= l.header && y >= l.ruler && y < l.height - TIMELINE_BAR
+    let height = match hit { .TrackEdge(index) => tracks[index].height, _ => 0.0 }
+    let press = TimelinePress {
+        hit, x, y, at, track, value, view, header_width: s.header_width, height, is_pan: is_over_tracks && (button == .Middle || (o.has_hand && !(hit is .TrackBar { .. })))
+        down: y - l.half(l.is_below(y)).start
+    }
+    // A press beside a thumb first centers it there.
+    if hit is .ScrollBar {
+        let (start, length) = l.bar_thumb()
+        if x < start || x > start + length {
+            s.view.set(TimelineView { left: (x - l.header).to_f64() / l.space.width.to_f64() * l.extent - l.space.width.to_f64() * 0.5 * l.space.ticks_per_point, ..view })
+            press.view = s.view.get()
+        }
+    }
+    s.press = .Some(press)
+    if press.is_pan || !hit.is_for_app() { return .None }
+    .Some(.Press { hit, at, clicks, mods: pointer.mods })
+}
+
+/// Whether the app decides what a drag from here does.
+priv fn TimelineHit.is_for_app(hit: TimelineHit) -> bool {
+    match hit {
+        .TrackEdge(_) | .HeaderEdge | .Divider | .ScrollBar | .ZoomStart | .ZoomEnd | .TrackBar { .. } => false
+        _ => true
+    }
+}
+
+/// Goes on with a drag to where the pointer is now.
+priv fn ClipTimelineState.drag_to(mut s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], o: ClipTimelineOptions, is_last: bool) -> Option<TimelineAction> {
+    let .Some(press) = s.press else { return .None }
+    let pointer = s.pointer
+    let (dx, dy) = (pointer.x - press.x, pointer.y - press.y)
+    let is_start = !press.has_moved
+    if is_start {
+        let reach = if press.hit.is_for_app() && !press.is_pan { DRAG_DISTANCE } else { 1.0 }
+        if dx * dx + dy * dy < reach * reach { return .None }
+        press.has_moved = true
+        s.press = .Some(press)
+    }
+    if press.is_pan {
+        s.pan(l, press, dx, dy)
+        return .None
+    }
+    match press.hit {
+        .HeaderEdge => s.header_width = clamp_f32(press.header_width + dx, o.min_header_width, o.max_header_width)
+        .Divider => {
+            let room = l.above.height + l.below.height
+            if room > 0.0 { s.divider = ui.clamp01((pointer.y - l.ruler - TIMELINE_DIVIDER * 0.5) / room) }
+        }
+        .TrackEdge(track) => {
+            let grown = press.height + (if tracks[track].is_audio { dy } else { -dy })
+            return .Some(.SetTrackHeight { track, height: std.f32.round(clamp_f32(grown, o.min_track_height, o.max_track_height)), is_final: is_last })
+        }
+        .ScrollBar | .ZoomStart | .ZoomEnd => s.drag_bar(l, press, dx)
+        .TrackBar { is_audio } => {
+            let half = l.half(is_audio)
+            let .Some((_, length)) = thumb_span(half.height, half.height, half.hidden(), 0.0) else { return .None }
+            let by = dy / positive(half.height - 2.0 * THUMB_INSET - length) * half.hidden()
+            let view = s.view.get()
+            if is_audio { view.down = press.view.down + by } else { view.up = press.view.up - by }
+            s.view.set(view)
+        }
+        .Track(_) | .Blank { .. } => if o.has_marquee { return .Some(s.marquee(l, tracks, press, if is_start { .Start } else { .Move })) } else { return .Some(.Drag(s.drag(l, tracks, press, if is_start { .Start } else { .Move }))) }
+        _ => return .Some(.Drag(s.drag(l, tracks, press, if is_start { .Start } else { .Move })))
+    }
+    .None
+}
+
+/// Moves the view with the pointer.
+priv fn ClipTimelineState.pan(mut s: ClipTimelineState, l: TimelineLayout, press: TimelinePress, dx: f32, dy: f32) {
+    let view = TimelineView { rect: s.view.get().rect, playhead: s.view.get().playhead, ..press.view }
+    s.view.set(view)
+    s.scroll_by(-dx, -dy, l.is_below(press.y))
+}
+
+/// Moves the thumb of the bar at the bottom, or one of its ends.
+priv fn ClipTimelineState.drag_bar(mut s: ClipTimelineState, l: TimelineLayout, press: TimelinePress, dx: f32) {
+    let points = l.space.width.to_f64()
+    let (was_left, was_scale) = (press.view.left, press.view.ticks_per_point)
+    let was_shown = was_scale * points
+    let by = dx.to_f64() / most64(points - 4.0, 1.0) * l.extent
+    if press.hit is .ScrollBar {
+        let (_, length) = l.bar_thumb()
+        let room = positive(l.space.width - 4.0 - length)
+        if room > 0.0 { s.view.set(TimelineView { left: was_left + (dx / room).to_f64() * (l.extent - was_shown), ..s.view.get() }) }
+        return
+    }
+    let is_start = press.hit is .ZoomStart
+    // While the thumb is as short as it gets, a point would be too much time.
+    let is_short = was_shown / l.extent * points < (3.0 * ZOOM_GRIP).to_f64()
+    let growth = if is_start { -dx } else { dx }
+    let shown = if is_short { was_shown * std.f64.exp((growth * 0.03).to_f64()) } else { most64(was_shown + (if is_start { -by } else { by }), was_shown * 0.002) }
+    let end = was_left + was_shown
+    let ticks_per_point = shown / points
+    s.view.set(TimelineView { ticks_per_point, left: if is_start { most64(end - shown, 0.0) } else { was_left }, ..s.view.get() })
+}
+
+priv fn ClipTimelineState.drag(s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], press: TimelinePress, phase: DragPhase) -> TimelineDrag {
+    let at = l.space.ticks_at(s.pointer.x - l.header)
+    let track = l.track_at(tracks, s.pointer.y)
+    let tracks_by: i64 = if press.track is .Some(from) && track is .Some(to) { to.to_i64() - from.to_i64() } else { 0 }
+    // The height of the clip that it started on, also over other tracks.
+    let value = if press.track is .Some(from) { l.value_at(tracks, from, s.pointer.y) } else { 0.0 }
+    TimelineDrag { phase, hit: press.hit, from: press.at, by: at - press.at, track, tracks_by, value: press.value, value_by: value - press.value, mods: s.pointer.mods }
+}
+
+/// The box from where the pointer went down to where it is, in points from the timeline's corner.
+fn ClipTimelineState.marquee_box(s: ClipTimelineState, l: TimelineLayout) -> Option<ui.Rect> {
+    let .Some(press) = s.press else { return .None }
+    let is_box = press.has_moved && !press.is_pan && press.hit is .Track(_) | .Blank { .. }
+    if !is_box { return .None }
+    let from_x = l.header + l.space.x_of(press.at)
+    let from_y = l.half(l.is_below(press.y)).start + press.down
+    let (x, right) = if from_x < s.pointer.x { (from_x, s.pointer.x) } else { (s.pointer.x, from_x) }
+    let (y, bottom) = if from_y < s.pointer.y { (from_y, s.pointer.y) } else { (s.pointer.y, from_y) }
+    .Some(ui.Rect { x, y, w: right - x, h: bottom - y })
+}
+
+priv fn ClipTimelineState.marquee(s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], press: TimelinePress, phase: DragPhase) -> TimelineAction {
+    let at = l.space.ticks_at(s.pointer.x - l.header)
+    let (from, to) = if at < press.at { (at, press.at) } else { (press.at, at) }
+    // Without any track, the first is after the last.
+    let (first, last): (u64, u64) = (tracks.len(), 0)
+    if s.marquee_box(l) is .Some(box) {
+        for i in 0..tracks.len() {
+            let top = l.track_top(tracks, i)
+            if top >= box.y + box.h || top + tracks[i].height <= box.y { continue }
+            if first > i { first = i }
+            last = i
+        }
+    }
+    .Marquee { phase, from, to, first, last, mods: s.pointer.mods }
+}
+
+/// Ends whatever the pointer holds.
+priv fn ClipTimelineState.lift(mut s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], marks: TimelineMarks, o: ClipTimelineOptions, phase: DragPhase) -> Option<TimelineAction> {
+    let .Some(press) = s.press else { return .None }
+    let action: Option<TimelineAction> = if press.is_pan { .None }
+        else if press.hit is .TrackEdge(track) && press.has_moved {
+            if phase == .Drop { s.drag_to(l, tracks, o, true) } else { .Some(.SetTrackHeight { track, height: press.height, is_final: true }) }
+        }
+        else if !press.hit.is_for_app() { .None }
+        else if !press.has_moved { if phase == .Drop { .Some(.Click { hit: press.hit, at: press.at, mods: s.pointer.mods }) } else { .None } }
+        else if o.has_marquee && press.hit is .Track(_) | .Blank { .. } { .Some(s.marquee(l, tracks, press, phase)) }
+        else { .Some(.Drag(s.drag(l, tracks, press, phase))) }
+    s.press = .None
+    s.hovered = .Some(l.hit(tracks, marks, s.pointer.x, s.pointer.y))
+    action
+}
+
+/// The wheel zooms this many times for each point.
+priv const TIMELINE_ZOOM: f64 = 0.004
+
+priv fn ClipTimelineState.wheel(mut s: ClipTimelineState, l: TimelineLayout, o: ClipTimelineOptions, pointer: TimelinePointer, dx: f32, dy: f32, is_precise: bool) -> Option<TimelineAction> {
+    let mods = pointer.mods
+    let is_audio = l.is_below(pointer.y)
+    if mods.opt {
+        let x = clamp_f32(pointer.x - l.header, 0.0, l.space.width)
+        s.zoom_to(l.space.ticks_per_point * std.f64.exp((dy + dx).to_f64() * TIMELINE_ZOOM), l.space.ticks_at(x), x)
+        return .None
+    }
+    // Some systems turn the wheel sideways while Shift is held.
+    if mods.shift { return .Some(.GrowTracks { is_audio, by: std.f32.round(-(dy + dx) * 0.1) }) }
+    let is_swapped = mods.ctrl || mods.cmd
+    if is_precise && !is_swapped { s.scroll_by(dx, dy, is_audio); return .None }
+    let is_through_time = (o.wheel_moves_time && !is_swapped || !o.wheel_moves_time && is_swapped) && pointer.x >= l.header
+    if is_through_time { s.scroll_by(dx + dy, 0.0, is_audio) } else { s.scroll_by(dx, dy, is_audio) }
+    .None
+}
+
+priv fn ClipTimelineState.press_key(mut s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], marks: TimelineMarks, o: ClipTimelineOptions, key: ui.KeyIn) -> Option<TimelineAction> {
+    if key == .Escape { return s.lift(l, tracks, marks, o, .Cancel) }
+    let active = s.active_clip(tracks)
+    if key == .Enter { return if active is .Some(clip) { .Some(.Open(clip)) } else { .None } }
+    let .Some(next) = walk(tracks, active, key, l.space) else { return .None }
+    s.active = .Some(next)
+    let clip = tracks[next.track].clips[next.clip]
+    // A long clip shows its start.
+    s.scroll_to(clip.end)
+    s.scroll_to(clip.start)
+    s.reveal_track(l, tracks, next.track)
+    .Some(.Walk(next))
+}
+
+/// The clip that the arrow keys go on from, also after it moved in its list.
+fn ClipTimelineState.active_clip(s: ClipTimelineState, tracks: [TimelineTrack]) -> Option<ClipRef> {
+    let .Some(active) = s.active else { return .None }
+    if active.track < tracks.len() && active.clip < tracks[active.track].clips.len() && tracks[active.track].clips[active.clip].id == active.id { return .Some(active) }
+    for track in 0..tracks.len() {
+        for clip in 0..tracks[track].clips.len() { if tracks[track].clips[clip].id == active.id { return .Some(ClipRef { track, clip, id: active.id }) } }
+    }
+    .None
+}
+
+/// Scrolls as little as it takes to show a track.
+priv fn ClipTimelineState.reveal_track(mut s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], index: u64) {
+    let is_audio = tracks[index].is_audio
+    let half = l.half(is_audio)
+    let top = l.track_top(tracks, index)
+    let bottom = top + tracks[index].height
+    let by = if top < half.top { top - half.top } else if bottom > half.top + half.height { bottom - half.top - half.height } else { 0.0 }
+    s.scroll_by(0.0, by, is_audio)
+}
+
+/// The clip that an arrow key goes to. Without an active one, that is the first one in view.
+priv fn walk(tracks: [TimelineTrack], active: Option<ClipRef>, key: ui.KeyIn, space: TimelineSpace) -> Option<ClipRef> {
+    let .Some(from) = active else {
+        if !(key is .Left | .Right | .Up | .Down) { return .None }
+        for track in 0..tracks.len() { if clip_near(tracks[track], track, space.ticks_at(0.0)) is .Some(clip) { return .Some(clip) } }
+        return .None
+    }
+    let clips = tracks[from.track].clips
+    match key {
+        .Left => if from.clip > 0 { clip_in(clips, from.track, from.clip - 1) } else { .None }
+        .Right => if from.clip + 1 < clips.len() { clip_in(clips, from.track, from.clip + 1) } else { .None }
+        .Home => clip_in(clips, from.track, 0)
+        .End => clip_in(clips, from.track, clips.len() - 1)
+        .Up => {
+            let track = from.track
+            while track > 0 {
+                track -= 1
+                if clip_near(tracks[track], track, clips[from.clip].start) is .Some(clip) { return .Some(clip) }
+            }
+            .None
+        }
+        .Down => {
+            for track in from.track + 1..tracks.len() { if clip_near(tracks[track], track, clips[from.clip].start) is .Some(clip) { return .Some(clip) } }
+            .None
+        }
+        _ => .None
+    }
+}
+
+priv fn clip_in(clips: [TimelineClip], track: u64, clip: u64) -> Option<ClipRef> { .Some(ClipRef { track, clip, id: clips[clip].id }) }
+
+/// The clip at a time, or the next one, or the last one.
+priv fn clip_near(track: TimelineTrack, index: u64, at: i64) -> Option<ClipRef> {
+    let count = track.clips.len()
+    if count == 0 { return .None }
+    let before = clips_before(track.clips, at)
+    let clip = if before == 0 { 0 } else if track.clips[before - 1].end > at || before == count { before - 1 } else { before }
+    .Some(ClipRef { track: index, clip, id: track.clips[clip].id })
+}

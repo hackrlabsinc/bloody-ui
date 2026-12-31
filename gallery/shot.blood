@@ -76,6 +76,7 @@ pub fn main() -> u8 {
         if scale != 2.0 && scale != 1.0 { let _ = window.set_ui_scale((scale * 1000.0).to_u64()) }
         state.studio.landscape = gallery.upload_landscape(mut window)
         state.editor.upload(mut window)
+        state.film.upload(mut window)
         let s = Studio { window: move window, scene: ui.Scene.new<gallery.Msg>(1120.0, 880.0), state: move state, turns: bloodyui.Loop.new() }
         defer s.window.close()
         s.settle()

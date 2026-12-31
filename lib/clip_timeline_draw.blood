@@ -1,0 +1,500 @@
+/// Draws the tracks of a `clip_timeline`. A track is one node that everything flat is painted on, with
+/// a few others for what `ui` can't paint there. Nodes for each clip would take far longer.
+namespace bloodyui
+
+/// The colors of the tracks, worked out once for each frame.
+@derive(Copy)
+struct TimelineInk {
+    is_dark: bool
+    surface: ui.Color
+    track: ui.Color
+    line: ui.Color
+    text: ui.Color
+    faint: ui.Color
+    primary: ui.Color
+    missing: ui.Color
+}
+
+fn TimelineInk.of(t: Theme) -> TimelineInk {
+    TimelineInk {
+        is_dark: t.is_dark, surface: t.background, track: t.card, line: t.border, text: t.foreground, faint: t.muted_foreground, primary: t.primary
+        missing: t.destructive_text
+    }
+}
+
+/// Paints on the open node, which has no children yet.
+fn paint_box<Msg>(mut v: ui.View<Msg>, mark: ui.PaintRect) { let _ = v.paint_rect(mark) }
+fn paint_words<Msg>(mut v: ui.View<Msg>, shown: str, mark: ui.PaintText) { let _ = v.paint_text(shown, mark) }
+
+/// `top` over `base`, with `share` of it.
+fn blend(base: ui.Color, top: ui.Color, share: f32) -> ui.Color {
+    ui.Color { r: mix(base.r, top.r, share), g: mix(base.g, top.g, share), b: mix(base.b, top.b, share), a: 1.0 }
+}
+
+/// What all tracks have in common.
+@derive(Copy)
+struct TrackPlan {
+    space: TimelineSpace
+    ink: TimelineInk
+    /// How many pixels are in a point.
+    scale: f32
+    ratio: f32
+}
+
+/// The closest start of a pixel, so that edges are sharp.
+fn TrackPlan.sharp(p: TrackPlan, x: f32) -> f32 { std.f32.round(x * p.scale) / p.scale }
+
+fn TrackPlan.x_of(p: TrackPlan, at: i64) -> f32 { p.sharp(p.space.x_of(at)) }
+
+/// A number that changes with everything that a track is drawn from.
+fn TrackPlan.stamp(p: TrackPlan, track: TimelineTrack, index: u64) -> u64 {
+    let sum = stamp_with(0xcbf29ce484222325, track.revision)
+    for bits in [p.space.left.to_bits(), p.space.ticks_per_point.to_bits(), index] { sum = stamp_with(sum, bits) }
+    for number in [p.space.width, p.scale, p.ratio, track.height] { sum = stamp_with(sum, number.to_bits().to_u64()) }
+    for color in [p.ink.surface, p.ink.track, p.ink.line, p.ink.text, p.ink.faint, p.ink.primary, p.ink.missing] {
+        for part in [color.r, color.g, color.b] { sum = stamp_with(sum, part.to_bits().to_u64()) }
+    }
+    sum
+}
+
+priv fn stamp_with(sum: u64, more: u64) -> u64 {
+    let mixed = (sum ^ more).wrapping_mul(0x9e3779b97f4a7c15)
+    mixed ^ (mixed >> 29)
+}
+
+/// A clip that is in view, with its edges.
+@derive(Copy)
+priv struct ClipSpan { index: u64, from: f32, to: f32 }
+
+/// The part of a clip that is in view, and where the parts below its name are.
+@derive(Copy)
+priv struct ClipPlace {
+    from: f32
+    to: f32
+    top: f32
+    height: f32
+    /// The edges, but not further out than the view.
+    left: f32
+    right: f32
+}
+
+priv fn TrackPlan.place(p: TrackPlan, clip: TimelineClip, height: f32) -> ClipPlace {
+    let (from, to) = (p.x_of(clip.start), p.x_of(clip.end))
+    ClipPlace { from, to, top: 1.0, height: height - 2.0, left: if from < 0.0 { 0.0 } else { from }, right: least(to, p.space.width) }
+}
+
+/// Narrower clips have only their color.
+priv const LEAST_DETAIL: f32 = 10.0
+/// Narrower clips have no name.
+priv const LEAST_NAME: f32 = 26.0
+
+/// Draws a track into a stack that is as wide as the view and as high as the track.
+fn draw_clip_track<Msg>(
+    mut v: ui.View<Msg>, p: TrackPlan, track: TimelineTrack, index: u64,
+    thumbnail: (ThumbnailRequest) -> ui.ImageId, wave: (WaveRequest, mut WaveColumns) -> (),
+) {
+    let (width, height) = (p.space.width, track.height)
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: width, h: height }, fill: p.ink.track })
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: 0.0, y: height - 1.0 / p.scale, w: width, h: 1.0 / p.scale }, fill: p.ink.line })
+    let spans: Vec<ClipSpan> = []
+    let columns = WaveColumns {}
+    p.paint_clips(mut v, track, index, mut spans, mut columns, wave)
+    if track.thumbnails_show(spans) { p.draw_thumbnails(mut v, track, index, spans, thumbnail) }
+    p.draw_lines(mut v, track, spans)
+    p.draw_over(mut v, track, spans)
+}
+
+/// Paints all clips in view, and collects those that are wide enough for more.
+priv fn TrackPlan.paint_clips<Msg>(
+    p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, index: u64, mut spans: Vec<ClipSpan>, mut columns: WaveColumns, wave: (WaveRequest, mut WaveColumns) -> (),
+) {
+    let pixel = 1.0 / p.scale
+    let before = clips_before(track.clips, p.space.ticks_at(0.0))
+    let i = if before > 0 { before - 1 } else { 0 }
+    let count = track.clips.len()
+    while i < count {
+        let clip = track.clips[i]
+        let from = p.x_of(clip.start)
+        if from >= p.space.width { break }
+        let to = p.x_of(clip.end)
+        if to - from <= pixel {
+            // All clips that start in this pixel share it.
+            paint_box(mut v, ui.PaintRect { at: ui.Rect { x: from, y: 1.0, w: pixel, h: track.height - 2.0 }, fill: clip_fill(p.ink, clip) })
+            let next = clips_before(track.clips, p.space.ticks_at(from + pixel))
+            i = if next > i { next } else { i + 1 }
+            continue
+        }
+        if to > 0.0 {
+            p.paint_clip(mut v, track, clip)
+            if to - from >= LEAST_DETAIL {
+                spans.push(ClipSpan { index: i, from, to })
+                if clip.waves > 0 && !clip.is_offline { p.paint_waves(mut v, track, clip, ClipRef { track: index, clip: i, id: clip.id }, mut columns, wave) }
+                if to - from >= LEAST_NAME { p.paint_title(mut v, track, clip) }
+            }
+        }
+        i += 1
+    }
+}
+
+priv fn clip_fill(ink: TimelineInk, clip: TimelineClip) -> ui.Color {
+    let color = if clip.is_offline { ink.missing } else { clip.color }
+    let share: f32 = if clip.is_disabled { 0.1 } else if clip.is_selected { 0.62 } else { 0.36 }
+    blend(ink.track, if clip.is_disabled { ink.faint } else { color }, share)
+}
+
+priv fn TrackPlan.paint_clip<Msg>(p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, clip: TimelineClip) {
+    let place = p.place(clip, track.height)
+    // A clip that reaches out of the view does so by a bit, which keeps its numbers small.
+    let left = if place.from < -8.0 { -8.0 } else { place.from }
+    let right = least(place.to, p.space.width + 8.0)
+    let width = right - left - 1.0 / p.scale
+    let fill = clip_fill(p.ink, clip)
+    let border = if clip.is_selected { p.ink.text } else { blend(fill, if clip.is_disabled { p.ink.faint } else { clip.color }, 0.45) }
+    let is_wide = width >= LEAST_DETAIL - 1.0
+    paint_box(mut v, ui.PaintRect {
+        at: ui.Rect { x: left, y: place.top, w: width, h: place.height }, fill, radius: if is_wide { 3.0 } else { 0.0 }
+        border_w: if !is_wide { 0.0 } else if clip.is_selected { 1.5 } else { 1.0 / p.scale }, border_color: border
+    })
+}
+
+const CLIP_FONT: f32 = 10.5
+/// The room around the name of a clip.
+priv const TITLE_PAD: f32 = 5.0
+
+/// The name and what is next to it. It stays in view while its clip does.
+priv fn TrackPlan.paint_title<Msg>(p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, clip: TimelineClip) {
+    let place = p.place(clip, track.height)
+    let x = place.left + TITLE_PAD
+    let end = place.right - 3.0
+    let ink = if clip.is_disabled { p.ink.faint } else { p.ink.text }
+    let top = if track.height < CLIP_TITLE + 4.0 { (track.height - 13.0) * 0.5 } else { place.top + 2.0 }
+    if !clip.sync.is_empty() { x = p.paint_badge(mut v, clip.sync, x, top, end, p.ink.missing) }
+    if clip.has_effects { x = p.paint_badge(mut v, "fx", x, top, end, ink) }
+    if clip.speed != 1.0 { x = p.paint_badge(mut v, "${std.text.fmt_f64_fixed(clip.speed * 100.0, 0)}%", x, top, end, ink) }
+    if end - x < 12.0 || clip.label.is_empty() { return }
+    paint_words(mut v, clip.label, ui.PaintText { at: ui.Rect { x, y: top, w: end - x, h: 13.0 }, color: ink, font: ui.Font { size_pt: CLIP_FONT } })
+}
+
+/// A short text in a small box. Returns where the next one goes.
+priv fn TrackPlan.paint_badge<Msg>(p: TrackPlan, mut v: ui.View<Msg>, shown: str, x: f32, top: f32, end: f32, ink: ui.Color) -> f32 {
+    let width = shown.len().to_f32() * 5.4 + 6.0
+    if x + width > end { return x }
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x, y: top + 1.0, w: width, h: 11.0 }, fill: ink.with_alpha(0.16), radius: 3.0 })
+    let font = ui.Font { size_pt: 8.5, align: .Center, tabular_digits: true }
+    paint_words(mut v, shown, ui.PaintText { at: ui.Rect { x, y: top + 1.0, w: width, h: 11.0 }, color: ink, font })
+    x + width + 4.0
+}
+
+/// How wide a column of a waveform is, in points.
+priv const WAVE_COLUMN: f32 = 1.0
+
+priv fn TrackPlan.paint_waves<Msg>(
+    p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, clip: TimelineClip, ref: ClipRef, mut columns: WaveColumns, wave: (WaveRequest, mut WaveColumns) -> (),
+) {
+    let .Some((body, room)) = clip_body(0.0, track.height) else { return }
+    let place = p.place(clip, track.height)
+    // Columns start at the same times in every frame, so that they don't flicker while it scrolls.
+    let step = p.space.ticks_per_point * WAVE_COLUMN.to_f64()
+    let first = std.f64.floor(most64(p.space.left - clip.start.to_f64(), 0.0) / step)
+    let count = std.f32.ceil((place.right - place.left) / WAVE_COLUMN).to_u64() + 1
+    let offset = (clip.start.to_f64() - p.space.left) / p.space.ticks_per_point
+    let ink = blend(clip_fill(p.ink, clip), if clip.is_disabled { p.ink.faint } else { p.ink.text }, if clip.is_disabled { 0.3 } else { 0.55 })
+    let each = room / clip.waves.to_f32()
+    for channel in 0..clip.waves {
+        columns.reset(count)
+        wave(WaveRequest { track: ref.track, clip: ref.clip, channel, from: clip.source_start + std.f64.round(first * step * clip.speed).to_i64(), step: step * clip.speed }, mut columns)
+        let middle = body + (channel.to_f32() + 0.5) * each
+        p.paint_columns(mut v, columns, (offset + first * WAVE_COLUMN.to_f64()).to_f32(), place, middle, each * 0.5 - 1.0, ink)
+    }
+}
+
+/// Paints the columns of a waveform. Neighbors with the same height share a box.
+priv fn TrackPlan.paint_columns<Msg>(p: TrackPlan, mut v: ui.View<Msg>, columns: WaveColumns, start: f32, place: ClipPlace, middle: f32, reach: f32, ink: ui.Color) {
+    let pixel = 1.0 / p.scale
+    let (left, right) = (place.left + 1.0, place.right - 1.0)
+    let (from, top, bottom): (f32, f32, f32) = (left, 0.0, 0.0)
+    for i in 0..columns.low.len() + 1 {
+        let x = clamp_f32(p.sharp(start + i.to_f32() * WAVE_COLUMN), left, right)
+        let is_end = i == columns.low.len()
+        let above = if is_end { 0.0 } else { p.sharp(middle - ui.clamp01(columns.high[i]) * reach) }
+        let below = if is_end { 0.0 } else { p.sharp(middle + ui.clamp01(-columns.low[i]) * reach) }
+        if !is_end && below - above < pixel { below = above + pixel }
+        if above == top && below == bottom { continue }
+        if x > from && bottom > top { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: from, y: top, w: x - from, h: bottom - top }, fill: ink }) }
+        from = x
+        top = above
+        bottom = below
+    }
+}
+
+/// Whether any clip in view has pictures and room for them.
+priv fn TimelineTrack.thumbnails_show(track: TimelineTrack, spans: [ClipSpan]) -> bool {
+    if clip_body(0.0, track.height) is .None { return false }
+    for span in spans { if track.clips[span.index].has_thumbnails && !track.clips[span.index].is_offline { return true } }
+    false
+}
+
+/// All pictures of a track are in one row, with room between the clips.
+priv fn TrackPlan.draw_thumbnails<Msg>(p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, index: u64, spans: [ClipSpan], thumbnail: (ThumbnailRequest) -> ui.ImageId) {
+    let height = track.height - CLIP_TITLE - 4.0
+    let size = ui.Size { w: positive(std.f32.round(height * p.ratio)), h: height }
+    if size.w < 4.0 { return }
+    let clip_style = v.style(ui.Style { clip_children: true })
+    v.col("pictures", ui.Box { h: .Fixed { pt: CLIP_TITLE + 1.0 + height }, justify: .End }) { mut v =>
+        v.row("row", ui.Box { h: .Fixed { pt: height } }) { mut v =>
+            let end: f32 = 0.0
+            for span in spans {
+                let clip = track.clips[span.index]
+                if !clip.has_thumbnails || clip.is_offline { continue }
+                // Not over the border.
+                let (left, right) = (if span.from < 0.0 { 0.0 } else { span.from + 1.5 }, least(span.to - 2.0, p.space.width))
+                if right - left < 4.0 { continue }
+                v.spacer("gap-${span.index}", .Fixed { pt: left - end }, .Fixed { pt: 1.0 })
+                v.stack_ix(span.index, ui.Box { style: clip_style, w: .Fixed { pt: right - left }, h: .Fixed { pt: height } }) { mut v =>
+                    p.draw_pictures(mut v, track.thumbnails, clip, span, right - left, size) { at => thumbnail(ThumbnailRequest { track: index, clip: span.index, at, size }) }
+                }
+                end = right
+            }
+        }
+    }
+    v.decorative()
+}
+
+/// The pictures of one clip, in a box that is `width` wide and starts where the clip is first visible.
+priv fn TrackPlan.draw_pictures<Msg>(p: TrackPlan, mut v: ui.View<Msg>, mode: ThumbnailMode, clip: TimelineClip, span: ClipSpan, width: f32, size: ui.Size, picture: (i64) -> ui.ImageId) {
+    let hidden = positive(-span.from)
+    let whole = span.to - span.from - 3.5
+    if mode == .Continuous {
+        // Each picture keeps its place in the clip while it scrolls.
+        let first = (hidden / size.w).to_u64()
+        let last = std.f32.ceil((hidden + width) / size.w).to_u64()
+        let shown = last - first
+        let start = hidden - first.to_f32() * size.w
+        v.row("strip", ui.Box { w: .Fixed { pt: shown.to_f32() * size.w - start }, h: .Fill, justify: .End }) { mut v =>
+            for i in first..last {
+                let ticks = i.to_f64() * size.w.to_f64() * p.space.ticks_per_point
+                draw_picture(mut v, i, size, picture(clip.source_at(ticks)))
+            }
+        }
+        return
+    }
+    if hidden < size.w {
+        v.row("start", ui.Box { w: .Fixed { pt: size.w - hidden }, h: .Fill, justify: .End }) { mut v => draw_picture(mut v, 0, size, picture(clip.source_start)) }
+    }
+    if mode == .StartAndEnd && whole >= 2.0 * size.w && span.to - size.w < p.space.width {
+        let at = width - size.w + positive(span.to - 2.0 - p.space.width)
+        v.row("end", ui.Box { w: .Fixed { pt: at + size.w }, h: .Fill, justify: .End }) { mut v =>
+            draw_picture(mut v, 1, size, picture(clip.source_at((clip.end - clip.start - 1).to_f64())))
+        }
+    }
+}
+
+/// One that hasn't loaded keeps its place free.
+priv fn draw_picture<Msg>(mut v: ui.View<Msg>, index: u64, size: ui.Size, image: ui.ImageId) {
+    v.stack_ix(index, ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v => if !image.is_none() { v.image("image", size, image) } }
+}
+
+/// The time in the source after `ticks` of the clip.
+fn TimelineClip.source_at(clip: TimelineClip, ticks: f64) -> i64 { clip.source_start + std.f64.round(ticks * clip.speed).to_i64() }
+
+/// Adds lines to a node, as `draw_strokes` does for icons. A canvas would only have room for 256.
+@derive(Copy)
+priv struct LinePen { ink: ui.Color, width: f32 }
+
+priv fn LinePen.line(p: LinePen, mut decl: ui.engine.Decl, x0: f32, y0: f32, x1: f32, y1: f32) {
+    let length = std.f32.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))
+    if length <= 0.0 { return }
+    decl.strokes.push(ui.engine.stroke_inst(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5, x1, y1, p.width * 0.5, length, 0.0, 1.0, 0.0, 0.0, 255, ui.engine.STROKE_LINE, ui.CAP_ROUND, p.ink, 1.0, ui.engine.NO_CLIP))
+    decl.canvas_clip.push(ui.Rect.zero())
+    decl.drift.push(ui.canvas.Drift.Still)
+}
+
+/// The part of a line that is between `low` and `high`.
+priv fn LinePen.line_within(p: LinePen, mut decl: ui.engine.Decl, low: f32, high: f32, x0: f32, y0: f32, x1: f32, y1: f32) {
+    if x1 <= low || x0 >= high { return }
+    let slope = if x1 > x0 { (y1 - y0) / (x1 - x0) } else { 0.0 }
+    let (from, to) = (if x0 < low { low } else { x0 }, least(x1, high))
+    p.line(mut decl, from, if x0 < low { y0 + (low - x0) * slope } else { y0 }, to, if x1 > high { y0 + (high - x0) * slope } else { y1 })
+}
+
+/// Slanted lines over a box.
+priv fn LinePen.hatch(p: LinePen, mut decl: ui.engine.Decl, box: ui.Rect, gap: f32) {
+    let (right, bottom) = (box.x + box.w, box.y + box.h)
+    // From the same places in every frame, whatever is in view.
+    let x = std.f32.floor((box.x - box.h) / gap) * gap
+    while x < right {
+        let from = if x < box.x { box.x } else { x }
+        let to = least(x + box.h, right)
+        if to > from { p.line(mut decl, from, bottom - (from - x), to, bottom - (to - x)) }
+        x += gap
+    }
+}
+
+/// Value lines, fades and hatching.
+priv fn TrackPlan.draw_lines<Msg>(p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, spans: [ClipSpan]) {
+    let (node, from) = ui.canvas_begin(mut v, "lines", ui.Size { w: p.space.width, h: track.height })
+    if !v.is_probe {
+        for span in spans { p.clip_lines(mut v.decl, track, track.clips[span.index], span) }
+        if track.is_locked {
+            let pen = LinePen { ink: p.ink.faint.with_alpha(0.28), width: 1.0 }
+            pen.hatch(mut v.decl, ui.Rect { x: 0.0, y: 0.0, w: p.space.width, h: track.height }, 10.0)
+        }
+    }
+    let to = v.decl.strokes.len().to_u32()
+    let overlay = is_in_overlay(v.decl, node)
+    if to > from { v.decl.canvases.push(ui.canvas.Rec { node, from, to, live: true, overlay, pure: true }) }
+    v.decorative()
+}
+
+priv fn TrackPlan.clip_lines(p: TrackPlan, mut decl: ui.engine.Decl, track: TimelineTrack, clip: TimelineClip, span: ClipSpan) {
+    let height = track.height - 2.0
+    let hatch = LinePen { ink: p.ink.missing.with_alpha(0.55), width: 1.0 }
+    let (left, right) = (if span.from < 0.0 { 0.0 } else { span.from }, least(span.to, p.space.width))
+    if clip.is_offline && right > left { hatch.hatch(mut decl, ui.Rect { x: left, y: 1.0, w: right - left, h: height }, 8.0) }
+    for (from, to) in [(clip.start, clip.start + clip.missing_before), (clip.end - clip.missing_after, clip.end)] {
+        let (start, end) = (p.space.x_of(from), p.space.x_of(to))
+        let x = if start < left { left } else { start }
+        let w = least(end, right) - x
+        if from < to && w > 0.0 { hatch.hatch(mut decl, ui.Rect { x, y: 1.0, w, h: height }, 6.0) }
+    }
+    let .Some((body, room)) = clip_body(0.0, track.height) else { return }
+    if span.to - span.from < 24.0 { return }
+    let (low, high) = p.line_room(span)
+    if clip.fades is .Some((fade_in, fade_out)) {
+        let pen = LinePen { ink: p.ink.text.with_alpha(0.7), width: 1.0 }
+        if fade_in > 0 { pen.line_within(mut decl, low, high, span.from, body + room, p.space.x_of(clip.start + fade_in), body) }
+        if fade_out > 0 { pen.line_within(mut decl, low, high, p.space.x_of(clip.end - fade_out), body, span.to, body + room) }
+    }
+    p.value_lines(mut decl, clip, span, body, room)
+}
+
+/// Where the lines of a clip can go: within it, and hardly out of the view.
+priv fn TrackPlan.line_room(p: TrackPlan, span: ClipSpan) -> (f32, f32) {
+    (if span.from < -4.0 { -4.0 } else { span.from + 1.0 }, least(span.to - 1.0, p.space.width + 4.0))
+}
+
+/// How many straight parts a curve has.
+priv const CURVE_PARTS: u64 = 16
+
+priv fn TrackPlan.value_lines(p: TrackPlan, mut decl: ui.engine.Decl, clip: TimelineClip, span: ClipSpan, body: f32, room: f32) {
+    let (low, high) = p.line_room(span)
+    // Dark under light, so that it shows on any picture.
+    for pen in [LinePen { ink: ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.45 }, width: 2.5 }, LinePen { ink: value_ink(), width: 1.25 }] {
+        if clip.points.len() == 0 {
+            if clip.value is .Some(value) { let y = value_y(body, room, value); pen.line_within(mut decl, low, high, span.from + 1.0, y, span.to - 1.0, y) }
+            continue
+        }
+        let last = clip.points.len() - 1
+        let first_x = p.space.x_of(clip.start + clip.points[0].at)
+        let first_y = value_y(body, room, clip.points[0].value)
+        pen.line_within(mut decl, low, high, span.from + 1.0, first_y, first_x, first_y)
+        // From the point before the view to the one after it.
+        let start = points_before(clip.points, p.space.ticks_at(0.0) - clip.start)
+        for i in (if start > 0 { start - 1 } else { 0 })..last {
+            let (from, to) = (clip.points[i], clip.points[i + 1])
+            let (x0, x1) = (p.space.x_of(clip.start + from.at), p.space.x_of(clip.start + to.at))
+            if x0 > high { break }
+            let (y0, y1) = (value_y(body, room, from.value), value_y(body, room, to.value))
+            match from.ease {
+                .Linear => pen.line_within(mut decl, low, high, x0, y0, x1, y1)
+                .Hold => {
+                    pen.line_within(mut decl, low, high, x0, y0, x1, y0)
+                    if x1 >= low && x1 <= high { pen.line(mut decl, x1, y0, x1, y1) }
+                }
+                .Bezier { y1: out_y, y2: in_y, x1: out_x, x2: in_x } => {
+                    let (x, y) = (x0, y0)
+                    for part in 1..CURVE_PARTS + 1 {
+                        let share = part.to_f32() / CURVE_PARTS.to_f32()
+                        let next_x = mix(x0, x1, bezier_at(0.0, ui.clamp01(out_x), ui.clamp01(in_x), 1.0, share))
+                        let next_y = value_y(body, room, bezier_at(from.value, out_y, in_y, to.value, share))
+                        pen.line_within(mut decl, low, high, x, y, next_x, next_y)
+                        x = next_x
+                        y = next_y
+                    }
+                }
+            }
+        }
+        let last_y = value_y(body, room, clip.points[last].value)
+        pen.line_within(mut decl, low, high, p.space.x_of(clip.start + clip.points[last].at), last_y, span.to - 1.0, last_y)
+    }
+}
+
+/// White, because it is over pictures and strong colors in both themes.
+priv fn value_ink() -> ui.Color { ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.95 } }
+
+/// What goes over the pictures and lines.
+priv fn TrackPlan.draw_over<Msg>(p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, spans: [ClipSpan]) {
+    v.stack("over", ui.Box { h: .Fixed { pt: track.height } }) { mut v =>
+        for span in spans { p.paint_details(mut v, track, track.clips[span.index], span) }
+        for item in track.transitions { p.paint_transition(mut v, track, item) }
+        v.spacer("end", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+    }
+    v.decorative()
+}
+
+priv fn TrackPlan.paint_details<Msg>(p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, clip: TimelineClip, span: ClipSpan) {
+    let (left, right) = (if span.from < 0.0 { 0.0 } else { span.from }, least(span.to, p.space.width))
+    for band in clip.bands {
+        let (from, to) = (p.x_of(clip.start + band.from), p.x_of(clip.start + band.to))
+        let x = if from < left { left } else { from }
+        if least(to, right) > x { paint_box(mut v, ui.PaintRect { at: ui.Rect { x, y: track.height - 5.0, w: least(to, right) - x, h: 3.0 }, fill: band.color }) }
+    }
+    if clip.continues && span.to <= p.space.width {
+        // Dots over the cut say that nothing is missing there.
+        let y: f32 = 4.0
+        while y < track.height - 4.0 {
+            paint_box(mut v, ui.PaintRect { at: ui.Rect { x: span.to - 1.5, y, w: 2.0, h: 2.0 }, fill: p.ink.text.with_alpha(0.8), radius: 1.0 })
+            y += 5.0
+        }
+    }
+    for marker in clip.markers {
+        let x = p.x_of(clip.start + marker.at)
+        if x < -5.0 || x > p.space.width + 5.0 || marker.at < 0 || marker.at > clip.end - clip.start { continue }
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: x - 3.5, y: 2.0, w: 7.0, h: 8.0 }, fill: marker.color, radius: 2.0, border_w: 0.75, border_color: p.ink.surface })
+    }
+    let .Some((body, room)) = clip_body(0.0, track.height) else { return }
+    if span.to - span.from < 24.0 { return }
+    if clip.fades is .Some((fade_in, fade_out)) && !track.is_locked && span.to - span.from >= 60.0 {
+        // Those of a clip without a fade show once it is selected.
+        for (length, x) in [(fade_in, fade_handle(span.from, p.space.x_of(clip.start + fade_in), true)), (fade_out, fade_handle(span.to, p.space.x_of(clip.end - fade_out), false))] {
+            if length > 0 || clip.is_selected { p.paint_handle(mut v, x, body + FADE_HANDLE * 0.5, FADE_HANDLE, true, false) }
+        }
+    }
+    for i in 0..clip.points.len() {
+        let point = clip.points[i]
+        let x = p.space.x_of(clip.start + point.at)
+        // A trim can leave points outside.
+        if x > p.space.width + 5.0 || x > span.to { break }
+        if i + 1 < clip.points.len() && (point.is_selected || clip.points[i + 1].is_selected) && point.ease is .Bezier { x1, y1, x2, y2 } {
+            let length = p.space.x_of(clip.start + clip.points[i + 1].at) - x
+            p.paint_handle(mut v, x + x1 * length, value_y(body, room, y1), 5.0, true, false)
+            p.paint_handle(mut v, x + x2 * length, value_y(body, room, y2), 5.0, true, false)
+        }
+        if x >= -5.0 && x >= span.from { p.paint_handle(mut v, x, value_y(body, room, point.value), 7.0, false, point.is_selected) }
+    }
+}
+
+/// A small thing to drag, round or square.
+priv fn TrackPlan.paint_handle<Msg>(p: TrackPlan, mut v: ui.View<Msg>, x: f32, y: f32, size: f32, is_round: bool, is_selected: bool) {
+    paint_box(mut v, ui.PaintRect {
+        at: ui.Rect { x: x - size * 0.5, y: y - size * 0.5, w: size, h: size }, fill: if is_selected { p.ink.primary } else { value_ink() }
+        radius: if is_round { size * 0.5 } else { 1.5 }, border_w: 1.0, border_color: if is_selected { value_ink() } else { ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.6 } }
+    })
+}
+
+priv fn TrackPlan.paint_transition<Msg>(p: TrackPlan, mut v: ui.View<Msg>, track: TimelineTrack, item: TimelineTransition) {
+    let (from, to) = (p.x_of(item.start), p.x_of(item.end))
+    if to <= 0.0 || from >= p.space.width || to - from < 2.0 { return }
+    let left = if from < -8.0 { -8.0 } else { from }
+    let width = least(to, p.space.width + 8.0) - left
+    let fill = blend(p.ink.track, p.ink.text, if item.is_selected { 0.38 } else { 0.22 }).with_alpha(0.86)
+    let top = transition_top(0.0)
+    paint_box(mut v, ui.PaintRect {
+        at: ui.Rect { x: left, y: top, w: width, h: track.height - 2.0 * top }, fill, radius: if width >= 8.0 { 3.0 } else { 0.0 }
+        border_w: if item.is_selected { 1.5 } else { 1.0 / p.scale }, border_color: p.ink.text.with_alpha(if item.is_selected { 1.0 } else { 0.45 })
+    })
+    let start = (if from < 0.0 { 0.0 } else { from }) + 4.0
+    let room = least(to, p.space.width) - start - 3.0
+    if room < 18.0 { return }
+    paint_words(mut v, item.label, ui.PaintText { at: ui.Rect { x: start, y: top + 1.0, w: room, h: 13.0 }, color: p.ink.text, font: ui.Font { size_pt: 9.5 } })
+}

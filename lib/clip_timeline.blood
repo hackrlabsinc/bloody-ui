@@ -1,0 +1,452 @@
+/// The timeline of a video editor: tracks with clips, transitions and gaps. It draws only what is in
+/// view, so it stays quick with tens of thousands of clips. It changes none of them: what people do
+/// comes back as a `TimelineAction`.
+namespace bloodyui
+
+/// How a value line goes from one point to the next.
+@derive(Copy, Eq, Show)
+pub enum ValueEase {
+    Linear
+    /// Keeps the value until the next point.
+    Hold
+    /// A curve with a handle at both ends. `x1` and `x2` are shares of the way to the next point, and
+    /// `y1` and `y2` are values.
+    Bezier { x1: f32, y1: f32, x2: f32, y2: f32 }
+}
+
+/// A keyframe of the value line over a clip.
+@derive(Copy)
+pub struct ValuePoint {
+    /// In ticks from the start of the clip.
+    pub at: i64
+    /// From 0 at the bottom to 1 at the top. The app decides what that means.
+    pub value: f32
+    pub ease: ValueEase = .Linear
+    /// Shows its handles too, if it has a curve.
+    pub is_selected: bool = false
+}
+
+@derive(Copy)
+pub struct ClipMarker {
+    /// In ticks from the start of the clip.
+    pub at: i64
+    pub color: ui.Color
+}
+
+/// A colored line along the bottom of a clip, such as for frames that are used twice.
+@derive(Copy)
+pub struct ClipBand {
+    /// In ticks from the start of the clip.
+    pub from: i64
+    pub to: i64
+    pub color: ui.Color
+}
+
+/// A clip of a `clip_timeline`. Times are in ticks.
+pub struct TimelineClip {
+    /// Names it in events.
+    pub id: u64
+    pub start: i64
+    /// One past its last tick.
+    pub end: i64
+    pub label: str = ""
+    pub color: ui.Color
+    pub is_selected: bool = false
+    pub is_disabled: bool = false
+    /// Whether its file is missing.
+    pub is_offline: bool = false
+    pub has_effects: bool = false
+    /// Whether the next clip goes on where this one ends, although there is a cut.
+    pub continues: bool = false
+    /// How fast it plays, which is below 0 for backwards. A small label shows it unless it is 1.
+    pub speed: f64 = 1.0
+    /// The time in its source where it starts, for thumbnails and waveforms.
+    pub source_start: i64 = 0
+    /// How far it is out of sync, such as `+3`.
+    pub sync: str = ""
+    /// How many ticks at its start and end are beyond its source.
+    pub missing_before: i64 = 0
+    pub missing_after: i64 = 0
+    /// Rows of its waveform: 0 for none, 1 for all channels together, or 2 for stereo.
+    pub waves: u64 = 0
+    pub has_thumbnails: bool = false
+    /// The height of a line over it that has no keyframes, from 0 to 1.
+    pub value: Option<f32> = .None
+    /// The keyframes of the line, from left to right. `value` does nothing with them.
+    pub points: Vec<ValuePoint> = []
+    /// How long it fades in and out. `None` has no handles for that.
+    pub fades: Option<(i64, i64)> = .None
+    pub markers: Vec<ClipMarker> = []
+    pub bands: Vec<ClipBand> = []
+}
+
+/// A transition, over a cut or at one end of a clip.
+pub struct TimelineTransition {
+    pub id: u64
+    pub start: i64
+    pub end: i64
+    pub label: str = ""
+    pub is_selected: bool = false
+}
+
+/// Which pictures a track shows in its clips.
+@derive(Copy, Eq, Show)
+pub enum ThumbnailMode { Start, StartAndEnd, Continuous }
+
+/// A row of a `clip_timeline`.
+pub struct TimelineTrack {
+    pub id: u64
+    /// Whether it goes below the divider.
+    pub is_audio: bool = false
+    pub height: f32 = 56.0
+    /// From left to right, without overlaps.
+    pub clips: Vec<TimelineClip> = []
+    pub transitions: Vec<TimelineTransition> = []
+    pub is_locked: bool = false
+    /// Whether it is dimmed, because it is muted or hidden.
+    pub is_muted: bool = false
+    pub thumbnails: ThumbnailMode = .Continuous
+    /// Give it another number whenever anything in the track changes, also a thumbnail or waveform that
+    /// has loaded. The track is drawn again only then, and when it moves. 0 always draws it again.
+    pub revision: u64 = 0
+}
+
+/// A marker of the whole sequence.
+pub struct SequenceMarker {
+    pub id: u64
+    pub at: i64
+    /// 0 for a marker at one point.
+    pub length: i64 = 0
+    pub color: ui.Color
+    pub label: str = ""
+}
+
+/// A colored part of the line under the ruler, such as for what has to be rendered.
+@derive(Copy)
+pub struct TimelineBar { pub from: i64, pub to: i64, pub color: ui.Color }
+
+/// Where something would go: clips that are dragged, or a file from elsewhere.
+pub struct TimelineGhost {
+    /// Its place in the list of tracks. One past the last track draws below it.
+    pub track: u64
+    pub start: i64
+    pub end: i64
+    pub label: str = ""
+    pub color: ui.Color
+    /// Whether it moves what is there out of its way, instead of covering it.
+    pub is_insert: bool = false
+}
+
+/// How a trim at a selected edit point changes the rest.
+@derive(Copy, Eq, Show)
+pub enum EditPointKind {
+    /// Moves everything after it.
+    Ripple
+    /// Only moves this edge.
+    Trim
+    /// Moves the cut between two clips.
+    Roll
+}
+
+/// A selected edge of a clip.
+@derive(Copy)
+pub struct EditPoint {
+    pub track: u64
+    pub at: i64
+    pub kind: EditPointKind
+    /// Whether it is the end of the clip before, and not the start of the one after.
+    pub is_end: bool = false
+}
+
+/// A small text next to an edit that is going on.
+pub struct TimelineTip { pub track: u64, pub at: i64, pub text: str }
+
+/// What a `clip_timeline` shows over its tracks.
+pub struct TimelineMarks {
+    pub playhead: i64 = 0
+    /// The in and out points.
+    pub range: Option<(i64, i64)> = .None
+    pub bars: Vec<TimelineBar> = []
+    pub markers: Vec<SequenceMarker> = []
+    pub ghosts: Vec<TimelineGhost> = []
+    pub edits: Vec<EditPoint> = []
+    /// A selected gap, with the place of its track.
+    pub gap: Option<(u64, i64, i64)> = .None
+    /// Where something snapped to.
+    pub snap: Option<i64> = .None
+    pub tip: Option<TimelineTip> = .None
+}
+
+/// How the view follows the playhead while `is_playing`.
+@derive(Copy, Eq, Show)
+pub enum PlayheadFollow {
+    None
+    /// Jumps ahead when the playhead leaves the view.
+    Page
+    /// Keeps the playhead in the middle once it gets there.
+    Smooth
+}
+
+pub struct ClipTimelineOptions {
+    /// Names it for screen readers.
+    pub label: str = "Timeline"
+    pub ticks_per_second: i64
+    /// The room above the tracks for a ruler.
+    pub ruler_height: f32 = 28.0
+    pub is_playing: bool = false
+    pub follow: PlayheadFollow = .Page
+    /// How the pointer looks over the tracks. `None` picks it from what is under the pointer, which
+    /// `ClipTimelineState.hovered` returns.
+    pub cursor: Option<Cursor> = .None
+    /// Whether a drag over an empty place draws a box that selects. Otherwise it is a `Drag`.
+    pub has_marquee: bool = true
+    /// Whether any drag over the tracks moves the view.
+    pub has_hand: bool = false
+    /// Whether `Hover` comes for each move, for apps that show something at the pointer.
+    pub reports_moves: bool = false
+    /// Whether the wheel scrolls through time, and through the tracks with Ctrl or ⌘. Otherwise it is
+    /// the other way around. Alt always zooms, and Shift changes the height of the tracks.
+    pub wheel_moves_time: bool = true
+    /// Whether the arrow keys move between clips.
+    pub has_arrow_keys: bool = true
+    pub min_header_width: f32 = 96.0
+    pub max_header_width: f32 = 420.0
+    pub min_track_height: f32 = 22.0
+    pub max_track_height: f32 = 320.0
+    /// The width of a thumbnail for each point of its height.
+    pub thumbnail_ratio: f32 = 1.7777778
+    /// The closest zoom, in ticks for each point. 0 is a sixtieth of a second in 120 points.
+    pub min_ticks_per_point: f64 = 0.0
+}
+
+/// Which part of the timeline is in view. It converts between times and points from the left edge of
+/// the tracks.
+@derive(Copy)
+pub struct TimelineSpace {
+    /// The time at the left edge.
+    pub left: f64 = 0.0
+    pub ticks_per_point: f64 = 1.0
+    pub width: f32 = 0.0
+}
+
+pub fn TimelineSpace.x_of(p: TimelineSpace, at: i64) -> f32 { ((at.to_f64() - p.left) / p.ticks_per_point).to_f32() }
+
+pub fn TimelineSpace.ticks_at(p: TimelineSpace, x: f32) -> i64 { std.f64.round(p.left + x.to_f64() * p.ticks_per_point).to_i64() }
+
+/// The time at the right edge.
+pub fn TimelineSpace.right(p: TimelineSpace) -> i64 { p.ticks_at(p.width) }
+
+/// What the header of a `clip_timeline` asks the app to draw.
+@derive(Copy)
+pub struct TimelineHeader {
+    /// The place of the track, or `None` for the corner next to the ruler.
+    pub track: Option<u64>
+    pub width: f32
+    pub height: f32
+}
+
+/// A picture that a clip needs.
+@derive(Copy)
+pub struct ThumbnailRequest {
+    pub track: u64
+    /// The place of the clip in its track.
+    pub clip: u64
+    /// The time in the source of the clip.
+    pub at: i64
+    /// How large it shows, in points.
+    pub size: ui.Size
+}
+
+/// A part of a waveform that a clip needs.
+@derive(Copy)
+pub struct WaveRequest {
+    pub track: u64
+    pub clip: u64
+    /// 0 for the left channel, and also for all of them together.
+    pub channel: u64
+    /// The time in the source where the first column starts.
+    pub from: i64
+    /// How much of the source each column covers, which is below 0 for a clip that plays backwards.
+    pub step: f64
+}
+
+/// The lowest and highest sample of each column, from -1 to 1. The app fills all of them.
+pub struct WaveColumns {
+    pub low: Vec<f32> = []
+    pub high: Vec<f32> = []
+}
+
+/// Makes room for `count` silent columns, and keeps the memory.
+fn WaveColumns.reset(mut c: WaveColumns, count: u64) {
+    c.low.clear()
+    c.high.clear()
+    for _ in 0..count { c.low.push(0.0); c.high.push(0.0) }
+}
+
+pub fn WaveColumns.len(c: WaveColumns) -> u64 { c.low.len() }
+
+pub fn WaveColumns.set(mut c: WaveColumns, column: u64, low: f32, high: f32) {
+    c.low[column] = low
+    c.high[column] = high
+}
+
+/// A clip, by its place in the lists that the app passed.
+@derive(Copy, Eq, Show)
+pub struct ClipRef { pub track: u64, pub clip: u64, pub id: u64 }
+
+/// What is at a point of a `clip_timeline`.
+@derive(Copy, Eq, Show)
+pub enum TimelineHit {
+    /// Beside all tracks, above the divider or below it.
+    Blank { is_audio: bool }
+    /// An empty place in a track.
+    Track(u64)
+    Clip(ClipRef)
+    /// The first points of a clip. `is_on_cut` is for the few right at a cut with another clip, where
+    /// both can be trimmed at once.
+    ClipStart { clip: ClipRef, is_on_cut: bool }
+    ClipEnd { clip: ClipRef, is_on_cut: bool }
+    /// `index` is its place in the track.
+    Transition { track: u64, index: u64, id: u64 }
+    TransitionStart { track: u64, index: u64, id: u64 }
+    TransitionEnd { track: u64, index: u64, id: u64 }
+    FadeIn(ClipRef)
+    FadeOut(ClipRef)
+    ValueLine(ClipRef)
+    ValuePoint { clip: ClipRef, point: u64 }
+    /// A handle of the curve after a point, at that point or at the next one.
+    ValueHandle { clip: ClipRef, point: u64, is_out: bool }
+    ClipMarker { clip: ClipRef, marker: u64 }
+    Ruler
+    SequenceMarker { index: u64, id: u64 }
+    RangeStart
+    RangeEnd
+    Header(u64)
+    Corner
+    /// The edge of a header that changes the height of its track. It is the upper one above the divider,
+    /// and the lower one below it.
+    TrackEdge(u64)
+    HeaderEdge
+    Divider
+    /// The bar at the bottom, and its ends that zoom.
+    ScrollBar
+    ZoomStart
+    ZoomEnd
+    /// The scrollbar of one half.
+    TrackBar { is_audio: bool }
+}
+
+/// The clip that a hit is on, if there is one.
+pub fn TimelineHit.clip(hit: TimelineHit) -> Option<ClipRef> {
+    match hit {
+        .Clip(clip) | .FadeIn(clip) | .FadeOut(clip) | .ValueLine(clip) => .Some(clip)
+        .ClipStart { clip, .. } | .ClipEnd { clip, .. } => .Some(clip)
+        .ValuePoint { clip, .. } => .Some(clip)
+        .ValueHandle { clip, .. } => .Some(clip)
+        .ClipMarker { clip, .. } => .Some(clip)
+        _ => .None
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum DragPhase { Start, Move, Drop, Cancel }
+
+/// A drag that began on something in a `clip_timeline`.
+@derive(Copy)
+pub struct TimelineDrag {
+    pub phase: DragPhase
+    /// What was under the pointer at the start.
+    pub hit: TimelineHit
+    /// The time where it started.
+    pub from: i64
+    /// How far it went.
+    pub by: i64
+    /// The track under the pointer.
+    pub track: Option<u64>
+    /// How many tracks down it went.
+    pub tracks_by: i64
+    /// The height in the clip where it started, from 0 to 1, and where it is.
+    pub value: f32
+    pub value_by: f32
+    pub mods: ui.Mods
+}
+
+/// Something that someone did in a `clip_timeline`, for the app to act on.
+@derive(Copy)
+pub enum TimelineAction {
+    /// The pointer is over something else, or anywhere else with `reports_moves`.
+    Hover { hit: Option<TimelineHit>, at: i64, mods: ui.Mods }
+    /// The left button went down. `clicks` is 2 for a double-click.
+    Press { hit: TimelineHit, at: i64, clicks: u32, mods: ui.Mods }
+    /// It went up again without a drag.
+    Click { hit: TimelineHit, at: i64, mods: ui.Mods }
+    Drag(TimelineDrag)
+    /// A box over these times and tracks, from the first to the last. The app selects what is in it.
+    Marquee { phase: DragPhase, from: i64, to: i64, first: u64, last: u64, mods: ui.Mods }
+    /// A right click. `x` and `y` are in the window.
+    Menu { hit: TimelineHit, at: i64, x: f32, y: f32 }
+    /// `is_final` is false during a drag.
+    SetTrackHeight { track: u64, height: f32, is_final: bool }
+    /// The wheel with Shift makes all tracks of one half this many points taller.
+    GrowTracks { is_audio: bool, by: f32 }
+    /// An arrow key went to a clip, which the app selects.
+    Walk(ClipRef)
+    /// Enter on the clip that the arrow keys went to.
+    Open(ClipRef)
+}
+
+/// What a `clip_timeline` sends. Pass each one to `ClipTimelineState.update`, which returns what it
+/// means.
+@derive(Copy)
+pub enum ClipTimelineEvent {
+    Down { button: ui.Button, clicks: u32, x: f32, y: f32, mods: ui.Mods }
+    Move { x: f32, y: f32, mods: ui.Mods }
+    Up { x: f32, y: f32, mods: ui.Mods }
+    Cancel
+    Leave
+    Wheel { x: f32, y: f32, dx: f32, dy: f32, is_precise: bool, mods: ui.Mods }
+    Key(ui.KeyIn)
+    /// Time went by while a drag holds the pointer at an edge.
+    Tick
+    /// A click gave it keyboard focus.
+    Focus
+}
+
+/// The value of a line at a time in ticks from the start of its clip.
+pub fn value_line_at(points: [ValuePoint], at: i64) -> f32 {
+    if points.len() == 0 { return 0.0 }
+    let next = points_before(points, at)
+    if next == 0 { return points[0].value }
+    let from = points[next - 1]
+    if next == points.len() { return from.value }
+    let to = points[next]
+    let share = ((at - from.at).to_f64() / (to.at - from.at).to_f64()).to_f32()
+    match from.ease {
+        .Hold => from.value
+        .Linear => mix(from.value, to.value, share)
+        .Bezier { x1, y1, x2, y2 } => {
+            // The curve goes to the right all the time, so that halving finds its place.
+            let (low, high): (f32, f32) = (0.0, 1.0)
+            for _ in 0..14 {
+                let middle = (low + high) * 0.5
+                if bezier_at(0.0, ui.clamp01(x1), ui.clamp01(x2), 1.0, middle) < share { low = middle } else { high = middle }
+            }
+            bezier_at(from.value, y1, y2, to.value, (low + high) * 0.5)
+        }
+    }
+}
+
+fn bezier_at(a: f32, b: f32, c: f32, d: f32, part: f32) -> f32 {
+    let rest = 1.0 - part
+    rest * rest * rest * a + 3.0 * rest * rest * part * b + 3.0 * rest * part * part * c + part * part * part * d
+}
+
+/// How many points are at `at` or before it.
+fn points_before(points: [ValuePoint], at: i64) -> u64 {
+    let (low, high) = (0u64, points.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if points[middle].at <= at { low = middle + 1 } else { high = middle }
+    }
+    low
+}
