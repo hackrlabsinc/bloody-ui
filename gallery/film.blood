@@ -3,6 +3,7 @@ namespace gallery
 
 pub enum FilmMsg {
     Timeline(bloodyui.ClipTimelineEvent)
+    Ruler(bloodyui.TimeRulerEvent)
     TogglePlay
     Advance
     ZoomIn
@@ -31,6 +32,7 @@ pub struct Film {
     pub tracks: Vec<bloodyui.TimelineTrack> = film_tracks()
     pub marks: bloodyui.TimelineMarks = film_marks()
     pub timeline: bloodyui.ClipTimelineState = film_view()
+    pub ruler: bloodyui.TimeRulerState = bloodyui.TimeRulerState {}
     pub is_playing: bool = false
     pub times: [i64; 3] = film_times()
     pub fields: bloodyui.TimeFieldsState = bloodyui.TimeFieldsState {}
@@ -120,7 +122,7 @@ fn film_marks() -> bloodyui.TimelineMarks {
 }
 
 fn film_options(s: Film) -> bloodyui.ClipTimelineOptions {
-    bloodyui.ClipTimelineOptions { label: "Film", ticks_per_second: FILM_SECOND, is_playing: s.is_playing }
+    bloodyui.ClipTimelineOptions { label: "Film", ticks_per_second: FILM_SECOND, is_playing: s.is_playing, ruler_height: bloodyui.TIME_RULER_HEIGHT, has_ruler_marks: false }
 }
 
 /// How many pictures the whole source has.
@@ -169,6 +171,12 @@ fn Film.update(mut s: Film, move msg: FilmMsg, mut cmds: ui.Cmds<Msg>) {
             let action = s.timeline.update(event, s.tracks, s.marks, film_options(s), { event => Msg.Film(.Timeline(event)) }, mut cmds)
             if action is .Some(what) { s.act(what) }
         }
+        .Ruler(event) => match s.ruler.update(event) {
+            .Some(.Scrub { at, .. }) => s.marks.playhead = std.num.max<i64>(0, whole_frame(at))
+            .Some(.Range { from, until, .. }) => s.marks.range = .Some((whole_frame(from), whole_frame(until)))
+            .Some(.MoveMarker { id, from, .. }) => { for marker in mut s.marks.markers { if marker.id == id { marker.at = whole_frame(from) } } }
+            _ => ()
+        }
         .Time { index, event } => if s.fields.update(move event, mut cmds) is .Some(change) { s.times[index] = change.value }
         .TogglePlay => {
             s.is_playing = !s.is_playing
@@ -196,8 +204,7 @@ priv fn Film.touch_all(mut s: Film) { for i in 0..s.tracks.len() { s.touch(i) } 
 
 fn Film.act(mut s: Film, action: bloodyui.TimelineAction) {
     match action {
-        .Press { hit, at, clicks, mods } => {
-            if hit is .Ruler { s.marks.playhead = whole_frame(at); return }
+        .Press { hit, clicks, mods, .. } => {
             if hit is .Track(_) | .Blank { .. } && !mods.shift { s.select_only(.None) }
             if hit.clip() is .Some(clip) { s.press_clip(clip, clicks, mods.shift) }
         }
@@ -416,13 +423,12 @@ fn draw_clip_timeline_page(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme) {
 fn draw_film(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     bloodyui.clip_timeline(
         mut v, t, "film", s.tracks, s.marks, film_options(s), s.timeline
-        { mut v, move header => draw_film_header(s, mut v, t, header) }, { mut v, move space => draw_film_ruler(mut v, t, space) }
+        { mut v, move header => draw_film_header(s, mut v, t, header) }, { mut v, move space => draw_film_ruler(s, mut v, t, space) }
         { ask => s.picture(ask) }, { ask, mut columns => film_wave(ask, mut columns) }
     ) { event => .Film(.Timeline(event)) }
 }
 
 priv const TRACK_NAME: bloodyui.Class = bloodyui.css("text-[11px] font-medium text-foreground")
-priv const RULER_TIME: bloodyui.Class = bloodyui.css("text-[10px] text-muted-foreground")
 
 priv fn draw_film_header(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme, header: bloodyui.TimelineHeader) {
     let .Some(index) = header.track else { return }
@@ -440,21 +446,11 @@ priv fn draw_film_header(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme, header
     }
 }
 
-/// The seconds that have room for a number.
-priv const RULER_STEPS: [i64; 8] = [1, 2, 5, 10, 30, 60, 300, 1800]
-
-priv fn draw_film_ruler(mut v: ui.View<Msg>, t: bloodyui.Theme, space: bloodyui.TimelineSpace) {
-    let step = RULER_STEPS[7]
-    for i in 0..8 { let wide = (RULER_STEPS[7 - i] * FILM_SECOND).to_f64() / space.ticks_per_point; if wide >= 64.0 { step = RULER_STEPS[7 - i] } }
-    let second = space.ticks_at(0.0) / FILM_SECOND / step * step
-    let font = ui.Font.sized(10.0, ui.FACE_TABULAR_MONO)
-    while second * FILM_SECOND < space.right() {
-        let x = space.x_of(second * FILM_SECOND)
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y: 0.0, w: 1.0, h: 9.0 }, fill: t.input })
-        let shown = "${second / 60}:${if second % 60 < 10 { "0" } else { "" }}${second % 60}"
-        let _ = v.paint_text(shown, ui.PaintText { at: ui.Rect { x: x + 4.0, y: 1.0, w: 60.0, h: 12.0 }, color: t.muted_foreground, font })
-        second += step
-    }
+priv fn draw_film_ruler(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme, space: bloodyui.TimelineSpace) {
+    let markers: Vec<bloodyui.TimeRulerMarker> = [bloodyui.TimeRulerMarker { id: m.id, from: m.at, until: m.at + m.length, color: m.color, label: m.label.clone() } for m in s.marks.markers]
+    let bars: Vec<bloodyui.TimeRulerBar> = [bloodyui.TimeRulerBar { from: bar.from, until: bar.to, color: bar.color } for bar in s.marks.bars]
+    let options = bloodyui.TimeRulerOptions { ticks_per_second: FILM_SECOND, frames: 24, playhead: .Some(s.marks.playhead), range: s.marks.range, markers, bars }
+    bloodyui.time_ruler(mut v, t, "ruler", space, options, s.ruler) { event => .Film(.Ruler(event)) }
 }
 
 /// A time as hours, minutes, seconds and frames, such as `01:02:03:04`.

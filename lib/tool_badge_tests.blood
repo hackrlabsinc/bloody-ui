@@ -1,0 +1,6 @@
+namespace bloodyui
+
+test "only cursors for tools have a picture" {
+    assert Cursor.Razor.tool() == .Some(.Scissors) && Cursor.RippleEnd.tool() == Cursor.TrimEnd.tool()
+    assert Cursor.Default.tool() is .None && Cursor.Hidden.tool() is .None
+}

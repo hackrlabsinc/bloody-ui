@@ -25,6 +25,19 @@ pub enum Cursor {
     Move
     /// Nothing, for tools that draw their own outline at the pointer. X11 shows an arrow.
     Hidden
+    /// Tools for editing video. No system has these, so they show `Resize`, and `Razor` and `Pen` show
+    /// `Crosshair`. A `clip_timeline` adds a small picture of the tool, and `tool_badge` does elsewhere.
+    TrimStart
+    TrimEnd
+    /// Like `TrimStart` and `TrimEnd`, for a trim that moves everything after it.
+    RippleStart
+    RippleEnd
+    Roll
+    Slip
+    Slide
+    Stretch
+    Razor
+    Pen
 }
 
 /// `run` finds what can be dragged, and whether something is, by these keys.
@@ -38,11 +51,14 @@ const RESIZING_ROW_MARKER: str = "bloodyui-resizing-row"
 priv const HELD_CURSOR_MARKER: str = "bloodyui-cursor-held"
 
 /// A control picks any look for the pointer with a node called like one of these.
-priv const CURSOR_MARKERS: [(str, Cursor); 12] = [
+priv const CURSOR_MARKERS: [(str, Cursor); 22] = [
     ("bloodyui-cursor-default", .Default), ("bloodyui-cursor-pointer", .Pointer), ("bloodyui-cursor-text", .Text), ("bloodyui-cursor-grab", .Grab)
     ("bloodyui-cursor-grabbing", .Grabbing), ("bloodyui-cursor-resize", .Resize), ("bloodyui-cursor-resize-row", .ResizeRow)
     ("bloodyui-cursor-resize-falling", .ResizeFalling), ("bloodyui-cursor-resize-rising", .ResizeRising)
     ("bloodyui-cursor-crosshair", .Crosshair), ("bloodyui-cursor-move", .Move), ("bloodyui-cursor-hidden", .Hidden)
+    ("bloodyui-cursor-trim-start", .TrimStart), ("bloodyui-cursor-trim-end", .TrimEnd), ("bloodyui-cursor-ripple-start", .RippleStart)
+    ("bloodyui-cursor-ripple-end", .RippleEnd), ("bloodyui-cursor-roll", .Roll), ("bloodyui-cursor-slip", .Slip), ("bloodyui-cursor-slide", .Slide)
+    ("bloodyui-cursor-stretch", .Stretch), ("bloodyui-cursor-razor", .Razor), ("bloodyui-cursor-pen", .Pen)
 ]
 
 /// Shows `cursor` over the control that is open now, and everywhere while `is_held`.
@@ -133,9 +149,9 @@ priv fn show_cursor(mut window: ui.Window, shown: Cursor, next: Cursor) needs { 
     // `ui` skips a cursor it already set, so another one goes first to replace the shape.
     if had_shape && kind == 0 { let _ = window.set_cursor(if next == .ResizeRow { .Text } else { .ResizeNS }) }
     let _ = window.set_cursor(match next {
-        .Default | .Crosshair | .Hidden => .Default
+        .Default | .Crosshair | .Hidden | .Razor | .Pen => .Default
         .Text => .Text
-        .Resize | .ResizeFalling | .ResizeRising => .ResizeEW
+        .Resize | .ResizeFalling | .ResizeRising | .TrimStart | .TrimEnd | .RippleStart | .RippleEnd | .Roll | .Slip | .Slide | .Stretch => .ResizeEW
         .ResizeRow => .ResizeNS
         .Pointer | .Grab | .Grabbing | .Move => .Pointer
     })
@@ -145,10 +161,10 @@ priv fn show_cursor(mut window: ui.Window, shown: Cursor, next: Cursor) needs { 
 /// The number of a cursor that `ui` doesn't have, for `NativeHost.set_shape`.
 priv fn Cursor.shape(cursor: Cursor) -> u64 {
     match cursor {
-        .Default | .Pointer | .Text | .Resize | .ResizeRow => 0
+        .Default | .Pointer | .Text | .Resize | .ResizeRow | .TrimStart | .TrimEnd | .RippleStart | .RippleEnd | .Roll | .Slip | .Slide | .Stretch => 0
         .Grab => 1
         .Grabbing => 2
-        .Crosshair => 3
+        .Crosshair | .Razor | .Pen => 3
         .Move => 4
         .ResizeFalling => 5
         .ResizeRising => 6

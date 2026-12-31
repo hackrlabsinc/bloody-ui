@@ -141,7 +141,8 @@ It changes none of the clips. `ClipTimelineState.update` returns a `TimelineActi
 A `TimelineHit` says what is under the pointer: a clip, one of its edges, a cut, a transition, a fade, a keyframe, a header or nothing. A `Drag` has the one that it started on, how far it went in ticks and tracks, and a phase. Show what a drag would do with `TimelineMarks`, which has ghosts, a snap line, selected edit points and a small text, and change the clips at `Drop`. For a file from another panel, `place_at` returns the track and time under it.
 
 - Give each track a new `revision` whenever anything in it changes. Other tracks aren't drawn again, and the playhead moves without drawing any clip. With `revision: 0` a track is always drawn again.
-- The app draws the headers and the ruler in callbacks. `TimelineSpace` converts between times and points.
+- The app draws the headers and the ruler in callbacks. `TimelineSpace` converts between times and points. For a `time_ruler`, set `ruler_height` to `TIME_RULER_HEIGHT` and turn `has_ruler_marks` off.
+- `cursor` sets how the pointer looks over the tracks. Systems have no pointers for tools such as `Razor` or `Slip`, so a small picture of the tool goes along with the closest one. `tool_badge` draws it elsewhere.
 - `thumbnail` returns the picture for a time in the source of a clip, or `ui.ImageId.none()` while it loads. `wave` fills in the lowest and highest sample of each column.
 - The wheel scrolls through time, with Ctrl or ⌘ through the tracks, with Alt it zooms, and with Shift it makes tracks taller. The ends of the bar at the bottom zoom too.
 
@@ -154,6 +155,24 @@ time_field(mut v, t, "playhead", "Playhead", s.time, options, s.fields, { time =
 ```
 
 A drag adds `step` for each point, and ten times that with Shift. All fields in a window can share one `TimeFieldsState`. Its `update` returns a `TimeChange`, and `is_final` says when to add an undo step.
+
+## Sound mixers
+
+`fader` sets a volume in decibels, and `knob` a value such as the pan. Both share `SliderRowState` with slider rows, so one state is enough for a whole mixer, and `is_final` says when to add an undo step:
+
+```blood
+.Volume(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.volume = change.value }
+```
+
+Hold Shift for a finer drag, and double-click to go back to `default_value`. A fader also takes the wheel. `SILENCE` is the bottom of its usual scale, and `gain_of` turns a level into what to multiply samples with.
+
+`level_meter` shows how loud each channel is. Give `LevelMeterState.feed` the loudest level of each channel for every frame, and how many seconds that was. It lets the bars fall slowly, holds their peaks and turns on a light when a channel is too loud, until someone clicks the meter:
+
+```blood
+.Played { left, right, seconds } => s.meter.feed([decibels(left), decibels(right)], seconds)
+```
+
+`LevelScale` says where levels are on a fader or meter. `targets` are lines across the bars, such as at -23 for a loudness in LUFS.
 
 ## Tool strips
 

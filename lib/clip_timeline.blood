@@ -193,10 +193,13 @@ pub struct ClipTimelineOptions {
     pub ticks_per_second: i64
     /// The room above the tracks for a ruler.
     pub ruler_height: f32 = 28.0
+    /// Whether the timeline draws the playhead, the range, markers and bars over the ruler too. Turn it
+    /// off for a `time_ruler`, which has its own.
+    pub has_ruler_marks: bool = true
     pub is_playing: bool = false
     pub follow: PlayheadFollow = .Page
     /// How the pointer looks over the tracks. `None` picks it from what is under the pointer, which
-    /// `ClipTimelineState.hovered` returns.
+    /// `ClipTimelineState.hovered` returns. Those for tools, such as `Razor`, get a small picture.
     pub cursor: Option<Cursor> = .None
     /// Whether a drag over an empty place draws a box that selects. Otherwise it is a `Drag`.
     pub has_marquee: bool = true

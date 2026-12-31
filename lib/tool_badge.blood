@@ -1,0 +1,36 @@
+/// A small picture beside the pointer that tells which tool it has.
+namespace bloodyui
+
+priv const TOOL_BADGE: f32 = 18.0
+priv const TOOL_ICON: f32 = 12.0
+/// How far it is from the pointer, so that it covers nothing that someone aims at.
+priv const TOOL_GAP: f32 = 12.0
+
+/// The picture for a cursor that systems don't have, or `None` for one that they do.
+fn Cursor.tool(cursor: Cursor) -> Option<Icon> {
+    match cursor {
+        .TrimStart | .RippleStart => .Some(.ArrowRightFromLine)
+        .TrimEnd | .RippleEnd => .Some(.ArrowLeftFromLine)
+        .Roll => .Some(.SeparatorVertical)
+        .Slip => .Some(.ArrowLeftRight)
+        .Slide => .Some(.GalleryHorizontal)
+        .Stretch => .Some(.Gauge)
+        .Razor => .Some(.Scissors)
+        .Pen => .Some(.PenTool)
+        _ => .None
+    }
+}
+
+/// Draws the tool that `cursor` stands for next to `x` and `y`, which are in the open stack. Draw it
+/// last. Other cursors draw nothing. The app has to draw again when the pointer moves.
+pub fn tool_badge<Msg>(mut v: ui.View<Msg>, t: Theme, cursor: Cursor, x: f32, y: f32) {
+    let .Some(name) = cursor.tool() else { return }
+    // In the color of the edit points that it makes.
+    let ink = match cursor { .RippleStart | .RippleEnd => t.destructive_text, .TrimStart | .TrimEnd => t.warning, .Roll => t.info, _ => t.popover_foreground }
+    let place = v.style(ui.Style { pad: ui.Insets { left: positive(x + TOOL_GAP), top: positive(y + TOOL_GAP), right: 0.0, bottom: 0.0 } })
+    let look = v.style(ui.Style { bg: .Some(t.popover), radius: 5.0, border_w: 1.0, border: .Some(t.input) })
+    v.col("tool-badge", ui.Box { style: place, w: .Hug, h: .Hug }) { mut v =>
+        v.row("box", ui.Box { style: look, w: .Fixed { pt: TOOL_BADGE }, h: .Fixed { pt: TOOL_BADGE }, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", name, TOOL_ICON, ink) }
+    }
+    v.decorative()
+}

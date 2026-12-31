@@ -47,13 +47,19 @@ test "the pointer and the wheel reach the timeline" {
     let clip = s.film.tracks[3].clips[1].clone()
     let x = rect.x + 116.0 + space.x_of((clip.start + clip.end) / 2)
     // Its track stands on the divider.
-    let y = rect.y + 28.0 + (560.0 - 2.0 - 28.0 - 14.0 - 5.0) * 0.5 - 30.0
+    let y = rect.y + 34.0 + (560.0 - 2.0 - 34.0 - 14.0 - 5.0) * 0.5 - 30.0
     send(mut scene, mut s, .Move { x, y })
     assert s.film.timeline.hovered() is .Some(hit) && hit.clip() is .Some(ref) && ref.id == clip.id
     send(mut scene, mut s, .Down { x, y })
     send(mut scene, mut s, .Up { x, y })
     assert s.film.tracks[3].clips[1].is_selected && !s.film.tracks[3].clips[0].is_selected
     assert scene.focused() == timeline
+    // The ruler takes its own drags, and leaves the wheel to the timeline.
+    send(mut scene, mut s, .Down { x, y: rect.y + 12.0 })
+    send(mut scene, mut s, .Up { x, y: rect.y + 12.0 })
+    assert s.film.marks.playhead == whole_frame(space.ticks_at(x - rect.x - 116.0))
+    send(mut scene, mut s, .Wheel { x, y: rect.y + 12.0, dy: 50.0 })
+    assert s.film.timeline.space().left > space.left
 }
 
 test "a clip is selected, moved and put over others" {

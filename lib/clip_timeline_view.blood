@@ -23,17 +23,27 @@ pub fn clip_timeline<Msg: std.Clone + std.Storable>(
             draw_half(mut v, t, plan, l, tracks, false, header, thumbnail, wave)
             draw_half(mut v, t, plan, l, tracks, true, header, thumbnail, wave)
             draw_ruler_row(mut v, t, l, header, ruler)
-            draw_marks(mut v, t, plan, l, tracks, marks, s)
+            draw_marks(mut v, t, plan, l, tracks, marks, s, options.has_ruler_marks)
             draw_frame_lines(mut v, t, plan, l, s)
         }
-        mark_cursor(mut v, options.cursor ?? s.usual_cursor(options), s.press is .Some(_))
+        let looks = options.cursor ?? s.usual_cursor(options)
+        mark_cursor(mut v, looks, s.press is .Some(_))
+        if s.hovered is .Some(_) || s.press is .Some(_) { tool_badge(mut v, t, looks, s.pointer.x, s.pointer.y) }
         inner_focus_ring(mut v, 4.0)
     }
     v.describe_label(options.label)
-    if s.active_clip(tracks) is .Some(active) { v.describe(0, tracks[active.track].clips[active.clip].label) }
+    if s.active_clip(tracks) is .Some(active) { v.describe(0, spoken_clip(tracks[active.track].clips[active.clip], active.track)) }
     // Makes it focusable.
     v.on_click(send(.Focus))
     v.on_input_masked(ui.InputMask.pointer().with(.Wheel).with(.Key)) { move event => timeline_reply(event, tracks, marks, options, s, send) }
+}
+
+/// What a screen reader says about the clip that the arrow keys went to.
+priv fn spoken_clip(clip: TimelineClip, track: u64) -> str {
+    let out = "${clip.label}, track ${track + 1}"
+    if clip.is_disabled { out.push(", disabled") }
+    if clip.is_offline { out.push(", offline") }
+    out
 }
 
 /// A box at a place, which `close_place` ends.
@@ -128,11 +138,11 @@ priv fn draw_ruler_row<Msg>(mut v: ui.View<Msg>, t: Theme, l: TimelineLayout, he
 }
 
 /// Everything over the tracks. Its parts are flat, except for the one that moves with the playhead.
-priv fn draw_marks<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: TimelineLayout, tracks: [TimelineTrack], marks: TimelineMarks, s: ClipTimelineState) {
+priv fn draw_marks<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: TimelineLayout, tracks: [TimelineTrack], marks: TimelineMarks, s: ClipTimelineState, has_ruler_marks: bool) {
     let clip = v.style(ui.Style { clip_children: true })
     let bottom = l.height - TIMELINE_BAR
     let place = open_place(mut v, "marks", ui.Rect { x: l.header, y: 0.0, w: l.space.width, h: bottom }, clip)
-    paint_times(mut v, t, p, l, marks, bottom)
+    paint_times(mut v, t, p, l, marks, bottom, has_ruler_marks)
     if marks.gap is .Some((track, from, to)) && track < tracks.len() {
         let box = l.box_of(tracks, track, from, to)
         paint_box(mut v, ui.PaintRect { at: box, fill: t.foreground.with_alpha(0.16), border_w: 1.0, border_color: t.foreground.with_alpha(0.6) })
@@ -149,8 +159,8 @@ priv fn draw_marks<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: Timeline
         paint_box(mut v, ui.PaintRect { at: ui.Rect { x: box.x - l.header, ..box }, fill: t.foreground.with_alpha(0.08), radius: 2.0, border_w: 1.0, border_color: t.ring })
     }
     let x = p.x_of(marks.playhead)
-    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: x - 0.5, y: positive(l.ruler - 6.0), w: 1.5, h: bottom }, fill: t.primary })
-    if l.ruler >= 12.0 { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: x - 4.25, y: l.ruler - 13.0, w: 9.0, h: 10.0 }, fill: t.primary, radius: 2.5 }) }
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: x - 0.5, y: if has_ruler_marks { positive(l.ruler - 6.0) } else { l.ruler }, w: 1.5, h: bottom }, fill: t.primary })
+    if has_ruler_marks && l.ruler >= 12.0 { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: x - 4.25, y: l.ruler - 13.0, w: 9.0, h: 10.0 }, fill: t.primary, radius: 2.5 }) }
     if marks.tip is .Some(tip) && tip.track < tracks.len() { paint_tip(mut v, t, l, l.box_of(tracks, tip.track, tip.at, tip.at), tip.text) }
     v.spacer("end", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
     close_place(mut v, move place)
@@ -168,14 +178,16 @@ fn TimelineLayout.box_of(l: TimelineLayout, tracks: [TimelineTrack], track: u64,
 }
 
 /// The range, the bars under the ruler and the markers of the sequence.
-priv fn paint_times<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: TimelineLayout, marks: TimelineMarks, bottom: f32) {
+priv fn paint_times<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: TimelineLayout, marks: TimelineMarks, bottom: f32, has_ruler_marks: bool) {
+    let top = if has_ruler_marks { 0.0 } else { l.ruler }
     let width = l.space.width
     if marks.range is .Some((from, to)) {
         let (left, right) = (clamp_f32(p.x_of(from), -2.0, width + 2.0), clamp_f32(p.x_of(to), -2.0, width + 2.0))
-        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: left, y: 0.0, w: right - left, h: bottom }, fill: t.foreground.with_alpha(if t.is_dark { 0.008 } else { 0.05 }) })
-        for x in [left, right - 1.0] { paint_box(mut v, ui.PaintRect { at: ui.Rect { x, y: 0.0, w: 1.0, h: bottom }, fill: t.foreground.with_alpha(0.4) }) }
+        paint_box(mut v, ui.PaintRect { at: ui.Rect { x: left, y: top, w: right - left, h: bottom - top }, fill: t.foreground.with_alpha(if t.is_dark { 0.008 } else { 0.05 }) })
+        for x in [left, right - 1.0] { paint_box(mut v, ui.PaintRect { at: ui.Rect { x, y: top, w: 1.0, h: bottom - top }, fill: t.foreground.with_alpha(0.4) }) }
     }
     for bar in marks.bars {
+        if !has_ruler_marks { break }
         let (left, right) = (clamp_f32(p.x_of(bar.from), 0.0, width), clamp_f32(p.x_of(bar.to), 0.0, width))
         if right > left { paint_box(mut v, ui.PaintRect { at: ui.Rect { x: left, y: l.ruler - 2.0, w: right - left, h: 2.0 }, fill: bar.color }) }
     }
@@ -183,6 +195,7 @@ priv fn paint_times<Msg>(mut v: ui.View<Msg>, t: Theme, p: TrackPlan, l: Timelin
         let (left, right) = (p.x_of(marker.at), p.x_of(marker.at + marker.length))
         if right < -6.0 || left > width + 6.0 { continue }
         paint_box(mut v, ui.PaintRect { at: ui.Rect { x: left, y: l.ruler, w: 1.0, h: bottom - l.ruler }, fill: marker.color.with_alpha(0.35) })
+        if !has_ruler_marks { continue }
         let (from, to) = (clamp_f32(left - 3.0, -8.0, width + 8.0), clamp_f32(right + 4.0, -8.0, width + 8.0))
         paint_box(mut v, ui.PaintRect { at: ui.Rect { x: from, y: l.ruler - 11.0, w: to - from, h: 8.0 }, fill: marker.color, radius: 2.0 })
     }
@@ -273,7 +286,10 @@ fn TimelineHit.usual_cursor(hit: TimelineHit, has_hand: bool) -> Cursor {
         _ => {
             if has_hand { return .Grab }
             match hit {
-                .ClipStart { .. } | .ClipEnd { .. } | .TransitionStart { .. } | .TransitionEnd { .. } | .FadeIn(_) | .FadeOut(_) => .Resize
+                .ClipStart { is_on_cut: true, .. } | .ClipEnd { is_on_cut: true, .. } => .Roll
+                .ClipStart { .. } => .TrimStart
+                .ClipEnd { .. } => .TrimEnd
+                .TransitionStart { .. } | .TransitionEnd { .. } | .FadeIn(_) | .FadeOut(_) => .Resize
                 .ValueLine(_) => .ResizeRow
                 .ValuePoint { .. } | .ValueHandle { .. } => .Pointer
                 _ => .Default
@@ -290,7 +306,9 @@ priv fn timeline_reply<Msg: std.Storable>(
     match event.kind {
         .Down { button, clicks } => .Send(send(.Down { button, clicks, x, y, mods }))
         .Move => {
-            if s.press is .None && !o.reports_moves && s.hovered == .Some(s.hit_at(tracks, marks, o, x, y)) { return .Pass }
+            // The picture of a tool goes with the pointer.
+            let has_badge = (o.cursor ?? s.usual_cursor(o)).tool() is .Some(_)
+            if s.press is .None && !o.reports_moves && !has_badge && s.hovered == .Some(s.hit_at(tracks, marks, o, x, y)) { return .Pass }
             .Send(send(.Move { x, y, mods }))
         }
         .Up { .. } => if s.press is .Some(_) { .Send(send(.Up { x, y, mods })) } else { .Pass }

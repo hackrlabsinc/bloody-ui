@@ -4,6 +4,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `level_meter`, for one or more channels of sound, with peaks, lights for what is too loud, and lines for a target loudness.
+- `fader` and `knob`, for the volume and pan of a track. They share their state with slider rows.
+- `decibels`, `gain_of`, `format_level` and `LevelScale`, for levels in decibels.
+- `Cursor` has tools for editing video, such as `TrimStart`, `Roll`, `Slip` and `Razor`. `tool_badge` draws a small picture of the tool next to the pointer, and a `clip_timeline` does that itself.
+- `ClipTimelineOptions.has_ruler_marks`, which is off for a timeline with a `time_ruler`.
+
+### Changed
+
+- A `clip_timeline` shows which edge a trim moves. Screen readers say which track its clip is on, and whether it is disabled or offline.
+
 ## [1.9.0] - 2026-12-31
 
 ### Added
