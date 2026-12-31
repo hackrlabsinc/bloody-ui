@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `histogram` draws about half as many triangles, which made up a third of the time that a window with one took to draw.
 - `slider_row` handles its keys in the two handlers that it already has for the pointer, not in 28 more, so panels with many rows draw a bit faster.
 
+### Fixed
+
+- Items and anything else dropped on a `tree` that `fits` go to the row under the pointer after the panel around it scrolled, and to none where the panel hides the tree.
+
 ## [1.6.1] - 2026-12-30
 
 ### Changed

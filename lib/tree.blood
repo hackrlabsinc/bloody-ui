@@ -67,6 +67,9 @@ priv struct TreeView {
     x: f32 = 0.0
     y: f32 = 0.0
     room: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+    /// The top and bottom of what shows it, in the window.
+    area_top: f32 = 0.0
+    area_bottom: f32 = std.f32.INFINITY
     row_height: f32 = 26.0
     top: f32 = 0.0
     /// The item to scroll to in the next frame.
@@ -137,7 +140,8 @@ pub fn TreeState.start_rename<Msg>(mut s: TreeState, items: [TreeItem], id: u64,
 /// The item at a point in the window, such as for photos that are dragged over the tree.
 pub fn TreeState.item_at(s: TreeState, items: [TreeItem], x: f32, y: f32) -> Option<u64> {
     let view = s.view.get()
-    let is_inside = x >= view.x && x < view.x + view.room.w && y >= view.y && y < view.y + view.room.h
+    let is_in_area = y >= view.area_top && y < view.area_bottom
+    let is_inside = is_in_area && x >= view.x && x < view.x + view.room.w && y >= view.y && y < view.y + view.room.h
     if is_inside { tree_row_at(items, s.shown(items), y - view.y + view.top, view.row_height) } else { .None }
 }
 
@@ -241,10 +245,11 @@ pub fn tree<Msg: std.Storable>(
     let total = shown.len().to_f32() * options.row_height
     let clip = v.style(ui.Style { clip_children: true })
     v.stack(key, ui.Box { style: clip, h: if options.fits { .Fixed { pt: total } } else { .Fill } }) { mut v =>
-        let rect = measured_rect(mut v)
-        let room = ui.Size { w: rect.w, h: if options.fits { total } else { rect.h } }
-        let top = s.place_rows(items, shown, options, rect, room)
+        let laid = measured_rect(mut v)
         let part = if options.fits { visible_part(mut v) } else { VisiblePart {} }
+        let rect = ui.Rect { y: laid.y - part.scrolled, ..laid }
+        let room = ui.Size { w: rect.w, h: if options.fits { total } else { rect.h } }
+        let top = s.place_rows(items, shown, options, rect, part, room)
         draw_tree_rows(mut v, t, items, shown, options, s, top, room.h, part, send)
         draw_tree_drag(mut v, t, items, s, rect)
         draw_list_thumb(mut v, t, room.h, positive(total - room.h), top, s.grabbed, { at, is_grab => send(if is_grab { .GrabAt(at) } else { .ScrollTo(at) }) })
@@ -260,7 +265,7 @@ pub fn tree<Msg: std.Storable>(
 }
 
 /// Works out how far the tree has scrolled, and remembers what it shows.
-priv fn TreeState.place_rows(s: TreeState, items: [TreeItem], shown: [u64], o: TreeOptions, rect: ui.Rect, room: ui.Size) -> f32 {
+priv fn TreeState.place_rows(s: TreeState, items: [TreeItem], shown: [u64], o: TreeOptions, rect: ui.Rect, part: VisiblePart, room: ui.Size) -> f32 {
     let view = s.view.get()
     let hidden = positive(shown.len().to_f32() * o.row_height - room.h)
     let top = clamp_f32(view.top, 0.0, hidden)
@@ -271,7 +276,7 @@ priv fn TreeState.place_rows(s: TreeState, items: [TreeItem], shown: [u64], o: T
     }
     // The size isn't known in the first frame.
     let reveal = if rect.h > 0.0 { Option<u64>.None } else { view.reveal }
-    s.view.set(TreeView { x: rect.x, y: rect.y, room, row_height: o.row_height, top, reveal })
+    s.view.set(TreeView { x: rect.x, y: rect.y, room, area_top: part.area_top, area_bottom: part.area_bottom, row_height: o.row_height, top, reveal })
     top
 }
 

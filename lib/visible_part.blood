@@ -6,6 +6,10 @@ namespace bloodyui
 priv const VISIBLE: str = "bloodyui-visible"
 priv const VISIBLE_TOP: str = "bloodyui-visible-top"
 priv const VISIBLE_BOTTOM: str = "bloodyui-visible-bottom"
+/// How far the area has scrolled, and where it is in the window.
+priv const VISIBLE_SCROLLED: str = "bloodyui-visible-scrolled"
+priv const VISIBLE_AREA_TOP: str = "bloodyui-visible-area-top"
+priv const VISIBLE_AREA_BOTTOM: str = "bloodyui-visible-area-bottom"
 /// How much is drawn past both ends, to scroll through before the view has to be drawn again.
 priv const VISIBLE_SPARE: f32 = 200.0
 /// A scroll that is still moving goes on until the frame shows.
@@ -16,6 +20,11 @@ priv const VISIBLE_LEAD_NS: u64 = 33_000_000
 pub struct VisiblePart {
     priv top: f32 = 0.0
     priv bottom: f32 = std.f32.INFINITY
+    /// How far the scroll area had scrolled in the last frame, which `measured_rect` leaves out.
+    scrolled: f32 = 0.0
+    /// The top and bottom of the scroll area in the window.
+    area_top: f32 = 0.0
+    area_bottom: f32 = std.f32.INFINITY
 }
 
 /// Whether something at `y` in the list can be seen.
@@ -28,11 +37,17 @@ pub fn VisiblePart.shows(part: VisiblePart, y: f32, height: f32) -> bool { y + h
 /// its description. Then the list stays as long, and works with the Tab key and screen readers.
 pub fn visible_part<Msg>(mut v: ui.View<Msg>) -> VisiblePart {
     v.spacer(VISIBLE, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
-    let top = remembered(v.springs, v.scope_id().child(VISIBLE_TOP))
-    let bottom = remembered(v.springs, v.scope_id().child(VISIBLE_BOTTOM))
-    let _ = v.spring(VISIBLE_TOP, top, motion.SNAP)
-    let _ = v.spring(VISIBLE_BOTTOM, bottom, motion.SNAP)
-    if bottom > 0.0 { VisiblePart { top, bottom } } else { VisiblePart {} }
+    let top = known(mut v, VISIBLE_TOP)
+    let bottom = known(mut v, VISIBLE_BOTTOM)
+    let scrolled = known(mut v, VISIBLE_SCROLLED)
+    let area_top = known(mut v, VISIBLE_AREA_TOP)
+    let area_bottom = known(mut v, VISIBLE_AREA_BOTTOM)
+    if bottom > 0.0 { VisiblePart { top, bottom, scrolled, area_top, area_bottom } } else { VisiblePart {} }
+}
+
+/// What `remember` set for the open node, which has to be asked for in every frame.
+priv fn known<Msg>(mut v: ui.View<Msg>, name: str) -> f32 {
+    v.spring(name, remembered(v.springs, v.scope_id().child(name)), motion.SNAP)
 }
 
 /// The rows of a list that uses `visible_part`, and of the scroll area around it.
@@ -77,6 +92,10 @@ fn ScrolledLists.follow<Msg>(l: ScrolledLists, mut scene: ui.Scene<Msg>) {
         let top = positive(above + least(now, soon))
         let bottom = positive(above + area.h - least(-now, -soon))
         let id = scene.slab.v.decl.id[place.list]
+        // The next frame knows it early enough, so this alone draws nothing.
+        let _ = remember(mut scene, id.child(VISIBLE_SCROLLED), now)
+        let _ = remember(mut scene, id.child(VISIBLE_AREA_TOP), area.y)
+        let _ = remember(mut scene, id.child(VISIBLE_AREA_BOTTOM), area.y + area.h)
         let (top_id, bottom_id) = (id.child(VISIBLE_TOP), id.child(VISIBLE_BOTTOM))
         let drawn_to = remembered(scene.slab.v.springs, bottom_id)
         if drawn_to > 0.0 && top >= remembered(scene.slab.v.springs, top_id) && bottom <= drawn_to { continue }

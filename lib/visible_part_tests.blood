@@ -116,3 +116,21 @@ test "a list can be the content of the scroll area itself" {
     // 500 points and 200 to spare. The scrollbar and the fades have marks too.
     assert labels >= 35 && labels < 45
 }
+
+test "the item under a point is right after scrolling" {
+    let p = long_panel()
+    let scene = ui.Scene.open<TreeEvent>(8192, 240.0, 500.0)
+    let lists = ScrolledLists {}
+    settle_panel(mut scene, mut lists, p)
+    // The tree starts at 100.
+    assert p.tree.item_at(p.items, 50.0, 110.0) == .Some(1)
+    // The panel hides the rest of the tree.
+    assert p.tree.item_at(p.items, 50.0, 490.0) == .Some(16) && p.tree.item_at(p.items, 50.0, 510.0) == .None
+    let _ = scene.eph.scroll_by(scroll_of_panel(scene), 1000.0, 7000.0, scene.now_ns)
+    // Any event draws it again.
+    lists.follow(mut scene)
+    scene.invalidate()
+    settle_panel(mut scene, mut lists, p)
+    assert p.tree.item_at(p.items, 50.0, 110.0) == .Some(39)
+    assert p.tree.item_at(p.items, 50.0, 0.0) == .Some(35)
+}
