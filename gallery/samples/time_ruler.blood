@@ -1,0 +1,31 @@
+namespace gallery.samples.time_ruler
+
+const SECOND: i64 = 705_600_000
+const RANGE: (i64, i64) = (0, 2_822_400_000)
+
+pub struct State {
+    space: bloodyui.TimelineSpace = bloodyui.TimelineSpace { ticks_per_point: 6_000_000.0, width: 560.0 }
+    playhead: i64 = SECOND
+    range: (i64, i64) = RANGE
+    ruler: bloodyui.TimeRulerState = bloodyui.TimeRulerState {}
+}
+
+@derive(Copy)
+pub enum Msg { Ruler(bloodyui.TimeRulerEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let marker = bloodyui.TimeRulerMarker { id: 1, from: 3 * SECOND, until: 3 * SECOND, color: t.warning, label: "Title" }
+    let options = bloodyui.TimeRulerOptions { frames: 24, playhead: .Some(s.playhead), range: .Some(s.range), markers: [move marker] }
+    bloodyui.time_ruler(mut v, t, "ruler", s.space, options, s.ruler) { event => .Ruler(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Ruler(event) => match s.ruler.update(event) {
+            // Round these to frames, and add an undo step for a range that `is_final`.
+            .Some(.Scrub { at, .. }) => s.playhead = at
+            .Some(.Range { from, until, .. }) => s.range = (from, until)
+            _ => ()
+        }
+    }
+}

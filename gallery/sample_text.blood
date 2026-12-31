@@ -1257,6 +1257,98 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Time(event) => if s.fields.update(move event, mut cmds) is .Some(change) { s.time = change.value }
     }
 }"##
+        .TimeRuler => r##"const SECOND: i64 = 705_600_000
+const RANGE: (i64, i64) = (0, 2_822_400_000)
+
+pub struct State {
+    space: bloodyui.TimelineSpace = bloodyui.TimelineSpace { ticks_per_point: 6_000_000.0, width: 560.0 }
+    playhead: i64 = SECOND
+    range: (i64, i64) = RANGE
+    ruler: bloodyui.TimeRulerState = bloodyui.TimeRulerState {}
+}
+
+@derive(Copy)
+pub enum Msg { Ruler(bloodyui.TimeRulerEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let marker = bloodyui.TimeRulerMarker { id: 1, from: 3 * SECOND, until: 3 * SECOND, color: t.warning, label: "Title" }
+    let options = bloodyui.TimeRulerOptions { frames: 24, playhead: .Some(s.playhead), range: .Some(s.range), markers: [move marker] }
+    bloodyui.time_ruler(mut v, t, "ruler", s.space, options, s.ruler) { event => .Ruler(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Ruler(event) => match s.ruler.update(event) {
+            // Round these to frames, and add an undo step for a range that `is_final`.
+            .Some(.Scrub { at, .. }) => s.playhead = at
+            .Some(.Range { from, until, .. }) => s.range = (from, until)
+            _ => ()
+        }
+    }
+}"##
+        .KeyframeTimeline => r##"pub struct State {
+    space: bloodyui.TimelineSpace = bloodyui.TimelineSpace { width: 560.0 }
+    /// The start of the layer, and where it was before the drag.
+    start: i64 = 80
+    before: i64 = 80
+    timeline: bloodyui.KeyframeTimelineState = bloodyui.KeyframeTimelineState {}
+}
+
+@derive(Copy)
+pub enum Msg { Timeline(bloodyui.KeyframeEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let bar = bloodyui.KeyframeBar { from: s.start, until: s.start + 300, color: ui.Color.from_rgb(0x8794E6, 1.0), label: "Title" }
+    let rows = [
+        bloodyui.KeyframeRow { id: 1, bar: .Some(move bar) }
+        bloodyui.KeyframeRow { id: 2, keys: [bloodyui.TimelineKey { id: 1, at: s.start + 20 }, bloodyui.TimelineKey { id: 2, at: s.start + 160, before: .Ease }] }
+    ]
+    bloodyui.keyframe_timeline(mut v, t, "timeline", rows, s.space, bloodyui.KeyframeTimelineOptions { height: 44.0 }, s.timeline) { event => .Timeline(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Timeline(event) => match s.timeline.update(event, 0.0) {
+            .Some(.Press { .. }) => s.before = s.start
+            // Add an undo step when it `is_final`.
+            .Some(.Move { hit: .Bar(_), by, .. }) => s.start = s.before + by
+            .Some(.Undo) => s.start = s.before
+            .Some(.Scroll { dx, .. }) => s.space = s.space.scrolled(dx)
+            .Some(.Zoom { factor, x }) => s.space = s.space.zoomed(factor, x)
+            _ => ()
+        }
+    }
+}"##
+        .GraphEditor => r##"pub struct State {
+    height: f64 = 60.0
+    before: f64 = 60.0
+    graph: bloodyui.GraphState = bloodyui.GraphState {}
+}
+
+@derive(Copy)
+pub enum Msg { Graph(bloodyui.GraphEvent) }
+
+fn space() -> bloodyui.GraphSpace {
+    bloodyui.GraphSpace { time: bloodyui.TimelineSpace { width: 560.0 }, top: 100.0, value_per_point: 0.6, height: 200.0 }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let points = bloodyui.graph_points(space(), [280]) { at => s.height * std.f64.sin(at.to_f64() / 560.0 * std.f64.PI) }
+    let key = bloodyui.GraphKey { id: 1, at: 280, value: s.height, is_chosen: true }
+    let curve = bloodyui.GraphCurve { id: 1, color: ui.Color.from_rgb(0x8794E6, 1.0), points: move points, keys: [key] }
+    bloodyui.graph_editor(mut v, t, "graph", [move curve], space(), bloodyui.GraphOptions {}, s.graph) { event => .Graph(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Graph(event) => match s.graph.update(event, space()) {
+            .Some(.Press { .. }) => s.before = s.height
+            .Some(.Move { hit: .Key { .. }, by, .. }) => s.height = s.before + by.value
+            .Some(.Undo) => s.height = s.before
+            _ => ()
+        }
+    }
+}"##
         .Command => r##"fn commands() -> Vec<bloodyui.Command> {
     [
         bloodyui.Command { label: "Light theme", hint: "Appearance", icon: .Some(.Sun) }

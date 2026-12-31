@@ -1,0 +1,32 @@
+namespace gallery.samples.graph_editor
+
+pub struct State {
+    height: f64 = 60.0
+    before: f64 = 60.0
+    graph: bloodyui.GraphState = bloodyui.GraphState {}
+}
+
+@derive(Copy)
+pub enum Msg { Graph(bloodyui.GraphEvent) }
+
+fn space() -> bloodyui.GraphSpace {
+    bloodyui.GraphSpace { time: bloodyui.TimelineSpace { width: 560.0 }, top: 100.0, value_per_point: 0.6, height: 200.0 }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let points = bloodyui.graph_points(space(), [280]) { at => s.height * std.f64.sin(at.to_f64() / 560.0 * std.f64.PI) }
+    let key = bloodyui.GraphKey { id: 1, at: 280, value: s.height, is_chosen: true }
+    let curve = bloodyui.GraphCurve { id: 1, color: ui.Color.from_rgb(0x8794E6, 1.0), points: move points, keys: [key] }
+    bloodyui.graph_editor(mut v, t, "graph", [move curve], space(), bloodyui.GraphOptions {}, s.graph) { event => .Graph(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Graph(event) => match s.graph.update(event, space()) {
+            .Some(.Press { .. }) => s.before = s.height
+            .Some(.Move { hit: .Key { .. }, by, .. }) => s.height = s.before + by.value
+            .Some(.Undo) => s.height = s.before
+            _ => ()
+        }
+    }
+}

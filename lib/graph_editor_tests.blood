@@ -1,0 +1,50 @@
+namespace bloodyui
+
+fn test_graph() -> GraphSpace { GraphSpace { time: TimelineSpace { width: 200.0, ticks_per_point: 10.0 }, top: 100.0, value_per_point: 1.0, height: 100.0 } }
+
+test "a straight curve has few points and a round one enough" {
+    let g = test_graph()
+    let line = graph_points(g, []) { at => at.to_f64() * 0.04 }
+    assert line.len() <= 3
+    let wave = graph_points(g, []) { at => std.f64.sin(at.to_f64() / 200.0) * 40.0 + 50.0 }
+    assert wave.len() > 20
+    // Between its points it stays on the curve.
+    for i in 1..wave.len() {
+        let middle = (wave[i - 1].at + wave[i].at) / 2
+        let part = (middle - wave[i - 1].at).to_f64() / (wave[i].at - wave[i - 1].at).to_f64()
+        let value = wave[i - 1].value + (wave[i].value - wave[i - 1].value) * part
+        assert std.f64.abs(value - (std.f64.sin(middle.to_f64() / 200.0) * 40.0 + 50.0)) < 0.7
+    }
+}
+
+test "a held value goes straight up at its keyframe" {
+    let points = graph_points(test_graph(), [1005]) { at => if at < 1005 { 10.0 } else { 90.0 } }
+    let has_jump = false
+    for i in 1..points.len() { if points[i].at == 1005 && points[i - 1].at == 1004 { has_jump = points[i - 1].value == 10.0 && points[i].value == 90.0 } }
+    assert has_jump
+}
+
+test "handles, keyframes and the curve are hit in that order" {
+    let g = test_graph()
+    let key = GraphKey { id: 5, at: 1000, value: 50.0, after: .Some(GraphPoint { at: 1300, value: 50.0 }), is_chosen: true }
+    let curves = [GraphCurve { id: 1, color: ui.Color.clear(), keys: [key], points: [GraphPoint { at: 0, value: 50.0 }, GraphPoint { at: 2000, value: 50.0 }] }]
+    assert graph_hit(curves, g, 101.0, 50.0) == .Key { curve: 1, key: 5 }
+    assert graph_hit(curves, g, 129.0, 51.0) == .Handle { curve: 1, key: 5, is_after: true }
+    assert graph_hit(curves, g, 60.0, 52.0) == .Curve(1)
+    assert graph_hit(curves, g, 60.0, 80.0) == .Empty
+}
+
+test "Shift keeps a drag on one axis" {
+    let s = GraphState {}
+    let g = test_graph()
+    let hit = GraphHit.Key { curve: 1, key: 5 }
+    let _ = s.update(.Press { hit, x: 100.0, y: 50.0, mods: ui.Mods {}, clicks: 1 }, g)
+    assert s.update(.Drag { x: 120.0, y: 45.0, mods: ui.Mods { shift: true } }, g) == .Some(.Move { hit, by: GraphPoint { at: 200, value: 0.0 }, is_free: false, is_apart: false, is_final: false })
+    assert s.update(.Drag { x: 120.0, y: 45.0, mods: ui.Mods {} }, g) == .Some(.Move { hit, by: GraphPoint { at: 200, value: 5.0 }, is_free: false, is_apart: false, is_final: false })
+}
+
+test "all values fit" {
+    let g = test_graph().showing(-20.0, 60.0, 10.0)
+    assert std.f32.abs(g.y_of(60.0) - 10.0) < 0.01 && std.f32.abs(g.y_of(-20.0) - 90.0) < 0.01
+    assert round_step(0.03) == 0.05 && round_step(20.0) == 20.0
+}

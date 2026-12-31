@@ -1,0 +1,49 @@
+namespace bloodyui
+
+fn test_rows() -> Vec<KeyframeRow> {
+    let bar = KeyframeBar { from: 100, until: 200, color: ui.Color.from_rgb(0xFFFFFF, 1.0), content: .Some((50, 300)) }
+    [
+        KeyframeRow { id: 1, height: 20.0, bar: .Some(move bar) }
+        KeyframeRow { id: 2, height: 20.0, keys: [TimelineKey { id: 7, at: 100 }, TimelineKey { id: 8, at: 104 }, TimelineKey { id: 9, at: 180 }] }
+    ]
+}
+
+test "a bar has edges, a middle and content around it" {
+    let space = TimelineSpace { width: 400.0 }
+    let rows = test_rows()
+    assert keyframe_hit(rows, space, 0.0, 101.0, 5.0) == .BarStart(1)
+    assert keyframe_hit(rows, space, 0.0, 150.0, 5.0) == .Bar(1)
+    assert keyframe_hit(rows, space, 0.0, 199.0, 5.0) == .BarEnd(1)
+    assert keyframe_hit(rows, space, 0.0, 250.0, 5.0) == .Content(1)
+    assert keyframe_hit(rows, space, 0.0, 350.0, 5.0) == .Row(1)
+    assert keyframe_hit(rows, space, 0.0, 350.0, 50.0) == .Empty
+}
+
+test "the closest keyframe is hit" {
+    let space = TimelineSpace { width: 400.0 }
+    let rows = test_rows()
+    assert keyframe_hit(rows, space, 0.0, 101.0, 30.0) == .Key { row: 2, key: 7 }
+    assert keyframe_hit(rows, space, 0.0, 103.0, 30.0) == .Key { row: 2, key: 8 }
+    assert keyframe_hit(rows, space, 0.0, 140.0, 30.0) == .Row(2)
+    // Rows that are scrolled.
+    assert keyframe_hit(rows, space, -20.0, 180.0, 10.0) == .Key { row: 2, key: 9 }
+}
+
+test "a drag moves what was pressed, and a click only chooses it" {
+    let s = KeyframeTimelineState {}
+    let mods = ui.Mods {}
+    let hit = KeyframeHit.Key { row: 2, key: 7 }
+    assert s.update(.Press { hit, x: 100.0, y: 30.0, at: 100, mods, clicks: 1 }, 0.0) == .Some(.Press { hit, at: 100, adds: false })
+    assert s.update(.Drag { x: 101.0, y: 30.0, at: 101, mods }, 0.0) is .None
+    assert s.update(.Drag { x: 110.0, y: 30.0, at: 110, mods }, 0.0) == .Some(.Move { hit, at: 100, by: 10, is_free: false, is_stretched: false, is_final: false })
+    assert s.update(.Cancel, 0.0) == .Some(.Undo)
+    let _ = s.update(.Press { hit, x: 100.0, y: 30.0, at: 100, mods, clicks: 1 }, 0.0)
+    assert s.update(.Release { mods }, 0.0) == .Some(.Click { hit, at: 100, adds: false })
+}
+
+test "a drag from an empty place draws a box" {
+    let s = KeyframeTimelineState {}
+    let mods = ui.Mods {}
+    let _ = s.update(.Press { hit: .Row(1), x: 100.0, y: 30.0, at: 100, mods, clicks: 1 }, -5.0)
+    assert s.update(.Drag { x: 50.0, y: 10.0, at: 50, mods }, -5.0) == .Some(.Marquee { from: 50, until: 100, top: 15.0, bottom: 35.0, adds: false, is_final: false })
+}

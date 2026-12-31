@@ -1,0 +1,39 @@
+namespace bloodyui
+
+test "numbers of a time ruler are whole seconds or parts of one" {
+    let o = TimeRulerOptions { frames: 24 }
+    assert o.step(80.0) == (TimeStep { numbers: 1, ticks: 1 })
+    // Half a second is the smallest with enough room.
+    assert o.step(6.0) == (TimeStep { numbers: 12, ticks: 1 })
+    assert o.step(1.0) == (TimeStep { numbers: 120, ticks: 24 }) || o.step(1.0).numbers == 120
+    assert o.text(12, 12) == "0:00:12" && o.text(24 * 65, 24) == "1:05"
+    assert (TimeRulerOptions { format: .Frames }).text(150, 50) == "150"
+    assert (TimeRulerOptions { format: .Seconds }).text(45, 15) == "1.50s"
+}
+
+test "drop-frame timecode skips two numbers in most minutes" {
+    let o = TimeRulerOptions { frames: 30000, seconds: 1001, is_drop_frame: true }
+    assert o.frame_of(1799) == 1799
+    assert o.frame_of(1802) == 1800
+    assert o.frame_of(18000) == 17982
+    assert o.text(1802, 1) == "1:00;02"
+}
+
+test "a zoomed space keeps the time under the pointer" {
+    let space = TimelineSpace { left: 1000.0, ticks_per_point: 10.0, width: 500.0 }
+    let near = space.zoomed(2.0, 100.0)
+    assert near.ticks_at(100.0) == space.ticks_at(100.0) && near.ticks_per_point == 5.0
+    let all = near.zoomed(0.0001, 0.0).within(0, 10000, 1.0)
+    assert all.left == 0.0 && all.right() == 10000
+}
+
+test "a range moves by its ends and its middle" {
+    let s = TimeRulerState {}
+    assert s.update(.Grab { part: .RangeEnd, at: 100, from: 0, until: 100 }) is .None
+    assert s.update(.Move { at: 80, is_slow: false }) == .Some(.Range { from: 0, until: 80, is_final: false })
+    assert s.update(.Move { at: -50, is_slow: false }) == .Some(.Range { from: 0, until: 0, is_final: false })
+    assert s.update(.Cancel) == .Some(.Range { from: 0, until: 100, is_final: true })
+    let _ = s.update(.Grab { part: .Range, at: 10, from: 0, until: 100 })
+    let _ = s.update(.Move { at: 15, is_slow: false })
+    assert s.update(.Release) == .Some(.Range { from: 5, until: 105, is_final: true })
+}

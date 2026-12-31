@@ -1,0 +1,199 @@
+/// Pages for what motion graphics apps need: a time ruler, keyframes and graphs.
+namespace gallery
+
+const MOTION_SECOND: i64 = 705_600_000
+const MOTION_RANGE: (i64, i64) = (0, 2_822_400_000)
+const MOTION_BAR: (i64, i64) = (176_400_000, 2_116_800_000)
+
+pub enum MotionMsg {
+    Ruler(bloodyui.TimeRulerEvent)
+    Timeline(bloodyui.KeyframeEvent)
+    Graph(bloodyui.GraphEvent)
+    Format(u64)
+}
+
+/// A keyframe of the pages. `rise` is how far its handle is above it, and below it on the other side.
+@derive(Copy)
+pub struct MotionKey { id: u64, at: i64, value: f64, rise: f64, mark: bloodyui.KeyMark }
+
+pub struct Motion {
+    pub width: f32 = 640.0
+    pub space: bloodyui.TimelineSpace = bloodyui.TimelineSpace { ticks_per_point: 6_000_000.0, width: 640.0 }
+    pub graph: bloodyui.GraphSpace = bloodyui.GraphSpace { top: 130.0, value_per_point: 0.65, height: 240.0 }
+    pub playhead: i64 = MOTION_SECOND
+    pub range: (i64, i64) = MOTION_RANGE
+    pub format: u64 = 0
+    pub bar: (i64, i64) = MOTION_BAR
+    pub keys: Vec<MotionKey> = [
+        MotionKey { id: 1, at: 352_800_000, value: 20.0, rise: 0.0, mark: .Ease }
+        MotionKey { id: 2, at: 1_411_200_000, value: 100.0, rise: 0.0, mark: .Auto }
+        MotionKey { id: 3, at: 2_822_400_000, value: 40.0, rise: -20.0, mark: .Linear }
+    ]
+    pub chosen: Vec<u64> = [2]
+    /// What a drag started from.
+    before_bar: (i64, i64) = MOTION_BAR
+    before_keys: Vec<MotionKey> = []
+    pub ruler: bloodyui.TimeRulerState = bloodyui.TimeRulerState {}
+    pub timeline: bloodyui.KeyframeTimelineState = bloodyui.KeyframeTimelineState {}
+    pub editor: bloodyui.GraphState = bloodyui.GraphState {}
+}
+
+const FORMATS: [(str, bloodyui.TimeRulerFormat); 3] = [("Timecode", .Timecode), ("Frames", .Frames), ("Seconds", .Seconds)]
+
+fn frame_at(at: i64) -> i64 { std.f64.round(at.to_f64() * 24.0 / MOTION_SECOND.to_f64()).to_i64() * MOTION_SECOND / 24 }
+
+fn Motion.value_at(s: Motion, at: i64) -> f64 {
+    let last = s.keys[s.keys.len() - 1]
+    if at <= s.keys[0].at { return s.keys[0].value }
+    if at >= last.at { return last.value }
+    let i: u64 = 0
+    while s.keys[i + 1].at <= at { i += 1 }
+    let (a, b) = (s.keys[i], s.keys[i + 1])
+    // Handles of any length need a search. These stay on thirds, which is enough for an example.
+    let u = (at - a.at).to_f64() / (b.at - a.at).to_f64()
+    let w = 1.0 - u
+    a.value * w * w * w + (a.value + a.rise) * 3.0 * w * w * u + (b.value - b.rise) * 3.0 * w * u * u + b.value * u * u * u
+}
+
+fn Motion.update(mut s: Motion, move msg: MotionMsg) {
+    match move msg {
+        .Format(index) => s.format = index
+        .Ruler(event) => match s.ruler.update(event) {
+            .Some(.Scrub { at, .. }) => s.playhead = if at > 0 { frame_at(at) } else { 0 }
+            .Some(.Range { from, until, .. }) => s.range = (frame_at(from), frame_at(until))
+            _ => ()
+        }
+        .Timeline(event) => if s.timeline.update(event, 0.0) is .Some(action) { s.edit_timeline(action) }
+        .Graph(event) => {
+            let space = bloodyui.GraphSpace { time: s.space, ..s.graph }
+            if s.editor.update(event, space) is .Some(action) { s.edit_graph(action) }
+        }
+    }
+}
+
+priv fn Motion.press(mut s: Motion, key: Option<u64>, adds: bool) {
+    s.before_bar = s.bar
+    s.before_keys = s.keys.clone()
+    if key is .Some(id) {
+        if s.chosen.contains(id) { return }
+        if !adds { s.chosen.clear() }
+        s.chosen.push(id)
+    } else if !adds { s.chosen.clear() }
+}
+
+priv fn Motion.edit_timeline(mut s: Motion, action: bloodyui.KeyframeAction) {
+    match action {
+        .Press { hit, adds, .. } => s.press(if hit is .Key { key, .. } { .Some(key) } else { .None }, adds)
+        .Move { hit, by, .. } => match hit {
+            .Key { .. } => s.move_keys(by, 0.0)
+            .Bar(_) => s.bar = (frame_at(s.before_bar.0 + by), frame_at(s.before_bar.1 + by))
+            .BarStart(_) => s.bar = (frame_at(s.before_bar.0 + by), s.bar.1)
+            .BarEnd(_) => s.bar = (s.bar.0, frame_at(s.before_bar.1 + by))
+            _ => ()
+        }
+        .Undo => { s.bar = s.before_bar; s.keys = s.before_keys.clone() }
+        .Marquee { from, until, top, bottom, .. } => {
+            s.chosen.clear()
+            if bottom > 22.0 && top < 44.0 { for mark in s.keys { if mark.at >= from && mark.at <= until { s.chosen.push(mark.id) } } }
+        }
+        .Scroll { dx, .. } => s.space = s.space.scrolled(dx).within(0, 6 * MOTION_SECOND, 100_000.0)
+        .Zoom { factor, x } => s.space = s.space.zoomed(factor, x).within(0, 6 * MOTION_SECOND, 100_000.0)
+        _ => ()
+    }
+}
+
+priv fn Motion.move_keys(mut s: Motion, by: i64, rise: f64) {
+    let next = s.before_keys.clone()
+    for i in 0..next.len() { if s.chosen.contains(next[i].id) { next[i] = MotionKey { at: frame_at(next[i].at + by), value: next[i].value + rise, ..next[i] } } }
+    next.sort_by { (a: MotionKey, b: MotionKey) -> Ordering => a.at.cmp(b.at) }
+    s.keys = move next
+}
+
+priv fn Motion.edit_graph(mut s: Motion, action: bloodyui.GraphAction) {
+    match action {
+        .Press { hit, adds, .. } => s.press(match hit { .Key { key, .. } | .Handle { key, .. } => .Some(key), _ => .None }, adds)
+        .Move { hit: .Key { .. }, by, .. } => s.move_keys(by.at, by.value)
+        .Move { hit: .Handle { key, is_after, .. }, by, .. } => {
+            let sign: i64 = if is_after { 1 } else { -1 }
+            for i in 0..s.before_keys.len() {
+                let was = s.before_keys[i]
+                if was.id == key { s.keys[i] = MotionKey { rise: was.rise + by.value * sign.to_f64(), ..was } }
+            }
+        }
+        .Marquee { from, until, low, high, .. } => {
+            s.chosen.clear()
+            for mark in s.keys { if mark.at >= from && mark.at <= until && mark.value >= low && mark.value <= high { s.chosen.push(mark.id) } }
+        }
+        .Undo => s.keys = s.before_keys.clone()
+        .Scroll { dx, dy } => { s.space = s.space.scrolled(dx).within(0, 6 * MOTION_SECOND, 100_000.0); s.graph = s.graph.scrolled(dy) }
+        .Zoom { time, value, x, y } => { s.space = s.space.zoomed(time, x).within(0, 6 * MOTION_SECOND, 100_000.0); s.graph = s.graph.zoomed(value, y) }
+        _ => ()
+    }
+}
+
+fn draw_time_ruler_page(s: Motion, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let names: Vec<str> = []
+    for (name, _) in FORMATS { names.push(name.clone()) }
+    example(mut v, t, "Playhead, range and markers") { mut v =>
+        bloodyui.tabs(mut v, t, "format", names, s.format) { index => .Motion(.Format(index)) }
+        draw_motion_ruler(s, mut v, t)
+    }
+    example(mut v, t, "Drop-frame timecode") { mut v =>
+        let space = bloodyui.TimelineSpace { left: 58.0 * MOTION_SECOND.to_f64(), ticks_per_point: 5_000_000.0, width: s.space.width }
+        let options = bloodyui.TimeRulerOptions { frames: 30000, seconds: 1001, is_drop_frame: true }
+        bloodyui.time_ruler(mut v, t, "drop", space, options, bloodyui.TimeRulerState {}) { event => .Motion(.Ruler(event)) }
+    }
+}
+
+fn draw_motion_ruler(s: Motion, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let markers: Vec<bloodyui.TimeRulerMarker> = [
+        bloodyui.TimeRulerMarker { id: 1, from: 5 * MOTION_SECOND / 2, until: 5 * MOTION_SECOND / 2, color: t.warning, label: "Title" }
+        bloodyui.TimeRulerMarker { id: 2, from: 3 * MOTION_SECOND, until: 7 * MOTION_SECOND / 2, color: ui.Color.from_rgb(0x58B5A8, 1.0), label: "Drums" }
+    ]
+    let ready = bloodyui.TimeRulerBar { from: 0, until: 3 * MOTION_SECOND / 2, color: t.success }
+    let options = bloodyui.TimeRulerOptions {
+        frames: 24, format: FORMATS[s.format].1, playhead: .Some(s.playhead), range: .Some(s.range), markers: move markers, bars: [ready], end: .Some(5 * MOTION_SECOND)
+    }
+    bloodyui.time_ruler(mut v, t, "ruler", s.space, options, s.ruler) { event => .Motion(.Ruler(event)) }
+}
+
+fn draw_keyframe_page(s: Motion, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example(mut v, t, "Bars and keyframes") { mut v =>
+        draw_motion_ruler(s, mut v, t)
+        let bar = bloodyui.KeyframeBar { from: s.bar.0, until: s.bar.1, color: ui.Color.from_rgb(0x8794E6, 1.0), label: "Title", content: .Some((0, 4 * MOTION_SECOND)), is_chosen: s.chosen.is_empty() }
+        let keys: Vec<bloodyui.TimelineKey> = []
+        for mark in s.keys { keys.push(bloodyui.TimelineKey { id: mark.id, at: mark.at, before: mark.mark, after: if mark.id == 1 { .Hold } else { mark.mark }, is_chosen: s.chosen.contains(mark.id) }) }
+        let dots = keys.clone()
+        let rows = [
+            bloodyui.KeyframeRow { id: 1, bar: .Some(move bar) }
+            bloodyui.KeyframeRow { id: 2, keys: move keys }
+            bloodyui.KeyframeRow { id: 3, keys: move dots, is_summary: true }
+            bloodyui.KeyframeRow { id: 4, bar: .Some(bloodyui.KeyframeBar { from: MOTION_SECOND, until: 5 * MOTION_SECOND, color: ui.Color.from_rgb(0xD0A24C, 1.0), label: "Background", is_locked: true }), is_muted: true }
+        ]
+        let options = bloodyui.KeyframeTimelineOptions { height: 110.0, playhead: .Some(s.playhead), range: .Some(s.range), end: .Some(5 * MOTION_SECOND) }
+        bloodyui.keyframe_timeline(mut v, t, "timeline", rows, s.space, options, s.timeline) { event => .Motion(.Timeline(event)) }
+    }
+}
+
+fn draw_graph_page(s: Motion, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example(mut v, t, "Values over time") { mut v =>
+        let space = bloodyui.GraphSpace { time: s.space, ..s.graph }
+        let stops: Vec<i64> = []
+        let keys: Vec<bloodyui.GraphKey> = []
+        for i in 0..s.keys.len() {
+            let mark = s.keys[i]
+            stops.push(mark.at)
+            let before: Option<bloodyui.GraphPoint> = if i > 0 { .Some(bloodyui.GraphPoint { at: mark.at - (mark.at - s.keys[i - 1].at) / 3, value: mark.value - mark.rise }) } else { .None }
+            let after: Option<bloodyui.GraphPoint> = if i + 1 < s.keys.len() { .Some(bloodyui.GraphPoint { at: mark.at + (s.keys[i + 1].at - mark.at) / 3, value: mark.value + mark.rise }) } else { .None }
+            keys.push(bloodyui.GraphKey { id: mark.id, at: mark.at, value: mark.value, before, after, is_chosen: s.chosen.contains(mark.id) })
+        }
+        let points = bloodyui.graph_points(space, stops) { at => s.value_at(at) }
+        let faint = bloodyui.graph_points(space, []) { at => 60.0 + std.f64.sin(at.to_f64() / MOTION_SECOND.to_f64() * 5.0) * 20.0 }
+        let curves = [
+            bloodyui.GraphCurve { id: 2, color: ui.Color.from_rgb(0x58B5A8, 1.0), points: move faint, is_reference: true }
+            bloodyui.GraphCurve { id: 1, color: ui.Color.from_rgb(0x8794E6, 1.0), points: move points, keys: move keys }
+        ]
+        let options = bloodyui.GraphOptions { unit: "%", playhead: .Some(s.playhead), range: .Some(s.range), time_step: MOTION_SECOND / 24 }
+        bloodyui.graph_editor(mut v, t, "graph", curves, space, options, s.editor) { event => .Motion(.Graph(event)) }
+    }
+}

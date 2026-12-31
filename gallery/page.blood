@@ -50,6 +50,9 @@ pub enum Page {
     PanelSection
     ClipTimeline
     TimeField
+    TimeRuler
+    KeyframeTimeline
+    GraphEditor
     Toolbar
     Menu
     Histogram
@@ -78,6 +81,7 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .FileBrowser, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .ColorPicker, .Rating, .Tabs] }
         PageGroup { title: "Editor", pages: [.LayerList, .NumberField, .ToolStrip, .GradientEditor, .DocumentTabs, .Ruler, .PanelSection] }
         PageGroup { title: "Film", pages: [.ClipTimeline, .TimeField] }
+        PageGroup { title: "Motion", pages: [.TimeRuler, .KeyframeTimeline, .GraphEditor] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -131,6 +135,9 @@ pub fn Page.title(page: Page) -> str {
         .PanelSection => "Panel section"
         .ClipTimeline => "Clip timeline"
         .TimeField => "Time field"
+        .TimeRuler => "Time ruler"
+        .KeyframeTimeline => "Keyframe timeline"
+        .GraphEditor => "Graph editor"
         .Toolbar => "Toolbar"
         .Menu => "Menu"
         .Histogram => "Histogram"
@@ -205,6 +212,9 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .PanelSection => .PanelRight
         .ClipTimeline => .Film
         .TimeField => .Timer
+        .TimeRuler => .Clock
+        .KeyframeTimeline => .ChartGantt
+        .GraphEditor => .ChartSpline
         .Toolbar => .PanelTop
         .Menu => .SquareMenu
         .Histogram => .ChartArea

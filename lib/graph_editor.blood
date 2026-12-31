@@ -1,0 +1,421 @@
+/// Curves of values over time with keyframes and handles, such as for the values or the speed of
+/// animated properties. It changes nothing: what people do comes back as a `GraphAction`.
+namespace bloodyui
+
+/// Which times and values are in view.
+@derive(Copy)
+pub struct GraphSpace {
+    pub time: TimelineSpace = TimelineSpace {}
+    /// The value at the top edge.
+    pub top: f64 = 1.0
+    pub value_per_point: f64 = 0.01
+    pub height: f32 = 0.0
+}
+
+pub fn GraphSpace.y_of(g: GraphSpace, value: f64) -> f32 { ((g.top - value) / g.value_per_point).to_f32() }
+pub fn GraphSpace.value_at(g: GraphSpace, y: f32) -> f64 { g.top - y.to_f64() * g.value_per_point }
+
+/// Shows all values from `low` to `high`, with `margin` points above and below.
+pub fn GraphSpace.showing(g: GraphSpace, low: f64, high: f64, margin: f32) -> GraphSpace {
+    let room = (g.height - margin * 2.0).to_f64()
+    if !(high >= low) || room <= 1.0 { return g }
+    // A flat curve goes in the middle.
+    let most = std.f64.max(std.f64.abs(low), std.f64.abs(high))
+    let least = if most > 0.0 { most * 0.01 } else { 1.0 }
+    let span = if high - low < least { least } else { high - low }
+    let scale = span / room
+    GraphSpace { top: (high + low) * 0.5 + span * 0.5 + margin.to_f64() * scale, value_per_point: scale, ..g }
+}
+
+/// Shows `factor` times as much detail of the values, with the one at `y` staying where it is.
+pub fn GraphSpace.zoomed(g: GraphSpace, factor: f64, y: f32) -> GraphSpace {
+    if !(factor > 0.0) || !std.f64.is_finite(factor) { return g }
+    let next = g.value_per_point / factor
+    GraphSpace { top: g.top - y.to_f64() * (g.value_per_point - next), value_per_point: next, ..g }
+}
+
+pub fn GraphSpace.scrolled(g: GraphSpace, points: f32) -> GraphSpace { GraphSpace { top: g.top - points.to_f64() * g.value_per_point, ..g } }
+
+@derive(Copy, Eq, Show)
+pub struct GraphPoint { pub at: i64, pub value: f64 }
+
+@derive(Copy)
+pub struct GraphKey {
+    pub id: u64
+    pub at: i64
+    pub value: f64
+    /// Where the handles are, which show while the keyframe is chosen.
+    pub before: Option<GraphPoint> = .None
+    pub after: Option<GraphPoint> = .None
+    pub is_chosen: bool = false
+}
+
+pub struct GraphCurve {
+    pub id: u64
+    pub color: ui.Color
+    /// The curve itself, from left to right. See `graph_points`.
+    pub points: Vec<GraphPoint>
+    pub keys: Vec<GraphKey> = []
+    /// A thin faint curve that can't be changed, such as the other kind of graph.
+    pub is_reference: bool = false
+}
+
+pub struct GraphOptions {
+    pub label: str = "Graph"
+    /// Shows after the numbers.
+    pub unit: str = ""
+    pub playhead: Option<i64> = .None
+    pub range: Option<(i64, i64)> = .None
+    pub snap: Option<i64> = .None
+    /// The closest distance between the vertical lines, such as the length of a frame.
+    pub time_step: i64 = 1
+}
+
+@derive(Copy, Eq, Show)
+pub enum GraphHit {
+    Empty
+    Curve(u64)
+    Key { curve: u64, key: u64 }
+    Handle { curve: u64, key: u64, is_after: bool }
+}
+
+@derive(Copy)
+pub enum GraphEvent {
+    Press { hit: GraphHit, x: f32, y: f32, mods: ui.Mods, clicks: u32 }
+    Drag { x: f32, y: f32, mods: ui.Mods }
+    Release { mods: ui.Mods }
+    Cancel
+    Menu { hit: GraphHit, at: GraphPoint, x: f32, y: f32 }
+    Hover(GraphHit)
+    Wheel { x: f32, y: f32, dx: f32, dy: f32, mods: ui.Mods }
+}
+
+@derive(Copy, Eq, Show)
+pub enum GraphAction {
+    /// The pointer went down. The app chooses what was hit, before a drag may move it.
+    Press { hit: GraphHit, at: GraphPoint, adds: bool }
+    /// A click without a drag, for the app to leave only that chosen.
+    Click { hit: GraphHit, at: GraphPoint, adds: bool }
+    Open { hit: GraphHit, at: GraphPoint }
+    /// What was hit moves by a time and a value from where it was before the drag. Shift keeps it on one
+    /// axis. `is_free` is true with Ctrl or ⌘ held, to not snap. `is_apart` is true with Alt held, to
+    /// leave the other handle where it is.
+    Move { hit: GraphHit, by: GraphPoint, is_free: bool, is_apart: bool, is_final: bool }
+    /// Everything goes back to before the drag.
+    Undo
+    Marquee { from: i64, until: i64, low: f64, high: f64, adds: bool, is_final: bool }
+    Menu { hit: GraphHit, at: GraphPoint, x: f32, y: f32 }
+    Scroll { dx: f32, dy: f32 }
+    Zoom { time: f64, value: f64, x: f32, y: f32 }
+}
+
+@derive(Copy)
+priv struct GraphPress { hit: GraphHit, x: f32, y: f32, now_x: f32, now_y: f32, adds: bool, has_moved: bool = false }
+
+/// What is held in a `graph_editor`, which the app keeps.
+pub struct GraphState {
+    press: Option<GraphPress> = .None
+    hovered: GraphHit = .Empty
+}
+
+pub fn GraphState.is_dragging(s: GraphState) -> bool { if s.press is .Some(press) { press.has_moved } else { false } }
+
+/// Applies `event`, and returns what it means.
+pub fn GraphState.update(mut s: GraphState, event: GraphEvent, space: GraphSpace) -> Option<GraphAction> {
+    match event {
+        .Press { hit, x, y, mods, clicks } => {
+            let at = space.point_at(x, y)
+            if clicks == 2 { s.press = .None; return .Some(.Open { hit, at }) }
+            let adds = mods.shift || mods.ctrl || mods.cmd
+            s.press = .Some(GraphPress { hit, x, y, now_x: x, now_y: y, adds })
+            .Some(.Press { hit, at, adds })
+        }
+        .Drag { x, y, mods } => {
+            let .Some(press) = s.press else { return .None }
+            let has_moved = press.has_moved || std.f32.abs(x - press.x) >= KEY_DRAG_START || std.f32.abs(y - press.y) >= KEY_DRAG_START
+            let next = GraphPress { now_x: x, now_y: y, has_moved, ..press }
+            s.press = .Some(next)
+            if has_moved { .Some(next.action(mods, space, false)) } else { .None }
+        }
+        .Release { mods } => {
+            let .Some(press) = s.press else { return .None }
+            s.press = .None
+            .Some(if press.has_moved { press.action(mods, space, true) } else { .Click { hit: press.hit, at: space.point_at(press.x, press.y), adds: press.adds } })
+        }
+        .Cancel => {
+            let has_moved = s.is_dragging()
+            s.press = .None
+            if has_moved { .Some(.Undo) } else { .None }
+        }
+        .Menu { hit, at, x, y } => .Some(.Menu { hit, at, x, y })
+        .Hover(hit) => { s.hovered = hit; .None }
+        .Wheel { x, y, dx, dy, mods } => {
+            let factor = std.f64.pow(1.0035, (-dy).to_f64())
+            if mods.ctrl || mods.cmd { return .Some(.Zoom { time: 1.0, value: factor, x, y }) }
+            if mods.opt { return .Some(.Zoom { time: factor, value: 1.0, x, y }) }
+            .Some(if mods.shift && dx == 0.0 { .Scroll { dx: dy, dy: 0.0 } } else { .Scroll { dx, dy } })
+        }
+    }
+}
+
+priv fn GraphSpace.point_at(g: GraphSpace, x: f32, y: f32) -> GraphPoint { GraphPoint { at: g.time.ticks_at(x), value: g.value_at(y) } }
+
+priv fn GraphPress.action(p: GraphPress, mods: ui.Mods, g: GraphSpace, is_final: bool) -> GraphAction {
+    if p.hit == .Empty {
+        let (a, b) = (g.point_at(p.x, p.y), g.point_at(p.now_x, p.now_y))
+        let (from, until) = if a.at < b.at { (a.at, b.at) } else { (b.at, a.at) }
+        return .Marquee { from, until, low: std.f64.min(a.value, b.value), high: std.f64.max(a.value, b.value), adds: p.adds, is_final }
+    }
+    let (dx, dy) = (p.now_x - p.x, p.now_y - p.y)
+    let (is_flat, is_still) = (mods.shift && std.f32.abs(dx) >= std.f32.abs(dy), mods.shift && std.f32.abs(dx) < std.f32.abs(dy))
+    let by = GraphPoint {
+        at: if is_still { 0 } else { std.f64.round(dx.to_f64() * g.time.ticks_per_point).to_i64() }
+        value: if is_flat { 0.0 } else { -dy.to_f64() * g.value_per_point }
+    }
+    .Move { hit: p.hit, by, is_free: mods.ctrl || mods.cmd, is_apart: mods.opt, is_final }
+}
+
+/// The curve of `value_at` for a `graph_editor`, with a point for every two of the screen and none where
+/// it is straight. `stops` are times where it may jump, such as those of keyframes, from left to right.
+pub fn graph_points(space: GraphSpace, stops: [i64], value_at: (i64) -> f64) -> Vec<GraphPoint> {
+    let out: Vec<GraphPoint> = []
+    let time = space.time
+    if time.width <= 0.0 || time.ticks_per_point <= 0.0 { return out }
+    let (first, last) = (time.ticks_at(-2.0), time.ticks_at(time.width + 2.0))
+    let step = std.f64.round(time.ticks_per_point * 2.0).to_i64()
+    if step < 1 { step = 1 }
+    let stop: u64 = 0
+    while stop < stops.len() && stops[stop] <= first { stop += 1 }
+    // The values between `start` and the last point, which a straight line has to stay close to.
+    let start = GraphPoint { at: first, value: value_at(first) }
+    out.push(start)
+    let previous = start
+    let (low, high) = (-std.f64.INFINITY, std.f64.INFINITY)
+    let at = first
+    let close = space.value_per_point * 0.08
+    while at < last {
+        let next = at + step
+        let is_stop = stop < stops.len() && stops[stop] <= next
+        if is_stop {
+            next = stops[stop]
+            stop += 1
+            // What a held value was just before.
+            if next - 1 > at {
+                let edge = GraphPoint { at: next - 1, value: value_at(next - 1) }
+                if previous.at > out[out.len() - 1].at { out.push(previous) }
+                out.push(edge)
+                previous = edge
+            }
+        }
+        if next <= previous.at { at = next; continue }
+        let point = GraphPoint { at: next, value: value_at(next) }
+        if is_stop {
+            if previous.at > out[out.len() - 1].at { out.push(previous) }
+            out.push(point)
+            low = -std.f64.INFINITY
+            high = std.f64.INFINITY
+        } else {
+            let from = out[out.len() - 1]
+            let length = (next - from.at).to_f64()
+            let slope = (point.value - from.value) / length
+            if slope < low || slope > high {
+                if previous.at > from.at { out.push(previous) }
+                let base = out[out.len() - 1]
+                let rest = (next - base.at).to_f64()
+                low = (point.value - close - base.value) / rest
+                high = (point.value + close - base.value) / rest
+            } else {
+                low = std.f64.max(low, (point.value - close - from.value) / length)
+                high = std.f64.min(high, (point.value + close - from.value) / length)
+            }
+        }
+        previous = point
+        at = next
+    }
+    if previous.at > out[out.len() - 1].at { out.push(previous) }
+    out
+}
+
+priv const GRAPH_REACH: f32 = 7.0
+
+priv fn GraphSpace.distance(g: GraphSpace, p: GraphPoint, x: f32, y: f32) -> f32 {
+    let (dx, dy) = (g.time.x_of(p.at) - x, g.y_of(p.value) - y)
+    std.f32.sqrt(dx * dx + dy * dy)
+}
+
+fn graph_hit(curves: [GraphCurve], g: GraphSpace, x: f32, y: f32) -> GraphHit {
+    let best = GraphHit.Empty
+    let least = GRAPH_REACH
+    for curve in curves {
+        if curve.is_reference { continue }
+        for key in curve.keys {
+            let ends = [key.before, key.after]
+            for i in 0..2 {
+                let .Some(end) = ends[i] else { continue }
+                let away = g.distance(end, x, y)
+                if key.is_chosen && away < least { least = away; best = .Handle { curve: curve.id, key: key.id, is_after: i == 1 } }
+            }
+            let away = g.distance(GraphPoint { at: key.at, value: key.value }, x, y)
+            if away < least { least = away; best = .Key { curve: curve.id, key: key.id } }
+        }
+    }
+    if best != .Empty { return best }
+    let near: f32 = 5.0
+    for curve in curves {
+        if curve.is_reference { continue }
+        for i in 1..curve.points.len() {
+            let (ax, bx) = (g.time.x_of(curve.points[i - 1].at), g.time.x_of(curve.points[i].at))
+            if bx < x - 5.0 { continue }
+            if ax > x + 5.0 { break }
+            let away = distance_to_line(x, y, ax, g.y_of(curve.points[i - 1].value), bx, g.y_of(curve.points[i].value))
+            if away < near { near = away; best = .Curve(curve.id) }
+        }
+    }
+    best
+}
+
+fn distance_to_line(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let (dx, dy) = (bx - ax, by - ay)
+    let length = dx * dx + dy * dy
+    let part = if length > 0.0 { ui.clamp01(((x - ax) * dx + (y - ay) * dy) / length) } else { 0.0 }
+    let (away_x, away_y) = (x - ax - part * dx, y - ay - part * dy)
+    std.f32.sqrt(away_x * away_x + away_y * away_y)
+}
+
+/// Curves over time, as large as `space`. A drag moves keyframes, handles and curves, and one that
+/// starts elsewhere draws a box. The wheel scrolls, with Shift through time. With Alt it zooms into
+/// time at the pointer, and with Ctrl or ⌘ into the values.
+pub fn graph_editor<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, curves: [GraphCurve], space: GraphSpace, options: GraphOptions, s: GraphState, send: (GraphEvent) -> Msg) {
+    let look = v.style(ui.Style { bg: .Some(t.background), clip_children: true })
+    let size = ui.Size { w: space.time.width, h: space.height }
+    let (wide, high) = (ui.Sizing.Fixed { pt: size.w }, ui.Sizing.Fixed { pt: size.h })
+    v.stack(key, ui.Box { style: look, w: wide, h: high }) { mut v =>
+        if size.w > 0.0 && size.h > 0.0 && space.time.ticks_per_point > 0.0 && space.value_per_point > 0.0 {
+            v.stack("grid", ui.Box { w: wide, h: high }) { mut v => paint_graph_grid(mut v, t, space, options) }
+            v.decorative()
+            for i in 0..curves.len() { v.stack_ix(i, ui.Box { w: wide, h: high }) { mut v => draw_graph_curve(mut v, curves[i], space, size) } }
+            for i in 0..curves.len() { v.stack_ix(curves.len() + i, ui.Box { w: wide, h: high }) { mut v => draw_graph_keys(mut v, t, curves[i], space, size) } }
+            v.stack("over", ui.Box { w: wide, h: high }) { mut v => paint_graph_over(mut v, t, space, options, s) }
+            v.decorative()
+        }
+        let hit = if s.press is .Some(press) { press.hit } else { s.hovered }
+        mark_cursor(mut v, if hit == .Empty { .Default } else { .Pointer }, s.press is .Some(_))
+    }
+    v.describe_label(options.label)
+    v.on_input_masked(ui.InputMask.pointer().with(.Wheel)) { move event =>
+        let (x, y) = (event.x, event.y)
+        let is_held = s.press is .Some(_)
+        match event.kind {
+            .Down { button: .Left, clicks } => .Send(send(.Press { hit: graph_hit(curves, space, x, y), x, y, mods: event.mods, clicks }))
+            .Down { button: .Right, .. } => .Send(send(.Menu { hit: graph_hit(curves, space, x, y), at: space.point_at(x, y), x: event.rect.x + x, y: event.rect.y + y }))
+            .Move => {
+                if is_held { return .Send(send(.Drag { x, y, mods: event.mods })) }
+                let hit = graph_hit(curves, space, x, y)
+                if hit == s.hovered { .Pass } else { .Send(send(.Hover(hit))) }
+            }
+            .Up { .. } => if is_held { .Send(send(.Release { mods: event.mods })) } else { .Pass }
+            .Cancel => if is_held { .Send(send(.Cancel)) } else { .Pass }
+            .Leave => if s.hovered == .Empty { .Pass } else { .Send(send(.Hover(.Empty))) }
+            .Wheel { dx, dy, .. } => .Send(send(.Wheel { x, y, dx, dy, mods: event.mods }))
+            _ => .Pass
+        }
+    }
+}
+
+/// The smallest of 1, 2 or 5 with any zeros that is at least `least`.
+fn round_step(least: f64) -> f64 {
+    let ten = std.f64.pow(10.0, std.f64.floor(std.f64.log10(least)))
+    for lead in [1.0f64, 2.0, 5.0] { if lead * ten >= least * 0.999999 { return lead * ten } }
+    ten * 10.0
+}
+
+priv fn paint_graph_grid<Msg>(mut v: ui.View<Msg>, t: Theme, g: GraphSpace, o: GraphOptions) {
+    let (width, height) = (g.time.width, g.height)
+    if o.range is .Some((from, until)) {
+        let (left, right) = (clamp_f32(g.time.x_of(from), 0.0, width), clamp_f32(g.time.x_of(until), 0.0, width))
+        paint_area(mut v, ui.Rect { x: left, y: 0.0, w: right - left, h: height }, t.card)
+    }
+    let faint = t.border.with_alpha(t.border.a * 0.7)
+    let across = if o.time_step > 0 { o.time_step } else { 1 }
+    while across.to_f64() / g.time.ticks_per_point < 40.0 { across *= 2 }
+    let at = divided_down(g.time.ticks_at(0.0), across) * across
+    while at <= g.time.right() {
+        paint_area(mut v, ui.Rect { x: std.f32.round(g.time.x_of(at)), y: 0.0, w: 1.0, h: height }, faint)
+        at += across
+    }
+    let step = round_step(g.value_per_point * 34.0)
+    let decimals = if step >= 1.0 { 0u64 } else { std.f64.ceil(-std.f64.log10(step) - 0.000001).to_u64() }
+    let format = NumberFieldOptions { decimals }
+    let font = number_font(9.5)
+    let row = std.f64.ceil(g.value_at(height) / step)
+    for _ in 0..200 {
+        let value = row * step
+        let y = std.f32.round(g.y_of(value))
+        if y < 0.0 { break }
+        paint_area(mut v, ui.Rect { x: 0.0, y, w: width, h: 1.0 }, if row == 0.0 { t.muted_foreground.with_alpha(0.45) } else { faint })
+        if y > 12.0 { let _ = v.paint_text("${format.format(value)}${o.unit}", ui.PaintText { at: ui.Rect { x: 6.0, y: y - 12.0, w: 90.0, h: 12.0 }, color: t.muted_foreground, font }) }
+        row += 1.0
+    }
+}
+
+/// Far outside, lines would lose their place.
+priv fn GraphSpace.canvas_point(g: GraphSpace, p: GraphPoint) -> ui.canvas.Pt { ui.canvas.Pt.new(g.time.x_of(p.at), clamp_f32(g.y_of(p.value), -4000.0, 8000.0)) }
+
+/// A canvas has room for 256 lines.
+priv const GRAPH_LINES: u64 = 250
+
+priv fn draw_graph_curve<Msg>(mut v: ui.View<Msg>, curve: GraphCurve, g: GraphSpace, size: ui.Size) {
+    let line = ui.canvas.StrokeStyle { ink: if curve.is_reference { curve.color.with_alpha(0.35) } else { curve.color }, width: if curve.is_reference { 1.0 } else { 1.75 }, caps: 1 }
+    let count = if curve.points.len() > 0 { curve.points.len() - 1 } else { 0 }
+    for group in 0..(count + GRAPH_LINES - 1) / GRAPH_LINES {
+        v.canvas_static("line-${group}", size) { mut c =>
+            for i in group * GRAPH_LINES..(group + 1) * GRAPH_LINES { if i < count { c.line(g.canvas_point(curve.points[i]), g.canvas_point(curve.points[i + 1]), line) } }
+        }
+        v.decorative()
+    }
+}
+
+/// How many keyframes with their handles go in one canvas.
+priv const GRAPH_KEYS: u64 = 40
+
+priv fn draw_graph_keys<Msg>(mut v: ui.View<Msg>, t: Theme, curve: GraphCurve, g: GraphSpace, size: ui.Size) {
+    if curve.is_reference { return }
+    let shown: Vec<GraphKey> = []
+    for mark in curve.keys {
+        let x = g.time.x_of(mark.at)
+        if mark.is_chosen || (x >= -8.0 && x <= size.w + 8.0) { shown.push(mark) }
+    }
+    for group in 0..(shown.len() + GRAPH_KEYS - 1) / GRAPH_KEYS {
+        v.canvas_static("keys-${group}", size) { mut c =>
+            for i in group * GRAPH_KEYS..(group + 1) * GRAPH_KEYS { if i < shown.len() { draw_graph_key(mut c, t, curve.color, shown[i], g) } }
+        }
+        v.decorative()
+    }
+}
+
+priv fn draw_graph_key(mut c: ui.canvas.Ctx, t: Theme, color: ui.Color, mark: GraphKey, g: GraphSpace) {
+    let middle = ui.canvas.Pt.new(g.time.x_of(mark.at), g.y_of(mark.value))
+    if mark.is_chosen {
+        for end in [mark.before, mark.after] {
+            let .Some(at) = end else { continue }
+            let tip = ui.canvas.Pt.new(g.time.x_of(at.at), g.y_of(at.value))
+            c.line(middle, tip, ui.canvas.StrokeStyle { ink: t.primary.with_alpha(0.8), width: 1.0 })
+            c.line(tip, tip, ui.canvas.StrokeStyle { ink: t.primary, width: 7.0, caps: 1 })
+        }
+    }
+    c.line(middle.translate(-3.5, 0.0), middle.translate(3.5, 0.0), ui.canvas.StrokeStyle { ink: if mark.is_chosen { t.foreground } else { color }, width: 7.0 })
+    if !mark.is_chosen { c.line(middle.translate(-2.0, 0.0), middle.translate(2.0, 0.0), ui.canvas.StrokeStyle { ink: t.background, width: 4.0 }) }
+}
+
+priv fn paint_graph_over<Msg>(mut v: ui.View<Msg>, t: Theme, g: GraphSpace, o: GraphOptions, s: GraphState) {
+    if o.snap is .Some(at) { paint_area(mut v, ui.Rect { x: g.time.x_of(at) - 0.5, y: 0.0, w: 1.0, h: g.height }, t.warning) }
+    if o.playhead is .Some(at) {
+        let x = g.time.x_of(at)
+        if x >= -2.0 && x <= g.time.width + 2.0 { paint_area(mut v, ui.Rect { x: x - 0.625, y: 0.0, w: 1.25, h: g.height }, t.primary) }
+    }
+    if s.press is .Some(press) && press.has_moved && press.hit == .Empty {
+        let (left, right) = if press.now_x < press.x { (press.now_x, press.x) } else { (press.x, press.now_x) }
+        let (high, low) = if press.now_y < press.y { (press.now_y, press.y) } else { (press.y, press.now_y) }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left, y: high, w: right - left, h: low - high }, fill: t.primary.with_alpha(0.12), radius: 2.0, border_w: 1.0, border_color: t.primary.with_alpha(0.7) })
+    }
+}

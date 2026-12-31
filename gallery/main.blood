@@ -44,6 +44,7 @@ pub enum Msg {
     Studio(StudioMsg)
     Film(FilmMsg)
     Editor(EditorMsg)
+    Motion(MotionMsg)
 }
 
 const SETUP_STEPS: u64 = 4
@@ -72,6 +73,7 @@ pub struct State {
     pub studio: Studio = Studio {}
     pub editor: Editor = Editor {}
     pub film: Film = Film {}
+    pub motion: Motion = Motion {}
     pub has_dialog: bool = false
     pub toast_corner: u64 = 3
     pub toast_stays: bool = false
@@ -222,6 +224,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Studio(event) => s.studio.update(move event, mut cmds)
         .Editor(event) => s.editor.update(move event, mut cmds)
         .Film(event) => s.film.update(move event, mut cmds)
+        .Motion(event) => s.motion.update(move event)
         .ToggleDialog => s.has_dialog = !s.has_dialog
         .PickToastCorner(index) => s.toast_corner = index
         .ToggleToastStays => s.toast_stays = !s.toast_stays

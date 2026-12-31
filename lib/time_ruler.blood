@@ -1,0 +1,372 @@
+/// The ruler above a timeline: numbers, the playhead, a range, markers and colored bars.
+namespace bloodyui
+
+/// Shows `factor` times as much detail, with the time at `x` staying where it is.
+pub fn TimelineSpace.zoomed(p: TimelineSpace, factor: f64, x: f32) -> TimelineSpace {
+    if !(factor > 0.0) || !std.f64.is_finite(factor) { return p }
+    let next = p.ticks_per_point / factor
+    TimelineSpace { left: p.left + x.to_f64() * (p.ticks_per_point - next), ticks_per_point: next, width: p.width }
+}
+
+pub fn TimelineSpace.scrolled(p: TimelineSpace, points: f32) -> TimelineSpace { TimelineSpace { left: p.left + points.to_f64() * p.ticks_per_point, ..p } }
+
+/// Shows all from `from` to `until`, with `margin` points on both sides.
+pub fn TimelineSpace.showing(p: TimelineSpace, from: i64, until: i64, margin: f32) -> TimelineSpace {
+    let room = p.width - margin * 2.0
+    if until <= from || room <= 1.0 { return p }
+    let scale = (until - from).to_f64() / room.to_f64()
+    TimelineSpace { left: from.to_f64() - margin.to_f64() * scale, ticks_per_point: scale, width: p.width }
+}
+
+/// Keeps the view between `from` and `until`, and never closer than `least` ticks in a point.
+pub fn TimelineSpace.within(p: TimelineSpace, from: i64, until: i64, least: f64) -> TimelineSpace {
+    if until <= from || p.width <= 0.0 { return p }
+    let most = (until - from).to_f64() / p.width.to_f64()
+    let scale = if p.ticks_per_point < least { least } else { p.ticks_per_point }
+    if scale > most { scale = most }
+    let last = until.to_f64() - scale * p.width.to_f64()
+    let left = if p.left > last { last } else { p.left }
+    if left < from.to_f64() { left = from.to_f64() }
+    TimelineSpace { left, ticks_per_point: scale, width: p.width }
+}
+
+@derive(Copy, Eq, Show)
+pub enum TimeRulerFormat {
+    /// `0:05`, and `0:05:12` between seconds.
+    Timecode
+    Frames
+    /// `5s` and `0.25s`.
+    Seconds
+}
+
+/// A place in time, or a part of it when `until` is later than `from`.
+pub struct TimeRulerMarker {
+    pub id: u64
+    pub from: i64
+    pub until: i64
+    pub color: ui.Color
+    pub label: str = ""
+}
+
+/// A colored part of the line below the ruler, such as for what is ready to play.
+@derive(Copy)
+pub struct TimeRulerBar { pub from: i64, pub until: i64, pub color: ui.Color }
+
+pub struct TimeRulerOptions {
+    pub label: str = "Time"
+    pub ticks_per_second: i64 = 705_600_000
+    /// The rate is `frames` in every `seconds`, such as 30000 in 1001.
+    pub frames: i64 = 30
+    pub seconds: i64 = 1
+    pub format: TimeRulerFormat = .Timecode
+    /// Skips numbers at the start of most minutes, so that timecode follows the clock at 29.97 and
+    /// 59.94 frames per second.
+    pub is_drop_frame: bool = false
+    /// The frame number that shows at time 0.
+    pub first_frame: i64 = 0
+    pub playhead: Option<i64> = .None
+    /// The part to play or to render, with handles at both ends.
+    pub range: Option<(i64, i64)> = .None
+    pub markers: Vec<TimeRulerMarker> = []
+    pub bars: Vec<TimeRulerBar> = []
+    /// Where the content ends. What is after it is darker.
+    pub end: Option<i64> = .None
+}
+
+/// What the pointer can hold in a `time_ruler`.
+@derive(Copy, Eq, Show)
+pub enum TimeRulerPart { Playhead, RangeStart, RangeEnd, Range, Marker(u64) }
+
+/// What a `time_ruler` reports. Pass each one to `TimeRulerState.update`.
+@derive(Copy)
+pub enum TimeRulerEvent {
+    Grab { part: TimeRulerPart, at: i64, from: i64, until: i64 }
+    Move { at: i64, is_slow: bool }
+    Release
+    Cancel
+    Open(u64)
+    Menu { marker: Option<u64>, at: i64, x: f32, y: f32 }
+    Hover(Option<TimeRulerPart>)
+}
+
+/// What to change after an event of a `time_ruler`. Times are not rounded to frames.
+@derive(Copy, Eq, Show)
+pub enum TimeRulerAction {
+    /// The playhead goes to a time. `is_final` is false during a drag.
+    Scrub { at: i64, is_final: bool }
+    Range { from: i64, until: i64, is_final: bool }
+    /// A marker was dragged so that it starts at `from`.
+    MoveMarker { id: u64, from: i64, is_final: bool }
+    OpenMarker(u64)
+    /// The right button went down, at a point of the window.
+    Menu { marker: Option<u64>, at: i64, x: f32, y: f32 }
+}
+
+@derive(Copy)
+priv struct TimeRulerHold { part: TimeRulerPart, at: i64, from: i64, until: i64, last: i64, has_moved: bool = false }
+
+/// What is held in a `time_ruler`, which the app keeps.
+pub struct TimeRulerState {
+    held: Option<TimeRulerHold> = .None
+    hovered: Option<TimeRulerPart> = .None
+}
+
+pub fn TimeRulerState.is_held(s: TimeRulerState) -> bool { s.held is .Some(_) }
+
+pub fn TimeRulerState.update(mut s: TimeRulerState, event: TimeRulerEvent) -> Option<TimeRulerAction> {
+    match event {
+        .Grab { part, at, from, until } => {
+            s.held = .Some(TimeRulerHold { part, at, from, until, last: at })
+            if part == .Playhead { .Some(.Scrub { at, is_final: false }) } else { .None }
+        }
+        .Move { at, .. } => {
+            let .Some(hold) = s.held else { return .None }
+            s.held = .Some(TimeRulerHold { last: at, has_moved: true, ..hold })
+            .Some(hold.action(at, false))
+        }
+        .Release => {
+            let .Some(hold) = s.held else { return .None }
+            s.held = .None
+            if !hold.has_moved && hold.part != .Playhead { return .None }
+            .Some(hold.action(hold.last, true))
+        }
+        .Cancel => {
+            let .Some(hold) = s.held else { return .None }
+            s.held = .None
+            .Some(hold.action(hold.at, true))
+        }
+        .Open(id) => { s.held = .None; .Some(.OpenMarker(id)) }
+        .Menu { marker, at, x, y } => .Some(.Menu { marker, at, x, y })
+        .Hover(part) => { s.hovered = part; .None }
+    }
+}
+
+priv fn TimeRulerHold.action(h: TimeRulerHold, at: i64, is_final: bool) -> TimeRulerAction {
+    let by = at - h.at
+    match h.part {
+        .Playhead => .Scrub { at, is_final }
+        .RangeStart => .Range { from: if h.from + by < h.until { h.from + by } else { h.until }, until: h.until, is_final }
+        .RangeEnd => .Range { from: h.from, until: if h.until + by > h.from { h.until + by } else { h.from }, is_final }
+        .Range => .Range { from: h.from + by, until: h.until + by, is_final }
+        .Marker(id) => .MoveMarker { id, from: h.from + by, is_final }
+    }
+}
+
+/// How high a `time_ruler` is.
+pub const TIME_RULER_HEIGHT: f32 = 34.0
+priv const TIME_NUMBERS: f32 = 21.0
+priv const TIME_RANGE: f32 = 9.0
+priv const TIME_GRIP: f32 = 6.0
+/// Numbers are at least this far apart.
+priv const TIME_ROOM: f64 = 64.0
+priv const TIME_TICK_ROOM: f64 = 5.0
+
+/// The distance between numbers and between ticks, in frame numbers.
+@derive(Copy, Eq, Show)
+struct TimeStep { numbers: i64, ticks: i64 }
+
+/// How many frame numbers are in a second.
+priv fn TimeRulerOptions.nominal(o: TimeRulerOptions) -> i64 { if o.seconds > 0 && o.frames > 0 { (o.frames + o.seconds / 2) / o.seconds } else { 1 } }
+
+/// How many numbers drop-frame skips in most minutes.
+priv fn TimeRulerOptions.dropped(o: TimeRulerOptions) -> i64 {
+    let nominal = o.nominal()
+    if o.is_drop_frame && o.format == .Timecode && nominal % 30 == 0 { nominal / 15 } else { 0 }
+}
+
+/// Every distance that is easy to count in, from small to large.
+priv fn TimeRulerOptions.steps(o: TimeRulerOptions) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if o.format == .Frames {
+        let ten: i64 = 1
+        for _ in 0..9 { for lead in [1i64, 2, 5] { out.push(lead * ten) }; ten *= 10 }
+        return out
+    }
+    let nominal = if o.nominal() > 0 { o.nominal() } else { 1 }
+    for part in [1i64, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 25, 30, 50, 60] { if part < nominal && nominal % part == 0 { out.push(part) } }
+    for long in [1i64, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 18000, 36000] { out.push(long * nominal) }
+    out
+}
+
+fn TimeRulerOptions.step(o: TimeRulerOptions, points_per_frame: f64) -> TimeStep {
+    let steps = o.steps()
+    let numbers = steps[steps.len() - 1]
+    for i in 0..steps.len() {
+        let step = steps[steps.len() - 1 - i]
+        if step.to_f64() * points_per_frame >= TIME_ROOM { numbers = step }
+    }
+    let ticks = numbers
+    for i in 0..steps.len() {
+        let step = steps[steps.len() - 1 - i]
+        if step < numbers && numbers % step == 0 && step.to_f64() * points_per_frame >= TIME_TICK_ROOM { ticks = step }
+    }
+    TimeStep { numbers, ticks }
+}
+
+/// The frame that has a number, which is an earlier one where numbers are skipped.
+fn TimeRulerOptions.frame_of(o: TimeRulerOptions, number: i64) -> i64 {
+    let dropped = o.dropped()
+    if dropped == 0 || number <= 0 { return number }
+    let minutes = number / (o.nominal() * 60)
+    let rest = number % (o.nominal() * 60)
+    let shown = if minutes % 10 != 0 && rest < dropped { number - rest + dropped } else { number }
+    shown - dropped * (minutes - minutes / 10)
+}
+
+fn TimeRulerOptions.text(o: TimeRulerOptions, number: i64, step: i64) -> str {
+    let sign = if number < 0 { "-" } else { "" }
+    let count = if number < 0 { -number } else { number }
+    let nominal = o.nominal()
+    match o.format {
+        .Frames => "${sign}${count}"
+        .Seconds => {
+            if step % nominal == 0 { return "${sign}${count / nominal}s" }
+            let hundredths = (count * 100 + nominal / 2) / nominal
+            "${sign}${hundredths / 100}.${two_digits(hundredths % 100)}s"
+        }
+        .Timecode => {
+            let total = count / nominal
+            let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60)
+            let clock = if hours > 0 { "${sign}${hours}:${two_digits(minutes)}:${two_digits(seconds)}" } else { "${sign}${minutes}:${two_digits(seconds)}" }
+            if step % nominal == 0 { return clock }
+            "${clock}${if o.dropped() > 0 { ";" } else { ":" }}${two_digits(count % nominal)}"
+        }
+    }
+}
+
+priv fn two_digits(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+/// How many ticks a frame takes.
+priv fn TimeRulerOptions.frame_ticks(o: TimeRulerOptions) -> f64 { o.ticks_per_second.to_f64() * o.seconds.to_f64() / o.frames.to_f64() }
+
+/// A ruler for the times in `space`, `TIME_RULER_HEIGHT` high. A drag in the numbers moves the
+/// playhead. The range below them has handles, and moves from its middle. A double-click opens a
+/// marker, and a drag moves it. The app rounds times to frames.
+pub fn time_ruler<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, space: TimelineSpace, options: TimeRulerOptions, s: TimeRulerState, send: (TimeRulerEvent) -> Msg) {
+    let look = v.style(ui.Style { bg: .Some(t.card), clip_children: true })
+    let size = ui.Size { w: space.width, h: TIME_RULER_HEIGHT }
+    v.stack(key, ui.Box { style: look, w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v =>
+        if space.width > 0.0 && space.ticks_per_point > 0.0 && options.frames > 0 && options.seconds > 0 {
+            v.stack("marks", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h } }) { mut v => paint_time_marks(mut v, t, space, options, s) }
+            v.decorative()
+            if options.playhead is .Some(at) { draw_playhead_flag(mut v, t, space.x_of(at), size) }
+        }
+        let part = if s.held is .Some(hold) { Option.Some(hold.part) } else { s.hovered }
+        mark_cursor(mut v, if part is .Some(.RangeStart | .RangeEnd) { .Resize } else if part is .Some(.Range) { .Grab } else { .Default }, s.held is .Some(_))
+    }
+    v.describe_label(options.label)
+    if options.playhead is .Some(at) {
+        let frame = std.f64.floor(at.to_f64() / options.frame_ticks() + 0.0001).to_i64() + options.first_frame
+        v.describe(0, options.text(frame, 1))
+    }
+    v.on_input_masked(ui.InputMask.pointer()) { move event => time_ruler_reply(event, space, options, s, send) }
+}
+
+priv fn time_part_at(space: TimelineSpace, o: TimeRulerOptions, x: f32, y: f32) -> TimeRulerPart {
+    if y < TIME_NUMBERS {
+        // The last one is on top.
+        for i in 0..o.markers.len() {
+            let marker = o.markers[o.markers.len() - 1 - i]
+            if y < 9.0 && x >= space.x_of(marker.from) - 5.0 && x <= space.x_of(if marker.until > marker.from { marker.until } else { marker.from }) + 5.0 { return .Marker(marker.id) }
+        }
+        return .Playhead
+    }
+    if o.range is .Some((from, until)) {
+        let (left, right) = (space.x_of(from), space.x_of(until))
+        // Handles are inside, so that a range as long as the view keeps both.
+        if std.f32.abs(x - left) <= TIME_GRIP && x < (left + right) * 0.5 { return .RangeStart }
+        if std.f32.abs(x - right) <= TIME_GRIP { return .RangeEnd }
+        if x > left && x < right { return .Range }
+    }
+    .Playhead
+}
+
+priv fn time_ruler_reply<Msg>(event: ui.InputEvent, space: TimelineSpace, o: TimeRulerOptions, s: TimeRulerState, send: (TimeRulerEvent) -> Msg) -> ui.Reply<Msg> {
+    let at = space.ticks_at(event.x)
+    let is_held = s.held is .Some(_)
+    match event.kind {
+        .Down { button: .Left, clicks } => {
+            let part = time_part_at(space, o, event.x, event.y)
+            if part is .Marker(id) {
+                if clicks == 2 { return .Send(send(.Open(id))) }
+                for marker in o.markers { if marker.id == id { return .Send(send(.Grab { part, at, from: marker.from, until: marker.until })) } }
+            }
+            let (from, until) = o.range ?? (0i64, 0i64)
+            .Send(send(.Grab { part, at, from, until }))
+        }
+        .Down { button: .Right, .. } => {
+            let part = time_part_at(space, o, event.x, event.y)
+            .Send(send(.Menu { marker: if part is .Marker(id) { .Some(id) } else { .None }, at, x: event.rect.x + event.x, y: event.rect.y + event.y }))
+        }
+        .Move => {
+            if is_held { return .Send(send(.Move { at, is_slow: event.mods.shift })) }
+            let part = Option.Some(time_part_at(space, o, event.x, event.y))
+            if s.hovered == part { .Pass } else { .Send(send(.Hover(part))) }
+        }
+        .Up { .. } => if is_held { .Send(send(.Release)) } else { .Pass }
+        .Cancel => if is_held { .Send(send(.Cancel)) } else { .Pass }
+        .Leave => if s.hovered is .Some(_) { .Send(send(.Hover(.None))) } else { .Pass }
+        _ => .Pass
+    }
+}
+
+priv fn paint_time_marks<Msg>(mut v: ui.View<Msg>, t: Theme, space: TimelineSpace, o: TimeRulerOptions, s: TimeRulerState) {
+    let width = space.width
+    let points_per_frame = o.frame_ticks() / space.ticks_per_point
+    let step = o.step(points_per_frame)
+    let first = divided_down(std.f64.floor(space.left / o.frame_ticks()).to_i64() + o.first_frame, step.numbers) * step.numbers
+    let tick = first
+    let font = number_font(9.5)
+    let ink = t.muted_foreground
+    loop {
+        let at = o.frame_ticks() * (o.frame_of(tick) - o.frame_of(o.first_frame)).to_f64()
+        let x = std.f32.round(((at - space.left) / space.ticks_per_point).to_f32())
+        if x > width { break }
+        let is_number = tick % step.numbers == 0
+        let reach: f32 = if is_number { 7.0 } else { 4.0 }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y: TIME_NUMBERS - reach, w: 1.0, h: reach }, fill: ink.with_alpha(if is_number { 0.7 } else { 0.35 }) })
+        if is_number { let _ = v.paint_text(o.text(tick, step.numbers), ui.PaintText { at: ui.Rect { x: x + 4.0, y: TIME_NUMBERS - 14.0, w: 70.0, h: 12.0 }, color: ink, font }) }
+        tick += step.ticks
+    }
+    let line = ui.Rect { x: 0.0, y: TIME_NUMBERS, w: width, h: 1.0 }
+    let _ = v.paint_rect(ui.PaintRect { at: line, fill: t.border })
+    if o.range is .Some((from, until)) {
+        let (left, right) = (clamp_f32(space.x_of(from), -20.0, width + 20.0), clamp_f32(space.x_of(until), -20.0, width + 20.0))
+        let part = if s.held is .Some(hold) { Option.Some(hold.part) } else { s.hovered }
+        let y = TIME_NUMBERS + 1.5
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left, y, w: positive(right - left), h: TIME_RANGE }, fill: ink.with_alpha(if part == .Some(.Range) { 0.36 } else { 0.24 }), radius: 3.0 })
+        for (x, held) in [(left, TimeRulerPart.RangeStart), (right - 4.0, TimeRulerPart.RangeEnd)] {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y, w: 4.0, h: TIME_RANGE }, fill: if part == .Some(held) { t.foreground } else { ink }, radius: 2.0 })
+        }
+    }
+    for bar in o.bars {
+        let (left, right) = (clamp_f32(space.x_of(bar.from), 0.0, width), clamp_f32(space.x_of(bar.until), 0.0, width))
+        if right > left { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left, y: TIME_RULER_HEIGHT - 2.0, w: right - left, h: 2.0 }, fill: bar.color }) }
+    }
+    if o.end is .Some(end) {
+        let x = clamp_f32(space.x_of(end), 0.0, width)
+        if x < width { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y: 0.0, w: width - x, h: TIME_RULER_HEIGHT }, fill: t.background.with_alpha(0.55) }) }
+    }
+    for marker in o.markers {
+        let (left, right) = (space.x_of(marker.from), space.x_of(if marker.until > marker.from { marker.until } else { marker.from }))
+        if right < -8.0 || left > width + 8.0 { continue }
+        let (from, to) = (clamp_f32(left - 4.0, -9.0, width + 9.0), clamp_f32(right + 4.0, -9.0, width + 9.0))
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: from, y: 1.0, w: to - from, h: 7.0 }, fill: marker.color, radius: 2.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left - 0.5, y: 7.0, w: 1.0, h: TIME_NUMBERS - 7.0 }, fill: marker.color.with_alpha(0.6) })
+    }
+}
+
+/// The largest whole number of times that `by` fits, also below zero.
+fn divided_down(n: i64, by: i64) -> i64 { if n >= 0 { n / by } else { -((by - 1 - n) / by) } }
+
+priv fn draw_playhead_flag<Msg>(mut v: ui.View<Msg>, t: Theme, x: f32, size: ui.Size) {
+    if x < -8.0 || x > size.w + 8.0 { return }
+    v.canvas_static("playhead", size) { mut c =>
+        let ink = ui.canvas.StrokeStyle { ink: t.primary, width: 9.0 }
+        c.line(ui.canvas.Pt.new(x, TIME_NUMBERS - 12.0), ui.canvas.Pt.new(x, TIME_NUMBERS - 5.0), ink)
+        let (low, tip) = (TIME_NUMBERS - 5.0, TIME_NUMBERS + 0.5)
+        c.tri_solid(ui.canvas.Pt.new(x - 4.5, low), ui.canvas.Pt.new(x + 4.5, low), ui.canvas.Pt.new(x, tip), t.primary, 0)
+        c.line(ui.canvas.Pt.new(x, low), ui.canvas.Pt.new(x, size.h), ui.canvas.StrokeStyle { ink: t.primary, width: 1.25 })
+    }
+    v.decorative()
+}

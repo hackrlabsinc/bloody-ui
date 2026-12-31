@@ -93,6 +93,9 @@ fn check_examples() {
     assert draws(gallery.samples.panel_section.State {}, { s, mut v => gallery.samples.panel_section.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.time_field.State {}, { s, mut v => gallery.samples.time_field.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.clip_timeline.State {}, { s, mut v => gallery.samples.clip_timeline.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.time_ruler.State {}, { s, mut v => gallery.samples.time_ruler.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.keyframe_timeline.State {}, { s, mut v => gallery.samples.keyframe_timeline.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.graph_editor.State {}, { s, mut v => gallery.samples.graph_editor.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.toolbar.State {}, { s, mut v => gallery.samples.toolbar.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.menu.State {}, { s, mut v => gallery.samples.menu.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.histogram.State {}, { s, mut v => gallery.samples.histogram.draw(s, mut v, t) }) > 0

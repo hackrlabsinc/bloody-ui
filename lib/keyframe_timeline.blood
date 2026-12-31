@@ -1,0 +1,412 @@
+/// Rows of bars and keyframes on a timeline, such as for layers and their animated properties. It draws
+/// only the rows and times in view, on one node, and changes nothing: what people do comes back as a
+/// `KeyframeAction`.
+namespace bloodyui
+
+/// The shape of one side of a keyframe, which says how the value gets there or leaves.
+@derive(Copy, Eq, Show)
+pub enum KeyMark {
+    /// A diamond.
+    Linear
+    /// An hourglass.
+    Ease
+    /// A square.
+    Hold
+    /// A circle.
+    Auto
+}
+
+@derive(Copy)
+pub struct TimelineKey {
+    pub id: u64
+    pub at: i64
+    pub before: KeyMark = .Linear
+    pub after: KeyMark = .Linear
+    pub is_chosen: bool = false
+}
+
+pub struct KeyframeBar {
+    pub from: i64
+    pub until: i64
+    pub color: ui.Color
+    pub label: str = ""
+    /// All of the content, which shows faintly around the bar and can be slipped below it.
+    pub content: Option<(i64, i64)> = .None
+    pub is_chosen: bool = false
+    pub is_locked: bool = false
+    pub marks: Vec<TimeRulerMarker> = []
+}
+
+/// A row with a bar, with keyframes, or with both.
+pub struct KeyframeRow {
+    pub id: u64
+    pub height: f32 = 22.0
+    pub bar: Option<KeyframeBar> = .None
+    /// Sorted by time.
+    pub keys: Vec<TimelineKey> = []
+    /// Small dots instead of shapes, for a closed group that has keyframes in it.
+    pub is_summary: bool = false
+    pub is_chosen: bool = false
+    /// Fainter, for a layer that is off.
+    pub is_muted: bool = false
+}
+
+pub struct KeyframeTimelineOptions {
+    pub label: str = "Timeline"
+    /// Where the first row starts, below the top of the view. Pass only the rows in view, and the height
+    /// of those before them minus the scroll offset.
+    pub top: f32 = 0.0
+    pub height: f32
+    pub playhead: Option<i64> = .None
+    /// The part to play, which shows as a lighter column.
+    pub range: Option<(i64, i64)> = .None
+    /// Where the content ends. What is after it is darker.
+    pub end: Option<i64> = .None
+    /// A line at a time that something snaps to.
+    pub snap: Option<i64> = .None
+    /// A line above the row at this height, where dragged rows would go.
+    pub drop_line: Option<f32> = .None
+}
+
+/// What is at a point of a `keyframe_timeline`.
+@derive(Copy, Eq, Show)
+pub enum KeyframeHit {
+    Empty
+    Row(u64)
+    Key { row: u64, key: u64 }
+    Bar(u64)
+    BarStart(u64)
+    BarEnd(u64)
+    /// The content outside of the bar.
+    Content(u64)
+}
+
+@derive(Copy)
+pub enum KeyframeEvent {
+    Press { hit: KeyframeHit, x: f32, y: f32, at: i64, mods: ui.Mods, clicks: u32 }
+    Drag { x: f32, y: f32, at: i64, mods: ui.Mods }
+    Release { mods: ui.Mods }
+    Cancel
+    Menu { hit: KeyframeHit, at: i64, x: f32, y: f32 }
+    Hover(KeyframeHit)
+    Wheel { x: f32, dx: f32, dy: f32, mods: ui.Mods }
+}
+
+@derive(Copy, Eq, Show)
+pub enum KeyframeAction {
+    /// The pointer went down. The app chooses what was hit, before a drag may move it. With `adds`, what
+    /// was chosen stays.
+    Press { hit: KeyframeHit, at: i64, adds: bool }
+    /// A click on something without a drag, for the app to leave only that chosen.
+    Click { hit: KeyframeHit, at: i64, adds: bool }
+    Open { hit: KeyframeHit, at: i64 }
+    /// What was hit moves by a time from where it was before the drag. `is_free` is true with Ctrl or
+    /// ⌘ held, to not snap. `is_stretched` is true with Alt held.
+    Move { hit: KeyframeHit, at: i64, by: i64, is_free: bool, is_stretched: bool, is_final: bool }
+    /// Everything goes back to before the drag.
+    Undo
+    /// A box from where the pointer went down. Heights are from the top of the first row.
+    Marquee { from: i64, until: i64, top: f32, bottom: f32, adds: bool, is_final: bool }
+    Menu { hit: KeyframeHit, at: i64, x: f32, y: f32 }
+    Scroll { dx: f32, dy: f32 }
+    Zoom { factor: f64, x: f32 }
+}
+
+@derive(Copy)
+priv struct KeyframePress { hit: KeyframeHit, x: f32, y: f32, at: i64, now_x: f32, now_y: f32, now: i64, adds: bool, has_moved: bool = false }
+
+/// What is held in a `keyframe_timeline`, which the app keeps.
+pub struct KeyframeTimelineState {
+    press: Option<KeyframePress> = .None
+    hovered: KeyframeHit = .Empty
+}
+
+/// How far the pointer goes before a click becomes a drag.
+priv const KEY_DRAG_START: f32 = 3.0
+
+pub fn KeyframeTimelineState.is_dragging(s: KeyframeTimelineState) -> bool { if s.press is .Some(press) { press.has_moved } else { false } }
+
+/// Applies `event`, and returns what it means. `top` is the one from the options.
+pub fn KeyframeTimelineState.update(mut s: KeyframeTimelineState, event: KeyframeEvent, top: f32) -> Option<KeyframeAction> {
+    match event {
+        .Press { hit, x, y, at, mods, clicks } => {
+            if clicks == 2 { s.press = .None; return .Some(.Open { hit, at }) }
+            let adds = mods.shift || mods.ctrl || mods.cmd
+            s.press = .Some(KeyframePress { hit, x, y, at, now_x: x, now_y: y, now: at, adds })
+            .Some(.Press { hit, at, adds })
+        }
+        .Drag { x, y, at, mods } => {
+            let .Some(press) = s.press else { return .None }
+            let has_moved = press.has_moved || std.f32.abs(x - press.x) >= KEY_DRAG_START || std.f32.abs(y - press.y) >= KEY_DRAG_START
+            let next = KeyframePress { now_x: x, now_y: y, now: at, has_moved, ..press }
+            s.press = .Some(next)
+            if has_moved { .Some(next.action(mods, top, false)) } else { .None }
+        }
+        .Release { mods } => {
+            let .Some(press) = s.press else { return .None }
+            s.press = .None
+            .Some(if press.has_moved { press.action(mods, top, true) } else { .Click { hit: press.hit, at: press.at, adds: press.adds } })
+        }
+        .Cancel => {
+            let has_moved = s.is_dragging()
+            s.press = .None
+            if has_moved { .Some(.Undo) } else { .None }
+        }
+        .Menu { hit, at, x, y } => .Some(.Menu { hit, at, x, y })
+        .Hover(hit) => { s.hovered = hit; .None }
+        .Wheel { x, dx, dy, mods } => .Some(key_wheel(x, dx, dy, mods))
+    }
+}
+
+priv fn key_wheel(x: f32, dx: f32, dy: f32, mods: ui.Mods) -> KeyframeAction {
+    if mods.opt || mods.ctrl || mods.cmd { return .Zoom { factor: std.f64.pow(1.0035, (-dy).to_f64()), x } }
+    if mods.shift && dx == 0.0 { .Scroll { dx: dy, dy: 0.0 } } else { .Scroll { dx, dy } }
+}
+
+priv fn KeyframePress.action(p: KeyframePress, mods: ui.Mods, top: f32, is_final: bool) -> KeyframeAction {
+    if p.hit is .Empty | .Row(_) {
+        let (from, until) = if p.now < p.at { (p.now, p.at) } else { (p.at, p.now) }
+        let (high, low) = if p.now_y < p.y { (p.now_y, p.y) } else { (p.y, p.now_y) }
+        return .Marquee { from, until, top: high - top, bottom: low - top, adds: p.adds, is_final }
+    }
+    .Move { hit: p.hit, at: p.at, by: p.now - p.at, is_free: mods.ctrl || mods.cmd, is_stretched: mods.opt, is_final }
+}
+
+/// Half of the width of a keyframe.
+priv const KEY_REACH: f32 = 5.0
+priv const BAR_EDGE: f32 = 5.0
+
+/// How many of `keys` are before `at`.
+fn keys_before(keys: [TimelineKey], at: i64) -> u64 {
+    let (low, high) = (0u64, keys.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if keys[middle].at < at { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+fn keyframe_hit(rows: [KeyframeRow], space: TimelineSpace, top: f32, x: f32, y: f32) -> KeyframeHit {
+    let start = top
+    for row in rows {
+        if y < start { return .Empty }
+        if y < start + row.height { return row.hit(space, x) }
+        start += row.height
+    }
+    .Empty
+}
+
+priv fn KeyframeRow.hit(row: KeyframeRow, space: TimelineSpace, x: f32) -> KeyframeHit {
+    if !row.is_summary {
+        // The closest one, also where they are dense.
+        let best: Option<u64> = .None
+        let least = KEY_REACH + 1.5
+        let i = keys_before(row.keys, space.ticks_at(x - least))
+        while i < row.keys.len() {
+            let away = std.f32.abs(space.x_of(row.keys[i].at) - x)
+            if space.x_of(row.keys[i].at) > x + KEY_REACH + 1.5 { break }
+            if away <= least { best = .Some(row.keys[i].id); least = away }
+            i += 1
+        }
+        if best is .Some(key) { return .Key { row: row.id, key } }
+    }
+    let .Some(bar) = row.bar else { return .Row(row.id) }
+    if bar.is_locked { return .Row(row.id) }
+    let (left, right) = (space.x_of(bar.from), space.x_of(bar.until))
+    let grip = if right - left < BAR_EDGE * 4.0 { (right - left) * 0.25 } else { BAR_EDGE }
+    if x >= left - 3.0 && x <= left + grip { return .BarStart(row.id) }
+    if x >= right - grip && x <= right + 3.0 { return .BarEnd(row.id) }
+    if x > left && x < right { return .Bar(row.id) }
+    if bar.content is .Some((from, until)) && x >= space.x_of(from) && x < space.x_of(until) { return .Content(row.id) }
+    .Row(row.id)
+}
+
+/// The rows of a timeline, as wide as `space` and as high as `options.height`. Put a `time_ruler`
+/// above it, and the names of the rows next to it.
+///
+/// A drag on a keyframe, a bar or an edge of one moves it, and one that starts elsewhere draws a box.
+/// The wheel scrolls, with Shift through time, and with Ctrl, ⌘ or Alt it zooms at the pointer.
+pub fn keyframe_timeline<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, rows: [KeyframeRow], space: TimelineSpace, options: KeyframeTimelineOptions, s: KeyframeTimelineState, send: (KeyframeEvent) -> Msg,
+) {
+    let look = v.style(ui.Style { bg: .Some(t.background), clip_children: true })
+    let size = ui.Size { w: space.width, h: options.height }
+    let (wide, high) = (ui.Sizing.Fixed { pt: size.w }, ui.Sizing.Fixed { pt: size.h })
+    v.stack(key, ui.Box { style: look, w: wide, h: high }) { mut v =>
+        if size.w > 0.0 && size.h > 0.0 && space.ticks_per_point > 0.0 {
+            let scale = measured_scale(mut v)
+            v.stack("rows", ui.Box { w: wide, h: high }) { mut v => paint_rows(mut v, t, rows, space, options, scale) }
+            v.decorative()
+            draw_keys(mut v, t, rows, space, options, size)
+            v.stack("over", ui.Box { w: wide, h: high }) { mut v => paint_over(mut v, t, space, options, s) }
+            v.decorative()
+        }
+        let hit = if s.press is .Some(press) { press.hit } else { s.hovered }
+        mark_cursor(mut v, match hit { .BarStart(_) | .BarEnd(_) => .Resize, .Content(_) => .Grab, .Key { .. } => .Pointer, _ => .Default }, s.press is .Some(_))
+    }
+    v.describe_label(options.label)
+    v.on_input_masked(ui.InputMask.pointer().with(.Wheel)) { move event =>
+        let (x, y, at) = (event.x, event.y, space.ticks_at(event.x))
+        let is_held = s.press is .Some(_)
+        match event.kind {
+            .Down { button: .Left, clicks } => .Send(send(.Press { hit: keyframe_hit(rows, space, options.top, x, y), x, y, at, mods: event.mods, clicks }))
+            .Down { button: .Right, .. } => .Send(send(.Menu { hit: keyframe_hit(rows, space, options.top, x, y), at, x: event.rect.x + x, y: event.rect.y + y }))
+            .Move => {
+                if is_held { return .Send(send(.Drag { x, y, at, mods: event.mods })) }
+                let hit = keyframe_hit(rows, space, options.top, x, y)
+                if hit == s.hovered { .Pass } else { .Send(send(.Hover(hit))) }
+            }
+            .Up { .. } => if is_held { .Send(send(.Release { mods: event.mods })) } else { .Pass }
+            .Cancel => if is_held { .Send(send(.Cancel)) } else { .Pass }
+            .Leave => if s.hovered == .Empty { .Pass } else { .Send(send(.Hover(.Empty))) }
+            .Wheel { dx, dy, .. } => .Send(send(.Wheel { x, dx, dy, mods: event.mods }))
+            _ => .Pass
+        }
+    }
+}
+
+priv fn paint_area<Msg>(mut v: ui.View<Msg>, at: ui.Rect, fill: ui.Color, radius: f32 = 0.0) {
+    if at.w > 0.0 && at.h > 0.0 { let _ = v.paint_rect(ui.PaintRect { at, fill, radius }) }
+}
+
+priv fn paint_rows<Msg>(mut v: ui.View<Msg>, t: Theme, rows: [KeyframeRow], space: TimelineSpace, o: KeyframeTimelineOptions, scale: f32) {
+    let width = space.width
+    let hair = 1.0 / scale
+    if o.range is .Some((from, until)) {
+        let (left, right) = (clamp_f32(space.x_of(from), 0.0, width), clamp_f32(space.x_of(until), 0.0, width))
+        paint_area(mut v, ui.Rect { x: left, y: 0.0, w: right - left, h: o.height }, t.card)
+    }
+    let top = o.top
+    for row in rows {
+        let bottom = top + row.height
+        if bottom < 0.0 { top = bottom; continue }
+        if top > o.height { break }
+        if row.is_chosen { paint_area(mut v, ui.Rect { x: 0.0, y: top, w: width, h: row.height }, t.brand.with_alpha(0.22)) }
+        paint_area(mut v, ui.Rect { x: 0.0, y: bottom - hair, w: width, h: hair }, t.border.with_alpha(t.border.a * 0.6))
+        if row.bar is .Some(bar) { paint_key_bar(mut v, t, bar, space, top, row.height, row.is_muted) }
+        top = bottom
+    }
+    if o.end is .Some(end) {
+        let x = clamp_f32(space.x_of(end), 0.0, width)
+        paint_area(mut v, ui.Rect { x, y: 0.0, w: width - x, h: o.height }, t.background.with_alpha(0.6))
+    }
+}
+
+priv fn paint_key_bar<Msg>(mut v: ui.View<Msg>, t: Theme, bar: KeyframeBar, space: TimelineSpace, top: f32, height: f32, is_muted: bool) {
+    let width = space.width
+    let strength: f32 = if is_muted { 0.4 } else { 1.0 }
+    let (y, h) = (top + 2.0, height - 4.0)
+    let (left, right) = (clamp_f32(space.x_of(bar.from), -12.0, width + 12.0), clamp_f32(space.x_of(bar.until), -12.0, width + 12.0))
+    if bar.content is .Some((from, until)) {
+        let (start, end) = (clamp_f32(space.x_of(from), -12.0, width + 12.0), clamp_f32(space.x_of(until), -12.0, width + 12.0))
+        paint_area(mut v, ui.Rect { x: start, y, w: end - start, h }, bar.color.with_alpha(0.16 * strength), 3.0)
+    }
+    if right <= left { return }
+    let thick = if right - left < 1.0 { 1.0 } else { right - left }
+    let fill = bar.color.with_alpha((if bar.is_chosen { 0.95 } else { 0.62 }) * strength)
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: left, y, w: thick, h }, fill, radius: 3.0
+        border_w: if bar.is_chosen { 1.0 } else { 0.0 }, border_color: t.foreground.with_alpha(0.55)
+    })
+    for mark in bar.marks {
+        let x = space.x_of(mark.from)
+        if x < -6.0 || x > width + 6.0 { continue }
+        let until = clamp_f32(space.x_of(if mark.until > mark.from { mark.until } else { mark.from }), x, width + 12.0)
+        paint_area(mut v, ui.Rect { x: x - 2.0, y: top + 2.0, w: until - x + 4.0, h: 5.0 }, mark.color, 1.5)
+    }
+    let start = if left < 0.0 { 0.0f32 } else { left }
+    let room = (if right > width { width } else { right }) - start - 12.0
+    if !bar.label.is_empty() && room > 18.0 {
+        // The dark text of a light bar, and the light one of a dark bar.
+        let light = bar.color.r * 0.2126 + bar.color.g * 0.7152 + bar.color.b * 0.0722
+        let ink = if light > 0.3 { ui.Color.from_rgb(0x101014, 0.92 * strength) } else { ui.Color.from_rgb(0xFFFFFF, 0.92 * strength) }
+        let font = ui.Font { size_pt: 11.0 }
+        if v.measure_text(bar.label, font) <= room { let _ = v.paint_text(bar.label, ui.PaintText { at: ui.Rect { x: start + 7.0, y: top + (height - 14.0) * 0.5, w: room + 4.0, h: 14.0 }, color: ink, font }) }
+    }
+}
+
+/// A canvas has room for 128 triangles, and a keyframe takes up to 2 and two lines.
+priv const KEYS_EACH: u64 = 60
+
+@derive(Copy)
+priv struct PlacedKey { x: f32, y: f32, before: KeyMark, after: KeyMark, ink: ui.Color, is_dot: bool }
+
+priv fn draw_keys<Msg>(mut v: ui.View<Msg>, t: Theme, rows: [KeyframeRow], space: TimelineSpace, o: KeyframeTimelineOptions, size: ui.Size) {
+    let placed: Vec<PlacedKey> = []
+    let top = o.top
+    let (first, last) = (space.ticks_at(-KEY_REACH), space.ticks_at(space.width + KEY_REACH))
+    for row in rows {
+        let y = top + row.height * 0.5
+        top += row.height
+        if y < -KEY_REACH { continue }
+        if y > o.height + KEY_REACH { break }
+        // Keyframes on the same point of the screen are drawn once, or a long recording would take long.
+        let previous: f32 = -100.0
+        for i in keys_before(row.keys, first)..row.keys.len() {
+            let mark = row.keys[i]
+            if mark.at > last { break }
+            let x = std.f32.round(space.x_of(mark.at) * 2.0) * 0.5
+            if x - previous < 1.0 && !mark.is_chosen { continue }
+            previous = x
+            let ink = if mark.is_chosen { t.primary } else { t.muted_foreground.with_alpha(if row.is_muted { 0.45 } else { 1.0 }) }
+            placed.push(PlacedKey { x, y, before: mark.before, after: mark.after, ink, is_dot: row.is_summary })
+        }
+    }
+    for group in 0..(placed.len() + KEYS_EACH - 1) / KEYS_EACH {
+        v.canvas_static("keys-${group}", size) { mut c =>
+            for i in group * KEYS_EACH..(group + 1) * KEYS_EACH { if i < placed.len() { draw_key(mut c, placed[i]) } }
+        }
+        v.decorative()
+    }
+}
+
+priv fn draw_key(mut c: ui.canvas.Ctx, p: PlacedKey) {
+    let middle = ui.canvas.Pt.new(p.x, p.y)
+    if p.is_dot { c.line(middle, middle, ui.canvas.StrokeStyle { ink: p.ink, width: 4.0 }); return }
+    draw_key_mark(mut c, middle, p.before, p.after, p.ink)
+}
+
+/// The shape of a keyframe, around `middle`.
+fn draw_key_mark(mut c: ui.canvas.Ctx, middle: ui.canvas.Pt, before: KeyMark, after: KeyMark, ink: ui.Color) {
+    if before == after {
+        match before {
+            // A line that is as thick as it is long is a square, also when it is at an angle.
+            .Linear => {
+                let half: f32 = KEY_REACH * 0.5
+                c.line(middle.translate(-half, -half), middle.translate(half, half), ui.canvas.StrokeStyle { ink, width: KEY_REACH * 1.41421356 })
+            }
+            .Hold => c.line(middle.translate(-4.0, 0.0), middle.translate(4.0, 0.0), ui.canvas.StrokeStyle { ink, width: 8.0 })
+            .Auto => c.line(middle, middle, ui.canvas.StrokeStyle { ink, width: 9.0, caps: 1 })
+            .Ease => { draw_key_half(mut c, middle, .Ease, -1.0, ink); draw_key_half(mut c, middle, .Ease, 1.0, ink) }
+        }
+        return
+    }
+    draw_key_half(mut c, middle, before, -1.0, ink)
+    draw_key_half(mut c, middle, after, 1.0, ink)
+}
+
+/// The left half of a shape for a `side` of -1, or the right one for 1.
+priv fn draw_key_half(mut c: ui.canvas.Ctx, middle: ui.canvas.Pt, mark: KeyMark, side: f32, ink: ui.Color) {
+    match mark {
+        .Linear => c.tri_solid(middle.translate(0.0, -KEY_REACH), middle.translate(0.0, KEY_REACH), middle.translate(side * KEY_REACH, 0.0), ink, 0)
+        .Ease => {
+            c.tri_solid(middle.translate(side * 4.5, -4.5), middle.translate(side * 4.5, 4.5), middle.translate(-side * 0.5, 0.0), ink, 0)
+        }
+        .Hold => c.line(middle, middle.translate(side * 4.0, 0.0), ui.canvas.StrokeStyle { ink, width: 8.0 })
+        .Auto => c.arc(middle, 2.25, if side > 0.0 { -std.f32.PI * 0.5 } else { std.f32.PI * 0.5 }, std.f32.PI, ui.canvas.StrokeStyle { ink, width: 4.5 })
+    }
+}
+
+priv fn paint_over<Msg>(mut v: ui.View<Msg>, t: Theme, space: TimelineSpace, o: KeyframeTimelineOptions, s: KeyframeTimelineState) {
+    if o.snap is .Some(at) { paint_area(mut v, ui.Rect { x: space.x_of(at) - 0.5, y: 0.0, w: 1.0, h: o.height }, t.warning) }
+    if o.drop_line is .Some(y) { paint_area(mut v, ui.Rect { x: 0.0, y: o.top + y - 1.0, w: space.width, h: 2.0 }, t.primary) }
+    if o.playhead is .Some(at) {
+        let x = space.x_of(at)
+        if x >= -2.0 && x <= space.width + 2.0 { paint_area(mut v, ui.Rect { x: x - 0.625, y: 0.0, w: 1.25, h: o.height }, t.primary) }
+    }
+    if s.press is .Some(press) && press.has_moved && (press.hit is .Empty | .Row(_)) {
+        let (left, right) = if press.now_x < press.x { (press.now_x, press.x) } else { (press.x, press.now_x) }
+        let (high, low) = if press.now_y < press.y { (press.now_y, press.y) } else { (press.y, press.now_y) }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left, y: high, w: right - left, h: low - high }, fill: t.primary.with_alpha(0.12), radius: 2.0, border_w: 1.0, border_color: t.primary.with_alpha(0.7) })
+    }
+}

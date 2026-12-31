@@ -1,0 +1,35 @@
+namespace gallery.samples.keyframe_timeline
+
+pub struct State {
+    space: bloodyui.TimelineSpace = bloodyui.TimelineSpace { width: 560.0 }
+    /// The start of the layer, and where it was before the drag.
+    start: i64 = 80
+    before: i64 = 80
+    timeline: bloodyui.KeyframeTimelineState = bloodyui.KeyframeTimelineState {}
+}
+
+@derive(Copy)
+pub enum Msg { Timeline(bloodyui.KeyframeEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let bar = bloodyui.KeyframeBar { from: s.start, until: s.start + 300, color: ui.Color.from_rgb(0x8794E6, 1.0), label: "Title" }
+    let rows = [
+        bloodyui.KeyframeRow { id: 1, bar: .Some(move bar) }
+        bloodyui.KeyframeRow { id: 2, keys: [bloodyui.TimelineKey { id: 1, at: s.start + 20 }, bloodyui.TimelineKey { id: 2, at: s.start + 160, before: .Ease }] }
+    ]
+    bloodyui.keyframe_timeline(mut v, t, "timeline", rows, s.space, bloodyui.KeyframeTimelineOptions { height: 44.0 }, s.timeline) { event => .Timeline(event) }
+}
+
+pub fn on(mut s: State, msg: Msg) {
+    match msg {
+        .Timeline(event) => match s.timeline.update(event, 0.0) {
+            .Some(.Press { .. }) => s.before = s.start
+            // Add an undo step when it `is_final`.
+            .Some(.Move { hit: .Bar(_), by, .. }) => s.start = s.before + by
+            .Some(.Undo) => s.start = s.before
+            .Some(.Scroll { dx, .. }) => s.space = s.space.scrolled(dx)
+            .Some(.Zoom { factor, x }) => s.space = s.space.zoomed(factor, x)
+            _ => ()
+        }
+    }
+}

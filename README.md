@@ -244,6 +244,22 @@ Dialogs and the command menu blur the page behind them. For your own floating su
 
 `dialog_with` takes a width and a height, for dialogs larger than a question.
 
+## Timelines and keyframes
+
+`time_ruler`, `keyframe_timeline` and `graph_editor` go below each other with one `TimelineSpace`, which says which times are in view. Times are whole ticks of any length, `scrolled` and `zoomed` move the view, and `within` keeps it in the content. All three only report what people do, as actions with times from before the drag. The app rounds them to frames, snaps them, and adds an undo step for one that `is_final`.
+
+`time_ruler` counts in timecode, frames or seconds for any rate, such as 30000 in 1001 with drop-frame. It has a playhead, a range with handles, markers, and bars for parts that are ready to play:
+
+```blood
+bloodyui.time_ruler(mut v, t, "ruler", s.space, bloodyui.TimeRulerOptions { frames: 24, playhead: .Some(s.playhead) }, s.ruler) { event => .Ruler(event) }
+
+.Ruler(event) => if s.ruler.update(event) is .Some(.Scrub { at, .. }) { s.playhead = at }
+```
+
+`keyframe_timeline` draws rows with a bar, with keyframes, or with both. A drag moves a bar, its edges or keyframes, and one that starts elsewhere draws a box. Pass only the rows in view. `KeyMark` sets the shape of each side of a keyframe. The names of the rows are up to the app.
+
+`graph_editor` shows curves of values over time, with keyframes and their handles. Make the curves with `graph_points`, which takes a function from a time to a value and leaves out what is straight. `GraphSpace.showing` fits values into the view.
+
 ## Scrolling
 
 `scroll_area` adds a scrollbar that floats over the content, and fades the content out at an edge that hides more of it. The fade takes its color from the nearest background around the area.

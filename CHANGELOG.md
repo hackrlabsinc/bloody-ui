@@ -4,6 +4,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
+### Added
+
+- `time_ruler`, a ruler for timelines in timecode, frames or seconds, with a playhead, a range, markers and colored bars.
+- `keyframe_timeline`, rows with bars and keyframes that can be moved and trimmed, such as for layers and their animated properties.
+- `graph_editor`, curves of values over time with keyframes and handles. `graph_points` makes the curves.
+- `TimelineSpace.zoomed`, `scrolled`, `showing` and `within`, to change which part of a timeline is in view.
+
 ## [1.8.0] - 2026-12-31
 
 ### Added
@@ -156,7 +165,8 @@ First release, for Blood 0.0.26.
 - A host that runs an app in the browser, with WebGPU or WebGL2.
 - A gallery of every component with example code, also at [bloodyui.com](https://bloodyui.com).
 
-[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.6.0...v1.6.1

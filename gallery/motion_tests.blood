@@ -1,0 +1,30 @@
+namespace gallery
+
+test "keyframes, bars and handles move on their pages" {
+    let s = State {}
+    let scene = open_page(mut s, .KeyframeTimeline)
+    let .Some(rows) = scene.rect_of(on_page(.KeyframeTimeline, ["Bars and keyframes", "preview", "timeline"])) else { assert false; return }
+    let x = rows.x + s.motion.space.x_of(s.motion.keys[1].at)
+    send(mut scene, mut s, .Down { x, y: rows.y + 33.0 })
+    send(mut scene, mut s, .Move { x: x + 59.0, y: rows.y + 33.0 })
+    send(mut scene, mut s, .Up { x: x + 59.0, y: rows.y + 33.0 })
+    // Half a second, in whole frames.
+    assert s.motion.keys[1].at == 5 * MOTION_SECOND / 2 && s.motion.chosen == [2]
+    let scene = open_page(mut s, .GraphEditor)
+    let .Some(graph) = scene.rect_of(on_page(.GraphEditor, ["Values over time", "preview", "graph"])) else { assert false; return }
+    let (from, y) = (graph.x + s.motion.space.x_of(s.motion.keys[1].at + (s.motion.keys[2].at - s.motion.keys[1].at) / 3), graph.y + s.motion.graph.y_of(100.0))
+    send(mut scene, mut s, .Down { x: from, y })
+    send(mut scene, mut s, .Move { x: from, y: y + 20.0 })
+    send(mut scene, mut s, .Up { x: from, y: y + 20.0 })
+    assert std.f64.abs(s.motion.keys[1].rise + 13.0) < 0.01
+}
+
+test "the playhead goes where the ruler is pressed" {
+    let s = State {}
+    let scene = open_page(mut s, .TimeRuler)
+    let .Some(ruler) = scene.rect_of(on_page(.TimeRuler, ["Playhead, range and markers", "preview", "ruler"])) else { assert false; return }
+    let (x, y) = (ruler.x + s.motion.space.x_of(3 * MOTION_SECOND / 2), ruler.y + 15.0)
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Up { x, y })
+    assert s.motion.playhead == 3 * MOTION_SECOND / 2
+}
