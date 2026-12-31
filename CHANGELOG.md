@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A `clip_timeline` keeps its zoom and place when an edit makes its clips shorter.
+
 ## [1.10.0] - 2026-12-31
 
 ### Added

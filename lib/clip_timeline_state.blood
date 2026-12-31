@@ -13,6 +13,9 @@ struct TimelineView {
     up: f32 = 0.0
     down: f32 = 0.0
     playhead: i64 = 0
+    /// The zoom and the last time in view of the last frame. They stay allowed when the clips get shorter.
+    widest: f64 = 0.0
+    end: f64 = 0.0
 }
 
 /// What the pointer went down on.
@@ -93,7 +96,7 @@ pub fn ClipTimelineState.show(mut s: ClipTimelineState, from: i64, to: i64) {
 }
 
 /// Shows everything, in the next frame.
-pub fn ClipTimelineState.show_all(mut s: ClipTimelineState) { s.view.set(TimelineView { ticks_per_point: 0.0, ..s.view.get() }) }
+pub fn ClipTimelineState.show_all(mut s: ClipTimelineState) { s.view.set(TimelineView { ticks_per_point: 0.0, widest: 0.0, end: 0.0, ..s.view.get() }) }
 
 /// Scrolls as little as it takes to bring a time into view, with some room around it.
 pub fn ClipTimelineState.scroll_to(mut s: ClipTimelineState, at: i64) {
@@ -174,15 +177,18 @@ fn TimelineLayout.of(tracks: [TimelineTrack], o: ClipTimelineOptions, s: ClipTim
         TimelineHalf { top: below_top, height: below_room, start: below_top - down, content: below },
     )
     let points = most64((width - header).to_f64(), 1.0)
-    let extent = most64(timeline_end(tracks).to_f64() * 1.15, LEAST_SECONDS * o.ticks_per_second.to_f64())
-    let most = extent / points
+    let needed = most64(timeline_end(tracks).to_f64() * 1.15, LEAST_SECONDS * o.ticks_per_second.to_f64())
+    // An edit that makes the clips shorter doesn't move the view.
+    let extent = most64(needed, view.end)
+    let most = most64(needed / points, view.widest)
     let closest = if o.min_ticks_per_point > 0.0 { o.min_ticks_per_point } else { o.ticks_per_second.to_f64() / 7200.0 }
     let ticks_per_point = if view.ticks_per_point <= 0.0 { most } else { least64(most64(view.ticks_per_point, closest), most) }
+    let extent = most64(extent, points * ticks_per_point)
     let left = most64(least64(view.left, extent - points * ticks_per_point), 0.0)
     let space = TimelineSpace { left, ticks_per_point, width: positive(width - header) }
     (
         TimelineLayout { width, height, header, ruler: o.ruler_height, space, above: halves.0, below: halves.1, has_divider, extent },
-        TimelineView { left, ticks_per_point, up, down, ..view },
+        TimelineView { left, ticks_per_point, up, down, widest: ticks_per_point, end: left + points * ticks_per_point, ..view },
     )
 }
 
