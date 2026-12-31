@@ -1,0 +1,50 @@
+namespace gallery
+
+test "a fader is dragged, reset and nudged" {
+    let s = State {}
+    let scene = open_measured(mut s, .Fader)
+    let fader = on_page(.Fader, ["Mixer", "preview", "strips", "Score", "levels", "volume"])
+    let .Some(rect) = scene.rect_of(fader) else { assert false; return }
+    let room = rect.h - 14.0
+    let (x, y) = (rect.x + rect.w - 14.0, rect.y + 7.0 + (1.0 - bloodyui.LevelScale.fader().share_of(-6.0)) * room)
+    send(mut scene, mut s, .Down { x, y })
+    assert s.mixer.volumes[3] == -6.0
+    send(mut scene, mut s, .Move { x, y: y + 40.0 })
+    let dragged = s.mixer.volumes[3]
+    assert dragged < -7.0
+    send(mut scene, mut s, .Move { x, y })
+    assert s.mixer.volumes[3] == -6.0
+    send(mut scene, mut s, .Up { x, y })
+    press_key(mut scene, mut s, .Delete, ui.Mods {})
+    assert s.mixer.volumes[3] == 0.0
+    press_key(mut scene, mut s, .Down, ui.Mods {})
+    assert s.mixer.volumes[3] == -1.0
+    press_key(mut scene, mut s, .Up, ui.Mods { shift: true })
+    press_key(mut scene, mut s, .Up, ui.Mods { shift: true })
+    assert s.mixer.volumes[3] == -0.8
+    scene.input_with(mut s, .Wheel { x, y, dx: 0.0, dy: -50.0 }, draw, on)
+    assert std.f32.abs(s.mixer.volumes[3] - 0.2) < 0.001
+    press_key(mut scene, mut s, .Home, ui.Mods {})
+    assert s.mixer.volumes[3] == bloodyui.SILENCE
+}
+
+test "a knob turns up and to the right, and a double-click resets it" {
+    let s = State {}
+    let scene = open_measured(mut s, .Knob)
+    let (x, y) = middle_of(scene, on_page(.Knob, ["Pan", "preview", "pan-0", "knob"]))
+    send(mut scene, mut s, .Down { x, y })
+    assert bloodyui.cursor(scene) == .ResizeRow
+    send(mut scene, mut s, .Move { x: x + 9.0, y: y - 9.0 })
+    send(mut scene, mut s, .Up { x: x + 9.0, y: y - 9.0 })
+    assert s.mixer.pans[0] == 20.0
+    double_click(mut scene, mut s, x, y)
+    assert s.mixer.pans[0] == 0.0
+}
+
+test "a click on a meter turns off its lights" {
+    let s = State {}
+    for i in 0..s.mixer.meters.len() { s.mixer.meters[i].feed([1.0, 1.0], 0.01) }
+    let scene = open_measured(mut s, .LevelMeter)
+    click(mut scene, mut s, on_page(.LevelMeter, ["Vertical", "preview", "meters", "gradient"]))
+    assert !s.mixer.meters[5].channels[0].is_clipped && s.mixer.meters[0].channels[0].is_clipped
+}

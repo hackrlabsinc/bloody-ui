@@ -1,0 +1,22 @@
+namespace gallery.samples.level_meter
+
+pub struct State { meter: bloodyui.LevelMeterState = bloodyui.LevelMeterState {} }
+
+pub enum Msg {
+    /// The loudest sample of both channels since the last frame, and how long ago that was.
+    Played { left: f32, right: f32, seconds: f32 }
+    Clear
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("meter", ui.Box { w: .Hug, h: .Fixed { pt: 200.0 } }) { mut v =>
+        bloodyui.level_meter(mut v, t, "level", "Level", s.meter, bloodyui.LevelMeterOptions {}, .Clear)
+    }
+}
+
+pub fn on(mut s: State, msg: Msg, mut _: ui.Cmds<Msg>) {
+    match msg {
+        .Played { left, right, seconds } => s.meter.feed([bloodyui.decibels(left), bloodyui.decibels(right)], seconds)
+        .Clear => s.meter.clear()
+    }
+}

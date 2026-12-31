@@ -1,0 +1,185 @@
+/// Bars that show how loud each channel of a sound is, for mixers and players.
+namespace bloodyui
+
+/// How the bars of a `level_meter` are colored. All three use `success`, `warning` and `destructive`.
+@derive(Copy, Eq, Show)
+pub enum MeterLook {
+    /// The colors go into each other.
+    Gradient
+    /// Each part of the scale has its own color.
+    Zones
+    /// The whole bar has the color of its end.
+    Plain
+}
+
+/// A line across the bars of a `level_meter`, such as at the loudness that a broadcaster wants.
+@derive(Copy)
+pub struct MeterTarget { pub at: f32, pub color: ui.Color }
+
+/// Levels are in decibels.
+pub struct LevelMeterOptions {
+    pub scale: LevelScale = LevelScale.meter()
+    /// The numbers next to the bars, from the loudest on. Those without room are left out.
+    pub marks: Vec<f32> = [0.0, -6.0, -12.0, -18.0, -24.0, -30.0, -40.0, -50.0, -60.0]
+    pub has_numbers: bool = true
+    pub targets: Vec<MeterTarget> = []
+    pub is_horizontal: bool = false
+    pub look: MeterLook = .Gradient
+    /// Where the bars turn yellow, and red.
+    pub warns_at: f32 = -12.0
+    pub alarms_at: f32 = -3.0
+    pub bar_width: f32 = 6.0
+}
+
+/// What one bar shows.
+@derive(Copy)
+pub struct MeterChannel {
+    pub level: f32 = SILENCE
+    /// The loudest level of the last moments, which shows as a line.
+    pub peak: f32 = SILENCE
+    /// Whether it was too loud since someone last clicked the meter.
+    pub is_clipped: bool = false
+    /// For how many more seconds the line stays.
+    hold: f32 = 0.0
+}
+
+/// The bars of a `level_meter`, which fall slowly when it gets quiet.
+pub struct LevelMeterState {
+    pub channels: Vec<MeterChannel> = []
+    /// How many decibels a bar and its line fall in a second.
+    pub fall: f32 = 24.0
+    /// How many seconds the line stays before it falls.
+    pub hold: f32 = 1.5
+    /// The level that turns on the light at the end of a bar.
+    pub clips_at: f32 = 0.0
+}
+
+/// Takes the loudest level of each channel in the last `seconds`. Call it for every frame, with
+/// `SILENCE` while nothing plays, until `is_resting`.
+pub fn LevelMeterState.feed(mut s: LevelMeterState, levels: [f32], seconds: f32) {
+    while s.channels.len() < levels.len() { s.channels.push(MeterChannel {}) }
+    s.channels.truncate(levels.len())
+    let fall = s.fall * seconds
+    for i in 0..levels.len() {
+        let c = s.channels[i]
+        let level = levels[i]
+        if level >= s.clips_at { c.is_clipped = true }
+        c.level = louder(level, c.level - fall)
+        if level >= c.peak { c.peak = level; c.hold = s.hold } else if c.hold > 0.0 { c.hold -= seconds } else { c.peak = louder(c.level, c.peak - fall) }
+        s.channels[i] = c
+    }
+}
+
+priv fn louder(a: f32, b: f32) -> f32 { if a > b { a } else if b > SILENCE { b } else { SILENCE } }
+
+/// Whether all bars are down, so that the app can stop drawing frames.
+pub fn LevelMeterState.is_resting(s: LevelMeterState) -> bool {
+    for c in s.channels { if c.level > SILENCE || c.peak > SILENCE { return false } }
+    true
+}
+
+/// Turns off the lights and forgets the lines, for a click on the meter.
+pub fn LevelMeterState.clear(mut s: LevelMeterState) {
+    for i in 0..s.channels.len() { s.channels[i] = MeterChannel { level: s.channels[i].level, peak: s.channels[i].level } }
+}
+
+priv const METER_GAP: f32 = 2.0
+/// The room for a light and the gap next to it.
+priv const METER_LIGHT: f32 = 4.0
+priv const METER_NUMBERS: f32 = 22.0
+priv const METER_NUMBERS_BELOW: f32 = 14.0
+/// How long one step of a gradient is.
+priv const METER_STEP: f32 = 3.0
+
+/// Shows `s` as bars that fill the height of their parent, or its width if they are horizontal. A
+/// click sends `on_clear`, for `LevelMeterState.clear`. `label` names it for screen readers.
+pub fn level_meter<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, key: str, label: str, s: LevelMeterState, options: LevelMeterOptions, move on_clear: Msg) {
+    let count = s.channels.len().to_f32()
+    let bars = positive(count * (options.bar_width + METER_GAP) - METER_GAP)
+    let numbers = if !options.has_numbers { 0.0 } else if options.is_horizontal { METER_NUMBERS_BELOW } else { METER_NUMBERS }
+    let across = ui.Sizing.Fixed { pt: bars + numbers }
+    let look = v.style(ui.Style { radius: 2.0, focus_for: v.scope_id().child(key) })
+    v.stack(key, if options.is_horizontal { ui.Box { style: look, h: across } } else { ui.Box { style: look, w: across, h: .Fill } }) { mut v =>
+        let rect = measured_rect(mut v)
+        let pen = MeterPen { length: if options.is_horizontal { rect.w } else { rect.h }, is_horizontal: options.is_horizontal }
+        v.stack("bars", ui.Box { h: .Fill }) { mut v =>
+            if pen.room() > 0.0 {
+                for i in 0..s.channels.len() { pen.paint_channel(mut v, t, options, s.channels[i], i.to_f32() * (options.bar_width + METER_GAP)) }
+                for target in options.targets {
+                    let at = options.scale.share_of(target.at) * pen.room()
+                    paint_box(mut v, ui.PaintRect { at: pen.box(at - 1.0, at + 1.0, -1.0, bars + 2.0), fill: target.color })
+                }
+                if options.has_numbers {
+                    paint_level_numbers(mut v, t, options.scale, options.marks, if options.is_horizontal { 0.0 } else { METER_LIGHT }, pen.room(), if options.is_horizontal { bars + 3.0 } else { bars }, METER_NUMBERS, options.is_horizontal)
+                }
+            }
+            v.spacer("end", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+        }
+        v.decorative()
+    }
+    v.describe_label(label)
+    v.describe(0, meter_text(s))
+    v.on_click(move on_clear)
+}
+
+/// The loudest channel in words.
+priv fn meter_text(s: LevelMeterState) -> str {
+    let loudest = SILENCE
+    let is_clipped = false
+    for c in s.channels {
+        if c.level > loudest { loudest = c.level }
+        if c.is_clipped { is_clipped = true }
+    }
+    let shown = format_level(loudest, 0)
+    if is_clipped { "${shown} dB, too loud" } else { "${shown} dB" }
+}
+
+/// Turns lengths along the bars into boxes.
+@derive(Copy)
+priv struct MeterPen { length: f32, is_horizontal: bool }
+
+/// How long the bars are without their lights.
+priv fn MeterPen.room(p: MeterPen) -> f32 { positive(p.length - METER_LIGHT) }
+
+/// From one place along the bars to another, where 0 is the quiet end.
+priv fn MeterPen.box(p: MeterPen, from: f32, to: f32, across: f32, width: f32) -> ui.Rect {
+    if p.is_horizontal { ui.Rect { x: from, y: across, w: to - from, h: width } } else { ui.Rect { x: across, y: p.length - to, w: width, h: to - from } }
+}
+
+priv fn MeterPen.paint_channel<Msg>(p: MeterPen, mut v: ui.View<Msg>, t: Theme, o: LevelMeterOptions, c: MeterChannel, across: f32) {
+    let room = p.room()
+    let width = o.bar_width
+    paint_box(mut v, ui.PaintRect { at: p.box(0.0, room, across, width), fill: t.input, radius: 1.0 })
+    paint_box(mut v, ui.PaintRect { at: p.box(p.length - METER_LIGHT + 1.0, p.length, across, width), fill: if c.is_clipped { t.destructive } else { t.input }, radius: 1.0 })
+    let end = o.scale.share_of(c.level) * room
+    if end > 0.0 { p.paint_bar(mut v, t, o, c.level, end, across) }
+    let line = o.scale.share_of(c.peak) * room
+    if line > 2.0 { paint_box(mut v, ui.PaintRect { at: p.box(line - 1.5, line, across, width), fill: o.color_at(t, c.peak) }) }
+}
+
+priv fn MeterPen.paint_bar<Msg>(p: MeterPen, mut v: ui.View<Msg>, t: Theme, o: LevelMeterOptions, level: f32, end: f32, across: f32) {
+    let (room, width) = (p.room(), o.bar_width)
+    if o.look == .Plain { paint_box(mut v, ui.PaintRect { at: p.box(0.0, end, across, width), fill: o.color_at(t, level), radius: 1.0 }); return }
+    let (warns, alarms) = (o.scale.share_of(o.warns_at) * room, o.scale.share_of(o.alarms_at) * room)
+    if o.look == .Zones {
+        for (from, to, ink) in [(0.0f32, warns, t.success), (warns, alarms, t.warning), (alarms, room, t.destructive)] {
+            if end > from { paint_box(mut v, ui.PaintRect { at: p.box(from, least(end, to), across, width), fill: ink }) }
+        }
+        return
+    }
+    // Only the part where the color changes takes many boxes.
+    let from = warns * 0.6
+    paint_box(mut v, ui.PaintRect { at: p.box(0.0, least(end, from), across, width), fill: t.success })
+    let at = from
+    while at < end {
+        let next = least(at + METER_STEP, end)
+        let middle = at + METER_STEP * 0.5
+        let ink = if middle < warns { blend(t.success, t.warning, (middle - from) / (warns - from)) } else { blend(t.warning, t.destructive, ui.clamp01((middle - warns) / positive(alarms - warns))) }
+        paint_box(mut v, ui.PaintRect { at: p.box(at, next, across, width), fill: ink })
+        at = next
+    }
+}
+
+priv fn LevelMeterOptions.color_at(o: LevelMeterOptions, t: Theme, level: f32) -> ui.Color {
+    if level >= o.alarms_at { t.destructive } else if level >= o.warns_at { t.warning } else { t.success }
+}

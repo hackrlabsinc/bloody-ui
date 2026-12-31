@@ -53,6 +53,9 @@ pub enum Page {
     TimeRuler
     KeyframeTimeline
     GraphEditor
+    LevelMeter
+    Fader
+    Knob
     Toolbar
     Menu
     Histogram
@@ -80,8 +83,8 @@ pub fn page_groups() -> Vec<PageGroup> {
         PageGroup { title: "Feedback", pages: [.Alert, .Progress, .Skeleton, .Spinner, .Toast] }
         PageGroup { title: "Navigation", pages: [.Sidebar, .Split, .Menu, .FileBrowser, .Toolbar, .Tree, .PhotoGrid, .ImageViewer, .Histogram, .CurveEditor, .ColorWheel, .ColorPicker, .Rating, .Tabs] }
         PageGroup { title: "Editor", pages: [.LayerList, .NumberField, .ToolStrip, .GradientEditor, .DocumentTabs, .Ruler, .PanelSection] }
-        PageGroup { title: "Film", pages: [.ClipTimeline, .TimeField] }
         PageGroup { title: "Motion", pages: [.TimeRuler, .KeyframeTimeline, .GraphEditor] }
+        PageGroup { title: "Film", pages: [.ClipTimeline, .TimeField, .LevelMeter, .Fader, .Knob] }
         PageGroup { title: "Overlays", pages: [.Command, .Dialog, .Tooltip] }
     ]
 }
@@ -138,6 +141,9 @@ pub fn Page.title(page: Page) -> str {
         .TimeRuler => "Time ruler"
         .KeyframeTimeline => "Keyframe timeline"
         .GraphEditor => "Graph editor"
+        .LevelMeter => "Level meter"
+        .Fader => "Fader"
+        .Knob => "Knob"
         .Toolbar => "Toolbar"
         .Menu => "Menu"
         .Histogram => "Histogram"
@@ -215,6 +221,9 @@ pub fn Page.icon(page: Page) -> bloodyui.Icon {
         .TimeRuler => .Clock
         .KeyframeTimeline => .ChartGantt
         .GraphEditor => .ChartSpline
+        .LevelMeter => .AudioLines
+        .Fader => .SlidersVertical
+        .Knob => .CircleGauge
         .Toolbar => .PanelTop
         .Menu => .SquareMenu
         .Histogram => .ChartArea

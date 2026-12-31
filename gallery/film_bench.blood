@@ -51,3 +51,27 @@ pub fn bench_film_scrolling(mut b: std.perf.Bencher) -> u64 { rebuild_film(mut b
 pub fn bench_film_zooming(mut b: std.perf.Bencher) -> u64 { rebuild_film(mut b, .Zoom, FILM_SECOND.to_f64() / 20.0) }
 /// All of the film at once.
 pub fn bench_film_whole(mut b: std.perf.Bencher) -> u64 { rebuild_film(mut b, .Scroll, FILM_SECOND.to_f64() * 4.0) }
+
+priv fn draw_mixers(s: Mixer, mut v: ui.View<Msg>) {
+    let t = bloodyui.Theme.dark()
+    v.row("root", ui.Box { h: .Fixed { pt: 340.0 } }) { mut v =>
+        for i in 0..8 { v.row("mixer-${i}", ui.Box { w: .Hug, h: .Fill }) { mut v => draw_mixer(s, mut v, t) } }
+    }
+}
+
+/// Eight mixers of six tracks each, which all play.
+pub fn bench_mixer_playing(mut b: std.perf.Bencher) -> u64 {
+    let s = Mixer {}
+    let scene = ui.Scene.open<Msg>(4096, 1920.0, 1240.0)
+    let shell = ui.FakeShell {}
+    for _ in 0..3 {
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_mixers)
+        bloodyui.measure_rects(mut scene)
+    }
+    while b.step() {
+        s.advance()
+        scene.invalidate()
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_mixers)
+    }
+    scene.node_count()
+}

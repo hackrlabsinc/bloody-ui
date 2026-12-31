@@ -109,7 +109,7 @@ pub struct SliderChange {
 }
 
 @derive(Copy)
-priv struct RowDrag { row: ui.Id, share: f32, value: f32, x: f32, has_changed: bool, mods: ui.Mods }
+struct RowDrag { row: ui.Id, share: f32, value: f32, x: f32, has_changed: bool, mods: ui.Mods }
 
 /// What someone is doing to a `slider_row`. All rows in a window can share one.
 pub struct SliderRowState {
@@ -170,7 +170,7 @@ pub fn SliderRowState.mods(s: SliderRowState) -> ui.Mods {
 }
 
 /// What the pointer holds in the row called `row`.
-priv fn SliderRowState.drag_in(s: SliderRowState, row: ui.Id) -> Option<RowDrag> {
+fn SliderRowState.drag_in(s: SliderRowState, row: ui.Id) -> Option<RowDrag> {
     if s.drag is .Some(drag) && drag.row == row { .Some(drag) } else { .None }
 }
 
@@ -181,7 +181,7 @@ priv const ROW_PAD: f32 = 5.0
 /// How far the pointer scrubs from one end to the other.
 priv const SCRUB_LENGTH: f32 = 240.0
 /// How much slower a drag is with Shift.
-priv const FINE: f32 = 0.1
+const FINE: f32 = 0.1
 
 priv const SLIDER_ROW: Class = css("w-full h-6 gap-2 items-center")
 priv const ROW_LABEL_BOX: Class = css("h-full items-center overflow-hidden")
@@ -241,7 +241,7 @@ priv fn scrub_marker<Msg>(mut v: ui.View<Msg>, is_held: bool) {
 }
 
 /// What a key does to the label or the track. Shift takes ten steps, and Delete resets.
-priv fn key_reply<Msg: std.Storable>(key: ui.KeyIn, mods: ui.Mods, value: f32, options: SliderRowOptions, send: (move SliderRowEvent) -> Msg) -> ui.Reply<Msg> {
+fn key_reply<Msg: std.Storable>(key: ui.KeyIn, mods: ui.Mods, value: f32, options: SliderRowOptions, send: (move SliderRowEvent) -> Msg) -> ui.Reply<Msg> {
     let steps: f32 = match key {
         .Left | .Down => -1.0
         .Right | .Up => 1.0
@@ -277,7 +277,7 @@ priv fn slide<Msg: std.Storable>(
                 .Send(send(.Grab { row, share, value: there, x: event.x, is_change: there != value, mods: event.mods }))
             }
             .Key { key, .. } => key_reply(key, event.mods, value, options, send)
-            _ => drag_reply(event, options, held, room, send)
+            _ => drag_reply(event, event.x, options, held, room, send)
         }
     }
 }
@@ -301,7 +301,7 @@ priv fn scrub<Msg: std.Storable>(
                 .Send(send(.Release))
             }
             .Key { key, .. } => key_reply(key, event.mods, value, options, send)
-            _ => drag_reply(event, options, held, SCRUB_LENGTH, send)
+            _ => drag_reply(event, event.x, options, held, SCRUB_LENGTH, send)
         }
     }
 }
@@ -310,17 +310,18 @@ priv fn open_event<Msg: std.Storable>(row: ui.Id, value: f32, options: SliderRow
     send(.Open { row, field: row.child("value").child("field"), text: options.format(value) })
 }
 
-/// What a drag over `length` points, from one end to the other, does after its start.
-priv fn drag_reply<Msg: std.Storable>(
-    event: ui.InputEvent, options: SliderRowOptions, held: Option<RowDrag>, length: f32, send: (move SliderRowEvent) -> Msg,
+/// What a drag over `length` points, from one end to the other, does after its start. `at` is where the
+/// pointer is along that.
+fn drag_reply<Msg: std.Storable>(
+    event: ui.InputEvent, at: f32, options: SliderRowOptions, held: Option<RowDrag>, length: f32, send: (move SliderRowEvent) -> Msg,
 ) -> ui.Reply<Msg> {
     match event.kind {
         .Move => {
             let .Some(drag) = held else { return .Pass }
             if length == 0.0 { return .Take }
             let speed = (if event.mods.shift { FINE } else { 1.0 }) / length
-            let share = drag.share + (event.x - drag.x) * speed
-            .Send(send(.Slide { share, value: options.snap(options.value_at(share)), x: event.x, mods: event.mods }))
+            let share = drag.share + (at - drag.x) * speed
+            .Send(send(.Slide { share, value: options.snap(options.value_at(share)), x: at, mods: event.mods }))
         }
         // A key went down or up while the pointer rests.
         .Mods => if held is .Some(drag) { .Send(send(.Slide { share: drag.share, value: drag.value, x: drag.x, mods: event.mods })) } else { .Pass }

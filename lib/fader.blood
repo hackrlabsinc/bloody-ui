@@ -1,0 +1,141 @@
+/// A fader for the volume of a track, as on a mixing desk.
+namespace bloodyui
+
+/// Values are in decibels. `SILENCE` is at the bottom of the usual scale.
+pub struct FaderOptions {
+    pub scale: LevelScale = LevelScale.fader()
+    /// The numbers next to the rail, from the loudest on. Those without room are left out.
+    pub marks: Vec<f32> = [6.0, 0.0, -6.0, -12.0, -20.0, -30.0, -40.0, -60.0]
+    pub has_numbers: bool = true
+    /// What a double-click on the cap goes back to.
+    pub default_value: f32 = 0.0
+    /// What values are rounded to.
+    pub step: f32 = 0.1
+    /// What an arrow key and a notch of the wheel change. With Shift, it is a tenth of that.
+    pub nudge: f32 = 1.0
+    pub is_disabled: bool = false
+}
+
+/// The allowed value closest to `value`.
+pub fn FaderOptions.snap(o: FaderOptions, value: f32) -> f32 {
+    let (low, high) = o.scale.ends()
+    let round = std.f32.round(value / o.step) * o.step
+    if round < low { low } else if round > high { high } else { round }
+}
+
+/// `value` with `by` more. Between the last number and silence there is nothing worth stopping at.
+fn FaderOptions.nudged(o: FaderOptions, value: f32, by: f32) -> f32 {
+    let (low, _) = o.scale.ends()
+    if low > SILENCE || o.scale.points.len() < 2 { return o.snap(value + by) }
+    let quietest = o.scale.points[1].0
+    if by > 0.0 && value < quietest { return quietest }
+    if by < 0.0 && value + by < quietest - 0.001 { return if value > quietest + 0.001 { quietest } else { low } }
+    o.snap(value + by)
+}
+
+priv const FADER_CAP: f32 = 14.0
+priv const FADER_CAP_WIDTH: f32 = 24.0
+priv const FADER_NUMBERS: f32 = 22.0
+/// How far the wheel turns for one notch.
+priv const WHEEL_NOTCH: f32 = 50.0
+
+/// A fader that fills the height of its parent. It shares `SliderRowState` with slider rows and knobs,
+/// whose `update` returns the new value. A drag with Shift is finer, and a double-click on the cap
+/// resets it.
+pub fn fader<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f32, options: FaderOptions, s: SliderRowState, send: (move SliderRowEvent) -> Msg,
+) {
+    let row = v.scope_id().child(key)
+    let held: Option<RowDrag> = if options.is_disabled { .None } else { s.drag_in(row) }
+    let numbers = if options.has_numbers { FADER_NUMBERS } else { 0.0 }
+    let look = v.style(ui.Style { opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }, group_opacity: options.is_disabled, radius: 5.0, focus_for: row })
+    v.stack(key, ui.Box { style: look, w: .Fixed { pt: numbers + FADER_CAP_WIDTH + 4.0 }, h: .Fill }) { mut v =>
+        let height = measured_rect(mut v).h
+        let is_lit = !options.is_disabled && (held is .Some(_) || v.hover_within(row))
+        v.stack("parts", ui.Box { h: .Fill }) { mut v =>
+            if height > FADER_CAP { paint_fader(mut v, t, value, options, numbers, height, is_lit) }
+            v.spacer("end", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+        }
+        v.decorative()
+    }
+    let (low, high) = options.scale.ends()
+    let shown = format_level(value)
+    v.describe_label(label)
+    v.describe_range(value, low, high, true, true)
+    v.describe(if options.is_disabled { ui.DISABLED } else { 0 }, "${shown} dB")
+    if options.is_disabled { return }
+    // Makes it focusable, and is what a screen reader does to it.
+    v.on_click(send(.Set(options.nudged(value, options.nudge))))
+    v.on_input_masked(ui.InputMask.pointer().with(.Mods).with(.Wheel).with(.Key)) { move event => fader_reply(event, row, value, options, held, send) }
+}
+
+priv fn paint_fader<Msg>(mut v: ui.View<Msg>, t: Theme, value: f32, o: FaderOptions, numbers: f32, height: f32, is_lit: bool) {
+    let room = height - FADER_CAP
+    let middle = numbers + 2.0 + FADER_CAP_WIDTH * 0.5
+    let y_of = FADER_CAP * 0.5 + (1.0 - o.scale.share_of(value)) * room
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: middle - 1.5, y: FADER_CAP * 0.5, w: 3.0, h: room }, fill: t.input, radius: 1.5 })
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: middle - 1.5, y: y_of, w: 3.0, h: height - FADER_CAP * 0.5 - y_of }, fill: if is_lit { t.primary } else { t.muted_foreground }, radius: 1.5 })
+    for level in o.marks {
+        let (low, high) = o.scale.ends()
+        if level < low || level > high { continue }
+        let y = std.f32.round(FADER_CAP * 0.5 + (1.0 - o.scale.share_of(level)) * room)
+        for x in [middle - 9.0, middle + 4.0] { paint_box(mut v, ui.PaintRect { at: ui.Rect { x, y: y - 0.5, w: 5.0, h: 1.0 }, fill: if level == 0.0 { t.muted_foreground } else { t.input } }) }
+    }
+    let cap = ui.Rect { x: middle - FADER_CAP_WIDTH * 0.5, y: y_of - FADER_CAP * 0.5, w: FADER_CAP_WIDTH, h: FADER_CAP }
+    paint_box(mut v, ui.PaintRect { at: cap, fill: if t.is_dark { t.secondary } else { t.background }, radius: 4.0, border_w: 1.0, border_color: if is_lit { t.foreground } else { t.muted_foreground } })
+    paint_box(mut v, ui.PaintRect { at: ui.Rect { x: cap.x + 5.0, y: y_of - 0.75, w: cap.w - 10.0, h: 1.5 }, fill: t.foreground })
+    if o.has_numbers { paint_level_numbers(mut v, t, o.scale, o.marks, FADER_CAP * 0.5, room, 0.0, numbers - 2.0, false) }
+}
+
+/// Lengths go up from the bottom, as the values do.
+fn fader_reply<Msg: std.Storable>(
+    event: ui.InputEvent, row: ui.Id, value: f32, o: FaderOptions, held: Option<RowDrag>, send: (move SliderRowEvent) -> Msg,
+) -> ui.Reply<Msg> {
+    let room = positive(event.rect.h - FADER_CAP)
+    let (up, mods) = (-event.y, event.mods)
+    match event.kind {
+        .Down { button: .Left, clicks } => {
+            let share = o.scale.share_of(value)
+            let is_on_cap = std.f32.abs(event.y - FADER_CAP * 0.5 - (1.0 - share) * room) <= FADER_CAP * 0.5 + 1.0
+            if is_on_cap && clicks == 2 { return .Send(send(.Set(o.default_value))) }
+            if is_on_cap || room == 0.0 { return .Send(send(.Grab { row, share, value, x: up, is_change: false, mods })) }
+            let there = ui.clamp01(1.0 - (event.y - FADER_CAP * 0.5) / room)
+            let next = o.snap(o.scale.level_at(there))
+            .Send(send(.Grab { row, share: there, value: next, x: up, is_change: next != value, mods }))
+        }
+        .Move => {
+            let .Some(drag) = held else { return .Pass }
+            if room == 0.0 { return .Take }
+            let share = drag.share + (up - drag.x) * (if mods.shift { FINE } else { 1.0 }) / room
+            .Send(send(.Slide { share, value: o.snap(o.scale.level_at(ui.clamp01(share))), x: up, mods }))
+        }
+        .Mods => if held is .Some(drag) { .Send(send(.Slide { share: drag.share, value: drag.value, x: drag.x, mods })) } else { .Pass }
+        .Up { .. } | .Cancel => if held is .Some(_) { .Send(send(.Release)) } else { .Pass }
+        .Wheel { dx, dy, .. } => {
+            if mods.cmd || mods.ctrl || mods.opt { return .Pass }
+            // Some systems turn a wheel with Shift sideways.
+            let turned = if dy == 0.0 && mods.shift { dx } else { dy }
+            if turned == 0.0 { return .Pass }
+            let by = -clamp_f32(turned / WHEEL_NOTCH, -1.0, 1.0) * o.nudge * (if mods.shift { FINE } else { 1.0 })
+            // A slow touchpad still moves it.
+            let least_step = if by < 0.0 { -o.step } else { o.step }
+            .Send(send(.Set(o.nudged(value, if std.f32.abs(by) < o.step { least_step } else { by }))))
+        }
+        .Key { key, .. } => {
+            if mods.cmd || mods.ctrl || mods.opt { return .Pass }
+            let by = if mods.shift { o.nudge * FINE } else { o.nudge }
+            let next = match key {
+                .Up | .Right => o.nudged(value, by)
+                .Down | .Left => o.nudged(value, -by)
+                .PageUp => o.nudged(value, 6.0 * by)
+                .PageDown => o.nudged(value, -6.0 * by)
+                .Home => o.scale.ends().0
+                .End => o.scale.ends().1
+                .Delete | .Backspace => o.default_value
+                _ => return .Pass
+            }
+            .Send(send(.Set(next)))
+        }
+        _ => .Pass
+    }
+}

@@ -1,0 +1,172 @@
+/// The gallery's pages for sound: meters, faders and knobs.
+namespace gallery
+
+pub enum MixerMsg {
+    TogglePlay
+    Advance
+    /// `index` is the track.
+    Volume { index: u64, event: bloodyui.SliderRowEvent }
+    Pan { index: u64, event: bloodyui.SliderRowEvent }
+    Clear(u64)
+}
+
+priv const MIXER_STRIPS: [(str, f32, f32); 6] = [("Interview", 0.0, 0.0), ("Room tone", -18.0, -40.0), ("Waves", -9.5, 65.0), ("Score", -6.0, 0.0), ("Steps", -144.0, 20.0), ("Mix", 0.0, 0.0)]
+/// The place of the meter with six channels, after those of the tracks.
+priv const SURROUND: u64 = 6
+priv const MIXER_FRAME_MS: i64 = 16
+priv const MIXER_FRAME: f32 = 0.016
+
+/// What the pages in this file keep.
+pub struct Mixer {
+    pub volumes: Vec<f32> = first_volumes()
+    pub pans: Vec<f32> = first_pans()
+    pub meters: Vec<bloodyui.LevelMeterState> = first_meters()
+    pub rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
+    pub is_playing: bool = false
+    seconds: f32 = 2.4
+}
+
+priv fn first_volumes() -> Vec<f32> { [strip.1 for strip in MIXER_STRIPS] }
+priv fn first_pans() -> Vec<f32> { [strip.2 for strip in MIXER_STRIPS] }
+
+priv fn first_meters() -> Vec<bloodyui.LevelMeterState> {
+    let meters: Vec<bloodyui.LevelMeterState> = [bloodyui.LevelMeterState {} for _ in 0..SURROUND + 1]
+    let (volumes, pans) = (first_volumes(), first_pans())
+    for i in 0..30 { feed_meters(mut meters, volumes, pans, 1.9 + i.to_f32() * MIXER_FRAME) }
+    meters
+}
+
+/// How loud a made-up sound is, before its fader.
+priv fn sound_level(track: u64, channel: u64, seconds: f32) -> f32 {
+    let speed = 1.3 + track.to_f32() * 0.37
+    let slow = std.f32.sin(seconds * speed + track.to_f32() * 2.1)
+    let quick = std.f32.sin(seconds * speed * 7.3 + channel.to_f32() * 1.7)
+    -11.0 + slow * 7.0 + quick * 4.5
+}
+
+priv fn feed_meters(mut meters: Vec<bloodyui.LevelMeterState>, volumes: [f32], pans: [f32], seconds: f32) {
+    let last = volumes.len() - 1
+    let sum: [f32; 2] = [0.0, 0.0]
+    for i in 0..last {
+        let levels: [f32; 2] = [bloodyui.SILENCE; 2]
+        for channel in 0..2 {
+            let turned_away = if channel == 0 { pans[i] } else { -pans[i] }
+            let gain = bloodyui.gain_of(volumes[i]) * (if turned_away > 0.0 { 1.0 - turned_away * 0.01 } else { 1.0 })
+            let sample = gain * bloodyui.gain_of(sound_level(i, channel, seconds))
+            sum[channel] += sample
+            levels[channel] = bloodyui.decibels(sample)
+        }
+        meters[i].feed(levels, MIXER_FRAME)
+    }
+    let mix = bloodyui.gain_of(volumes[last])
+    meters[last].feed([bloodyui.decibels(sum[0] * mix), bloodyui.decibels(sum[1] * mix)], MIXER_FRAME)
+    meters[SURROUND].feed([sound_level(channel, channel, seconds) for channel in 0..6], MIXER_FRAME)
+}
+
+fn Mixer.advance(mut s: Mixer) {
+    s.seconds += MIXER_FRAME
+    feed_meters(mut s.meters, s.volumes, s.pans, s.seconds)
+}
+
+fn Mixer.update(mut s: Mixer, move msg: MixerMsg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .TogglePlay => {
+            s.is_playing = !s.is_playing
+            if s.is_playing { cmds.after(std.time.millis(MIXER_FRAME_MS), .Mixer(.Advance)) }
+        }
+        .Advance => if s.is_playing {
+            s.advance()
+            cmds.after(std.time.millis(MIXER_FRAME_MS), .Mixer(.Advance))
+        }
+        .Volume { index, event } => if s.rows.update(move event, mut cmds) is .Some(change) { s.volumes[index] = change.value }
+        .Pan { index, event } => if s.rows.update(move event, mut cmds) is .Some(change) { s.pans[index] = change.value }
+        .Clear(index) => s.meters[index].clear()
+    }
+}
+
+priv const MIXER_STRIP: bloodyui.Class = bloodyui.css("h-full items-center gap-2.5")
+priv const MIXER_NAME: bloodyui.Class = bloodyui.css("text-[11px] font-medium text-foreground")
+priv const MIXER_VALUE: bloodyui.Class = bloodyui.css("text-[11px] text-muted-foreground")
+
+priv fn play_button(s: Mixer, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("actions", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        bloodyui.button(mut v, t, "play", if s.is_playing { "Pause" } else { "Play" }, bloodyui.ButtonOptions { variant: .Outline, size: .Small }, .Mixer(.TogglePlay))
+    }
+}
+
+fn pan_options() -> bloodyui.SliderRowOptions { bloodyui.SliderRowOptions { min: -100.0, max: 100.0 } }
+
+/// Where a sound is, such as `L40`.
+fn pan_text(pan: f32) -> str {
+    if pan < 0.0 { "L${std.text.fmt_f32_fixed(-pan, 0)}" } else if pan > 0.0 { "R${std.text.fmt_f32_fixed(pan, 0)}" } else { "C" }
+}
+
+priv fn draw_strip(s: Mixer, mut v: ui.View<Msg>, t: bloodyui.Theme, index: u64) {
+    let (name, _, _) = MIXER_STRIPS[index]
+    let frame = MIXER_STRIP.frame(mut v, t)
+    v.col(name, frame) { mut v =>
+        bloodyui.knob(mut v, t, "pan", "${name}, pan", s.pans[index], pan_options(), s.rows, 28.0) { move event => .Mixer(.Pan { index, event: move event }) }
+        bloodyui.text(mut v, t, "side", pan_text(s.pans[index]), MIXER_VALUE)
+        v.row("levels", ui.Box { w: .Hug, h: .Fill, gap: 6.0 }) { mut v =>
+            bloodyui.fader(mut v, t, "volume", "${name}, volume", s.volumes[index], bloodyui.FaderOptions {}, s.rows) { move event => .Mixer(.Volume { index, event: move event }) }
+            bloodyui.level_meter(mut v, t, "level", "${name}, level", s.meters[index], bloodyui.LevelMeterOptions { has_numbers: false }, .Mixer(.Clear(index)))
+        }
+        bloodyui.text(mut v, t, "db", bloodyui.format_level(s.volumes[index]), MIXER_VALUE)
+        bloodyui.text(mut v, t, "name", name, MIXER_NAME)
+    }
+}
+
+/// All tracks of the mixer.
+fn draw_mixer(s: Mixer, mut v: ui.View<Msg>, t: bloodyui.Theme) { for i in 0..MIXER_STRIPS.len() { draw_strip(s, mut v, t, i) } }
+
+fn draw_fader_page(s: Mixer, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    play_button(s, mut v, t)
+    example_row(mut v, t, "Mixer") { mut v =>
+        v.row("strips", ui.Box { h: .Fixed { pt: 340.0 }, gap: 28.0 }) { mut v => draw_mixer(s, mut v, t) }
+    }
+    example_row(mut v, t, "Without numbers, and disabled") { mut v =>
+        v.row("faders", ui.Box { h: .Fixed { pt: 140.0 }, gap: 24.0 }) { mut v =>
+            bloodyui.fader(mut v, t, "plain", "Volume", s.volumes[3], bloodyui.FaderOptions { has_numbers: false }, s.rows) { move event => .Mixer(.Volume { index: 3, event: move event }) }
+            bloodyui.fader(mut v, t, "disabled", "Locked volume", s.volumes[2], bloodyui.FaderOptions { is_disabled: true }, s.rows) { move event => .Mixer(.Volume { index: 2, event: move event }) }
+        }
+    }
+}
+
+fn draw_knob_page(s: Mixer, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    example_row(mut v, t, "Pan") { mut v =>
+        for i in 0..4 {
+            v.col("pan-${i}", ui.Box { w: .Fixed { pt: 64.0 }, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                bloodyui.knob(mut v, t, "knob", MIXER_STRIPS[i].0, s.pans[i], pan_options(), s.rows, 36.0) { move event => .Mixer(.Pan { index: i, event: move event }) }
+                bloodyui.text(mut v, t, "value", pan_text(s.pans[i]), MIXER_VALUE)
+            }
+        }
+    }
+    example_row(mut v, t, "Sizes") { mut v =>
+        let options = bloodyui.SliderRowOptions { min: -60.0, max: 6.0, origin: -60.0, step: 0.5 }
+        for size in [20.0f32, 28.0, 44.0, 64.0] {
+            bloodyui.knob(mut v, t, "size-${size}", "Gain", s.volumes[3], options, s.rows, size) { move event => .Mixer(.Volume { index: 3, event: move event }) }
+        }
+    }
+    example_row(mut v, t, "Disabled") { mut v =>
+        let options = bloodyui.SliderRowOptions { is_disabled: true, ..pan_options() }
+        bloodyui.knob(mut v, t, "disabled", "Pan", 40.0, options, s.rows, 36.0) { move event => .Mixer(.Pan { index: 0, event: move event }) }
+    }
+}
+
+fn draw_level_meter_page(s: Mixer, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    play_button(s, mut v, t)
+    let targets: Vec<bloodyui.MeterTarget> = [bloodyui.MeterTarget { at: -23.0, color: t.info }]
+    example_row(mut v, t, "Vertical") { mut v =>
+        v.row("meters", ui.Box { h: .Fixed { pt: 240.0 }, gap: 32.0 }) { mut v =>
+            let mix = MIXER_STRIPS.len() - 1
+            bloodyui.level_meter(mut v, t, "gradient", "Mix", s.meters[mix], bloodyui.LevelMeterOptions { targets: targets.clone() }, .Mixer(.Clear(mix)))
+            bloodyui.level_meter(mut v, t, "zones", "Interview", s.meters[0], bloodyui.LevelMeterOptions { look: .Zones }, .Mixer(.Clear(0)))
+            bloodyui.level_meter(mut v, t, "plain", "Score", s.meters[3], bloodyui.LevelMeterOptions { look: .Plain }, .Mixer(.Clear(3)))
+            bloodyui.level_meter(mut v, t, "surround", "Surround", s.meters[SURROUND], bloodyui.LevelMeterOptions { bar_width: 8.0 }, .Mixer(.Clear(SURROUND)))
+        }
+    }
+    example_row(mut v, t, "Horizontal") { mut v =>
+        let mix = MIXER_STRIPS.len() - 1
+        bloodyui.level_meter(mut v, t, "wide", "Mix", s.meters[mix], bloodyui.LevelMeterOptions { is_horizontal: true, targets: targets.clone() }, .Mixer(.Clear(mix)))
+    }
+}

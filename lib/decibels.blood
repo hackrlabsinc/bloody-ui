@@ -1,0 +1,89 @@
+/// Loudness in decibels, for faders and level meters.
+namespace bloodyui
+
+/// The level of no sound at all, which shows as `-∞`.
+pub const SILENCE: f32 = -144.0
+
+/// The level of a sample or a gain, where 1 is 0 dB.
+pub fn decibels(amplitude: f32) -> f32 {
+    let size = std.f32.abs(amplitude)
+    // This is false for a sample that isn't a number, too.
+    if !(size > 0.0000001) { return SILENCE }
+    let level = 20.0 * std.f32.ln(size) / std.f32.ln(10.0)
+    if level < SILENCE { SILENCE } else { level }
+}
+
+/// The gain that a level is, which is 0 for `SILENCE`.
+pub fn gain_of(level: f32) -> f32 { if level <= SILENCE { 0.0 } else { std.f32.pow(10.0, level / 20.0) } }
+
+/// A level as text, such as `-12.5`.
+pub fn format_level(level: f32, decimals: u64 = 1) -> str {
+    if level <= SILENCE { "-∞" } else { SliderRowOptions { decimals }.format(level) }
+}
+
+/// Where levels are on a fader or meter. It is linear between its points.
+pub struct LevelScale {
+    /// Levels and their places, from 0 at the bottom to 1 at the top. Both go up.
+    pub points: Vec<(f32, f32)>
+}
+
+/// From 60 dB below full scale up to it, with more room for the loud part.
+pub fn LevelScale.meter() -> LevelScale { LevelScale { points: [(-60.0, 0.0), (-40.0, 0.15), (-30.0, 0.3), (-20.0, 0.5), (0.0, 1.0)] } }
+
+/// From silence to `+6`, with 0 dB near the top.
+pub fn LevelScale.fader() -> LevelScale {
+    LevelScale { points: [(SILENCE, 0.0), (-60.0, 0.04), (-40.0, 0.14), (-30.0, 0.24), (-20.0, 0.38), (-10.0, 0.58), (0.0, 0.84), (6.0, 1.0)] }
+}
+
+pub fn LevelScale.linear(low: f32, high: f32) -> LevelScale { LevelScale { points: [(low, 0.0), (high, 1.0)] } }
+
+/// The place of a level, from 0 to 1.
+pub fn LevelScale.share_of(s: LevelScale, level: f32) -> f32 {
+    let before: (f32, f32) = (SILENCE, 0.0)
+    for i in 0..s.points.len() {
+        let point = s.points[i]
+        if level < point.0 { return if i == 0 { 0.0 } else { mix(before.1, point.1, (level - before.0) / (point.0 - before.0)) } }
+        before = point
+    }
+    before.1
+}
+
+/// The level at a place from 0 to 1.
+pub fn LevelScale.level_at(s: LevelScale, share: f32) -> f32 {
+    let before: (f32, f32) = (SILENCE, 0.0)
+    for i in 0..s.points.len() {
+        let point = s.points[i]
+        if share < point.1 { return if i == 0 { point.0 } else { mix(before.0, point.0, (share - before.1) / (point.1 - before.1)) } }
+        before = point
+    }
+    before.0
+}
+
+/// The lowest and highest level.
+fn LevelScale.ends(s: LevelScale) -> (f32, f32) {
+    let count = s.points.len()
+    if count == 0 { (SILENCE, 0.0) } else { (s.points[0].0, s.points[count - 1].0) }
+}
+
+priv const LEVEL_FONT: f32 = 9.0
+/// The least room between the middles of two numbers.
+priv const LEVEL_GAP: f32 = 12.0
+
+/// Numbers next to a fader or meter, at the places that `marks` have over `room` points from `start`.
+/// Those that would be too close to the one before are left out.
+fn paint_level_numbers<Msg>(mut v: ui.View<Msg>, t: Theme, s: LevelScale, marks: [f32], start: f32, room: f32, across: f32, width: f32, is_horizontal: bool) {
+    let last: f32 = -1000.0
+    let (low, high) = s.ends()
+    let gap = if is_horizontal { 22.0 } else { LEVEL_GAP }
+    for level in marks {
+        if level < low || level > high { continue }
+        let share = s.share_of(level)
+        let at = start + room * (if is_horizontal { share } else { 1.0 - share })
+        if std.f32.abs(at - last) < gap { continue }
+        last = at
+        let shown = format_level(level, 0)
+        let place = if is_horizontal { ui.Rect { x: if at < 9.0 { -5.0 } else { at - 14.0 }, y: across, w: 28.0, h: 11.0 } } else { ui.Rect { x: across, y: at - 6.0, w: width, h: 11.0 } }
+        let font = ui.Font { align: if is_horizontal { ui.TextAlign.Center } else { ui.TextAlign.Right }, ..number_font(LEVEL_FONT) }
+        paint_words(mut v, shown, ui.PaintText { at: place, color: t.muted_foreground, font })
+    }
+}

@@ -1177,86 +1177,6 @@ pub fn on(mut s: State, msg: Msg) {
         .AddEffect => s.effects += 1
     }
 }"##
-        .ClipTimeline => r##"pub struct State {
-    tracks: Vec<bloodyui.TimelineTrack> = sample_tracks()
-    marks: bloodyui.TimelineMarks = bloodyui.TimelineMarks {}
-    timeline: bloodyui.ClipTimelineState = bloodyui.ClipTimelineState {}
-    changes: u64 = 1
-}
-
-@derive(Copy)
-pub enum Msg { Timeline(bloodyui.ClipTimelineEvent) }
-
-const SECOND: i64 = 48_000
-
-fn sample_tracks() -> Vec<bloodyui.TimelineTrack> {
-    let blue = ui.Color.from_rgb(0x4f7fd6, 1.0)
-    let clips: Vec<bloodyui.TimelineClip> = [
-        bloodyui.TimelineClip { id: 1, start: 0, end: 4 * SECOND, label: "Harbor", color: blue }
-        bloodyui.TimelineClip { id: 2, start: 4 * SECOND, end: 9 * SECOND, label: "Interview", color: blue }
-    ]
-    [bloodyui.TimelineTrack { id: 1, clips, revision: 1 }]
-}
-
-fn options() -> bloodyui.ClipTimelineOptions { bloodyui.ClipTimelineOptions { ticks_per_second: SECOND } }
-
-pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
-    bloodyui.clip_timeline(
-        mut v, t, "film", s.tracks, s.marks, options(), s.timeline
-        { mut v, move header => if header.track is .Some(i) { bloodyui.text(mut v, t, "name", "Track ${i + 1}", bloodyui.css("p-2 text-xs")) } }
-        { mut _, move _ => () }, { _ => ui.ImageId.none() }, { _, mut _ => () }
-    ) { event => .Timeline(event) }
-}
-
-pub fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    match msg {
-        .Timeline(event) => {
-            let action = s.timeline.update(event, s.tracks, s.marks, options(), { event => Msg.Timeline(event) }, mut cmds)
-            match action {
-                .Some(.Press { hit: .Ruler, at, .. }) => s.marks.playhead = at
-                .Some(.Press { hit, .. }) => if hit.clip() is .Some(clip) { s.select(clip.id) }
-                _ => ()
-            }
-        }
-    }
-}
-
-fn State.select(mut s: State, id: u64) {
-    s.changes += 1
-    for track in mut s.tracks {
-        for clip in mut track.clips { clip.is_selected = clip.id == id }
-        // Has it drawn again.
-        track.revision = s.changes
-    }
-}"##
-        .TimeField => r##"pub struct State {
-    /// In seconds.
-    time: i64 = 90
-    fields: bloodyui.TimeFieldsState = bloodyui.TimeFieldsState {}
-}
-
-pub enum Msg { Time(bloodyui.TimeFieldEvent) }
-
-fn format(time: i64) -> str { "${time / 60}:${time % 60 / 10}${time % 10}" }
-
-fn parse(typed: str) -> Option<i64> {
-    let parts = typed.trim().split(":")
-    if parts.len() != 2 { return .None }
-    let minutes = std.num.parse_i64(parts[0]) ?? return .None
-    let seconds = std.num.parse_i64(parts[1]) ?? return .None
-    .Some(minutes * 60 + seconds)
-}
-
-pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
-    let options = bloodyui.TimeFieldOptions { size: .Large, min: .Some(0) }
-    bloodyui.time_field(mut v, t, "time", "Time", s.time, options, s.fields, { time => format(time) }, { typed => parse(typed) }) { move event => .Time(move event) }
-}
-
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    match move msg {
-        .Time(event) => if s.fields.update(move event, mut cmds) is .Some(change) { s.time = change.value }
-    }
-}"##
         .TimeRuler => r##"const SECOND: i64 = 705_600_000
 const RANGE: (i64, i64) = (0, 2_822_400_000)
 
@@ -1347,6 +1267,144 @@ pub fn on(mut s: State, msg: Msg) {
             .Some(.Undo) => s.height = s.before
             _ => ()
         }
+    }
+}"##
+        .ClipTimeline => r##"pub struct State {
+    tracks: Vec<bloodyui.TimelineTrack> = sample_tracks()
+    marks: bloodyui.TimelineMarks = bloodyui.TimelineMarks {}
+    timeline: bloodyui.ClipTimelineState = bloodyui.ClipTimelineState {}
+    changes: u64 = 1
+}
+
+@derive(Copy)
+pub enum Msg { Timeline(bloodyui.ClipTimelineEvent) }
+
+const SECOND: i64 = 48_000
+
+fn sample_tracks() -> Vec<bloodyui.TimelineTrack> {
+    let blue = ui.Color.from_rgb(0x4f7fd6, 1.0)
+    let clips: Vec<bloodyui.TimelineClip> = [
+        bloodyui.TimelineClip { id: 1, start: 0, end: 4 * SECOND, label: "Harbor", color: blue }
+        bloodyui.TimelineClip { id: 2, start: 4 * SECOND, end: 9 * SECOND, label: "Interview", color: blue }
+    ]
+    [bloodyui.TimelineTrack { id: 1, clips, revision: 1 }]
+}
+
+fn options() -> bloodyui.ClipTimelineOptions { bloodyui.ClipTimelineOptions { ticks_per_second: SECOND } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    bloodyui.clip_timeline(
+        mut v, t, "film", s.tracks, s.marks, options(), s.timeline
+        { mut v, move header => if header.track is .Some(i) { bloodyui.text(mut v, t, "name", "Track ${i + 1}", bloodyui.css("p-2 text-xs")) } }
+        { mut _, move _ => () }, { _ => ui.ImageId.none() }, { _, mut _ => () }
+    ) { event => .Timeline(event) }
+}
+
+pub fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Timeline(event) => {
+            let action = s.timeline.update(event, s.tracks, s.marks, options(), { event => Msg.Timeline(event) }, mut cmds)
+            match action {
+                .Some(.Press { hit: .Ruler, at, .. }) => s.marks.playhead = at
+                .Some(.Press { hit, .. }) => if hit.clip() is .Some(clip) { s.select(clip.id) }
+                _ => ()
+            }
+        }
+    }
+}
+
+fn State.select(mut s: State, id: u64) {
+    s.changes += 1
+    for track in mut s.tracks {
+        for clip in mut track.clips { clip.is_selected = clip.id == id }
+        // Has it drawn again.
+        track.revision = s.changes
+    }
+}"##
+        .TimeField => r##"pub struct State {
+    /// In seconds.
+    time: i64 = 90
+    fields: bloodyui.TimeFieldsState = bloodyui.TimeFieldsState {}
+}
+
+pub enum Msg { Time(bloodyui.TimeFieldEvent) }
+
+fn format(time: i64) -> str { "${time / 60}:${time % 60 / 10}${time % 10}" }
+
+fn parse(typed: str) -> Option<i64> {
+    let parts = typed.trim().split(":")
+    if parts.len() != 2 { return .None }
+    let minutes = std.num.parse_i64(parts[0]) ?? return .None
+    let seconds = std.num.parse_i64(parts[1]) ?? return .None
+    .Some(minutes * 60 + seconds)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.TimeFieldOptions { size: .Large, min: .Some(0) }
+    bloodyui.time_field(mut v, t, "time", "Time", s.time, options, s.fields, { time => format(time) }, { typed => parse(typed) }) { move event => .Time(move event) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Time(event) => if s.fields.update(move event, mut cmds) is .Some(change) { s.time = change.value }
+    }
+}"##
+        .LevelMeter => r##"pub struct State { meter: bloodyui.LevelMeterState = bloodyui.LevelMeterState {} }
+
+pub enum Msg {
+    /// The loudest sample of both channels since the last frame, and how long ago that was.
+    Played { left: f32, right: f32, seconds: f32 }
+    Clear
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.row("meter", ui.Box { w: .Hug, h: .Fixed { pt: 200.0 } }) { mut v =>
+        bloodyui.level_meter(mut v, t, "level", "Level", s.meter, bloodyui.LevelMeterOptions {}, .Clear)
+    }
+}
+
+pub fn on(mut s: State, msg: Msg, mut _: ui.Cmds<Msg>) {
+    match msg {
+        .Played { left, right, seconds } => s.meter.feed([bloodyui.decibels(left), bloodyui.decibels(right)], seconds)
+        .Clear => s.meter.clear()
+    }
+}"##
+        .Fader => r##"pub struct State {
+    /// In decibels.
+    volume: f32 = 0.0
+    rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
+}
+
+pub enum Msg { Volume(bloodyui.SliderRowEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("strip", ui.Box { w: .Hug, h: .Fixed { pt: 240.0 }, gap: 8.0, align: .Center }) { mut v =>
+        bloodyui.fader(mut v, t, "volume", "Volume", s.volume, bloodyui.FaderOptions {}, s.rows) { move event => .Volume(move event) }
+        bloodyui.text(mut v, t, "value", bloodyui.format_level(s.volume), bloodyui.css("text-xs"))
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Volume(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.volume = change.value }
+    }
+}"##
+        .Knob => r##"pub struct State {
+    /// From -100 for the left to 100 for the right.
+    pan: f32 = 0.0
+    rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
+}
+
+pub enum Msg { Pan(bloodyui.SliderRowEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let options = bloodyui.SliderRowOptions { min: -100.0, max: 100.0 }
+    bloodyui.knob(mut v, t, "pan", "Pan", s.pan, options, s.rows, 36.0) { move event => .Pan(move event) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Pan(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.pan = change.value }
     }
 }"##
         .Command => r##"fn commands() -> Vec<bloodyui.Command> {

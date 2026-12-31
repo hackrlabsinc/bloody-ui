@@ -1,0 +1,76 @@
+namespace bloodyui
+
+priv fn is_near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.01 }
+
+test "levels and gains convert both ways" {
+    assert is_near(decibels(1.0), 0.0) && is_near(decibels(-0.5), -6.02)
+    assert decibels(0.0) == SILENCE && gain_of(SILENCE) == 0.0
+    assert is_near(gain_of(6.0206), 2.0)
+    assert decibels(0.0 / 0.0) == SILENCE
+}
+
+test "levels read well" {
+    assert format_level(-12.34) == "-12.3" && format_level(0.0, 0) == "0"
+    assert format_level(-0.01) == "0.0" && format_level(SILENCE) == "-∞"
+}
+
+test "a scale goes through its points and stops at its ends" {
+    let s = LevelScale.fader()
+    for (level, share) in s.points { assert is_near(s.share_of(level), share) && is_near(s.level_at(share), level) }
+    assert is_near(s.share_of(-15.0), 0.48) && is_near(s.level_at(0.48), -15.0)
+    assert s.share_of(20.0) == 1.0 && s.level_at(-1.0) == SILENCE && s.level_at(2.0) == 6.0
+    assert LevelScale.meter().share_of(SILENCE) == 0.0
+}
+
+test "a fader steps between its lowest number and silence" {
+    let o = FaderOptions {}
+    assert is_near(o.nudged(-3.0, 1.0), -2.0) && o.nudged(5.8, 1.0) == 6.0
+    assert o.nudged(SILENCE, 1.0) == -60.0
+    assert o.nudged(-59.5, -1.0) == -60.0
+    assert o.nudged(-60.0, -1.0) == SILENCE
+    assert o.snap(-200.0) == SILENCE && is_near(o.snap(-3.04), -3.0)
+}
+
+test "bars fall slowly, and their lines later" {
+    let s = LevelMeterState { fall: 20.0, hold: 1.0 }
+    s.feed([-10.0, -30.0], 0.1)
+    assert s.channels[0].level == -10.0 && s.channels[1].peak == -30.0
+    s.feed([SILENCE, -20.0], 0.5)
+    assert is_near(s.channels[0].level, -20.0) && s.channels[0].peak == -10.0
+    assert s.channels[1].level == -20.0 && s.channels[1].peak == -20.0
+    for _ in 0..4 { s.feed([SILENCE, SILENCE], 0.5) }
+    assert s.channels[0].peak < -10.0
+    for _ in 0..40 { s.feed([SILENCE, SILENCE], 0.5) }
+    assert s.is_resting()
+}
+
+test "a light stays on until it is cleared" {
+    let s = LevelMeterState {}
+    s.feed([0.5, -3.0], 0.02)
+    for _ in 0..500 { s.feed([SILENCE, SILENCE], 0.02) }
+    assert s.channels[0].is_clipped && !s.channels[1].is_clipped
+    s.clear()
+    assert !s.channels[0].is_clipped
+    // Another number of channels changes the bars.
+    s.feed([-6.0], 0.02)
+    assert s.channels.len() == 1
+}
+
+test "only cursors for tools have a picture" {
+    assert Cursor.Razor.tool() == .Some(.Scissors) && Cursor.RippleEnd.tool() == Cursor.TrimEnd.tool()
+    assert Cursor.Default.tool() is .None && Cursor.Hidden.tool() is .None
+}
+
+priv fn slid(shift: bool) -> f32 {
+    let row = ui.key("fader")
+    let o = FaderOptions { scale: LevelScale.linear(-100.0, 0.0) }
+    let held = RowDrag { row, share: 0.5, value: -50.0, x: -57.0, has_changed: false, mods: ui.Mods {} }
+    // The cap is 14 points tall, so 100 of them are left to go.
+    let event = ui.InputEvent { kind: .Move, x: 10.0, y: 37.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 40.0, h: 114.0 }, mods: ui.Mods { shift }, time_ns: 0 }
+    match fader_reply<SliderRowEvent>(event, row, -50.0, o, .Some(held), { move event => event }) { .Send(.Slide { value, .. }) => value, _ => 1.0 }
+}
+
+test "a fader goes with the pointer, and a tenth as far with Shift" {
+    assert is_near(slid(false), -30.0)
+    assert is_near(slid(true), -48.0)
+}

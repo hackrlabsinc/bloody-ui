@@ -91,6 +91,9 @@ fn check_examples() {
     assert draws(gallery.samples.document_tabs.State {}, { s, mut v => gallery.samples.document_tabs.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.ruler.State {}, { s, mut v => gallery.samples.ruler.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.panel_section.State {}, { s, mut v => gallery.samples.panel_section.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.level_meter.State {}, { s, mut v => gallery.samples.level_meter.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.fader.State {}, { s, mut v => gallery.samples.fader.draw(s, mut v, t) }) > 0
+    assert draws(gallery.samples.knob.State {}, { s, mut v => gallery.samples.knob.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.time_field.State {}, { s, mut v => gallery.samples.time_field.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.clip_timeline.State {}, { s, mut v => gallery.samples.clip_timeline.draw(s, mut v, t) }) > 0
     assert draws(gallery.samples.time_ruler.State {}, { s, mut v => gallery.samples.time_ruler.draw(s, mut v, t) }) > 0

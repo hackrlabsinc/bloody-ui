@@ -1,0 +1,22 @@
+namespace gallery.samples.fader
+
+pub struct State {
+    /// In decibels.
+    volume: f32 = 0.0
+    rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
+}
+
+pub enum Msg { Volume(bloodyui.SliderRowEvent) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    v.col("strip", ui.Box { w: .Hug, h: .Fixed { pt: 240.0 }, gap: 8.0, align: .Center }) { mut v =>
+        bloodyui.fader(mut v, t, "volume", "Volume", s.volume, bloodyui.FaderOptions {}, s.rows) { move event => .Volume(move event) }
+        bloodyui.text(mut v, t, "value", bloodyui.format_level(s.volume), bloodyui.css("text-xs"))
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Volume(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.volume = change.value }
+    }
+}
