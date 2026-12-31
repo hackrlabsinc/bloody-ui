@@ -1,7 +1,7 @@
 /// A window that shows every `bloodyui` component.
 Package {
     name: "gallery"
-    version: "1.9.0"
+    version: "1.10.0"
     entry: "gallery.main"
     deps: [
         Dep { name: "bloodyui", caps: [.Clock], allow_ffi: true }
