@@ -90,8 +90,19 @@ test "a slider row takes keys" {
     assert s.studio.adjustments[4] == 41.0
     press_key(mut scene, mut s, .Right, ui.Mods { shift: true })
     assert s.studio.adjustments[4] == 51.0
+    press_key(mut scene, mut s, .PageDown, ui.Mods {})
+    assert s.studio.adjustments[4] == 41.0
+    // Only the plain keys count, apart from Shift with an arrow.
+    press_key(mut scene, mut s, .PageDown, ui.Mods { shift: true })
+    press_key(mut scene, mut s, .Right, ui.Mods { ctrl: true })
+    assert s.studio.adjustments[4] == 41.0
+    press_key(mut scene, mut s, .Home, ui.Mods {})
+    assert s.studio.adjustments[4] == 0.0
     press_key(mut scene, mut s, .Delete, ui.Mods {})
     assert s.studio.adjustments[4] == 40.0
+    focus(mut scene, mut s, row_part(4, "label"))
+    press_key(mut scene, mut s, .Down, ui.Mods {})
+    assert s.studio.adjustments[4] == 39.0
 }
 
 test "the pointer shows that a slider row can be scrubbed" {

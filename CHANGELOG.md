@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - `histogram` draws about half as many triangles, which made up a third of the time that a window with one took to draw.
+- `slider_row` handles its keys in the two handlers that it already has for the pointer, not in 28 more, so panels with many rows draw a bit faster.
 
 ## [1.6.1] - 2026-12-30
 

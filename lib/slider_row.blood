@@ -213,11 +213,7 @@ pub fn slider_row<Msg: std.Storable>(
             v.decorative()
             if !options.is_disabled { scrub_marker(mut v, held is .Some(_)) }
         }
-        if !options.is_disabled {
-            scrub(mut v, row, value, options, held, false, send)
-            // Whatever can be dragged can be focused too.
-            slider_keys(mut v, value, options, send)
-        }
+        if !options.is_disabled { scrub(mut v, row, value, options, held, false, send) }
         v.stack("track", ui.Box { h: .Fixed { pt: LINE_HEIGHT } }) { mut v =>
             if !options.is_disabled {
                 // Makes it focusable, and is what a screen reader does to it.
@@ -230,7 +226,6 @@ pub fn slider_row<Msg: std.Storable>(
         if options.is_disabled { v.describe(ui.DISABLED, shown) } else {
             v.describe(0, shown)
             slide(mut v, row, value, options, held, send)
-            slider_keys(mut v, value, options, send)
         }
         v.row("value", ui.Box { w: .Fixed { pt: ROW_VALUE_WIDTH }, h: .Fill, align: .Center }) { mut v =>
             if s.open == row && !options.is_disabled {
@@ -245,24 +240,31 @@ priv fn scrub_marker<Msg>(mut v: ui.View<Msg>, is_held: bool) {
     v.spacer(if is_held { RESIZING_MARKER } else { RESIZE_MARKER }, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
 }
 
-/// Keys for the track, as in `slider`. Shift takes ten steps, and Delete resets.
-priv fn slider_keys<Msg: std.Storable>(mut v: ui.View<Msg>, value: f32, options: SliderRowOptions, send: (move SliderRowEvent) -> Msg) {
-    let keys: [(ui.KeyIn, f32); 6] = [(.Left, -1.0), (.Down, -1.0), (.Right, 1.0), (.Up, 1.0), (.PageDown, -10.0), (.PageUp, 10.0)]
-    for (key, steps) in keys {
-        v.on_key(key, ui.Mods {}, send(.Set(options.snap(value + steps * options.step))))
-        if std.f32.abs(steps) == 1.0 { v.on_key(key, ui.Mods { shift: true }, send(.Set(options.snap(value + 10.0 * steps * options.step)))) }
+/// What a key does to the label or the track. Shift takes ten steps, and Delete resets.
+priv fn key_reply<Msg: std.Storable>(key: ui.KeyIn, mods: ui.Mods, value: f32, options: SliderRowOptions, send: (move SliderRowEvent) -> Msg) -> ui.Reply<Msg> {
+    let steps: f32 = match key {
+        .Left | .Down => -1.0
+        .Right | .Up => 1.0
+        .PageDown => -10.0
+        .PageUp => 10.0
+        _ => 0.0
     }
-    v.on_key(.Home, ui.Mods {}, send(.Set(options.min)))
-    v.on_key(.End, ui.Mods {}, send(.Set(options.max)))
-    v.on_key(.Delete, ui.Mods {}, send(.Set(options.default_value)))
-    v.on_key(.Backspace, ui.Mods {}, send(.Set(options.default_value)))
+    if std.f32.abs(steps) == 1.0 && mods == (ui.Mods { shift: true }) { return .Send(send(.Set(options.snap(value + 10.0 * steps * options.step)))) }
+    if mods != (ui.Mods {}) { return .Pass }
+    if steps != 0.0 { return .Send(send(.Set(options.snap(value + steps * options.step)))) }
+    match key {
+        .Home => .Send(send(.Set(options.min)))
+        .End => .Send(send(.Set(options.max)))
+        .Delete | .Backspace => .Send(send(.Set(options.default_value)))
+        _ => .Pass
+    }
 }
 
 /// Drags of the thumb, for the track just drawn.
 priv fn slide<Msg: std.Storable>(
     mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, send: (move SliderRowEvent) -> Msg,
 ) {
-    v.on_input_masked(ui.InputMask.pointer().with(.Mods)) { move event =>
+    v.on_input_masked(ui.InputMask.pointer().with(.Mods).with(.Key)) { move event =>
         let room = positive(event.rect.w - ROW_THUMB)
         match event.kind {
             .Down { button: .Left, clicks } => {
@@ -274,6 +276,7 @@ priv fn slide<Msg: std.Storable>(
                 let there = options.snap(options.value_at(share))
                 .Send(send(.Grab { row, share, value: there, x: event.x, is_change: there != value, mods: event.mods }))
             }
+            .Key { key, .. } => key_reply(key, event.mods, value, options, send)
             _ => drag_reply(event, options, held, room, send)
         }
     }
@@ -284,7 +287,9 @@ priv fn scrub<Msg: std.Storable>(
     mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, opens: bool,
     send: (move SliderRowEvent) -> Msg,
 ) {
-    v.on_input_masked(ui.InputMask.pointer().with(.Mods)) { move event =>
+    // Whatever can be dragged can be focused too. A number opens with Enter, and has no other keys.
+    let mask = ui.InputMask.pointer().with(.Mods)
+    v.on_input_masked(if opens { mask } else { mask.with(.Key) }) { move event =>
         match event.kind {
             .Down { button: .Left, clicks } => {
                 if clicks == 2 && !opens && event.mods.shift && options.has_auto { return .Send(send(.Auto)) }
@@ -295,6 +300,7 @@ priv fn scrub<Msg: std.Storable>(
                 if opens && held is .Some(drag) && !drag.has_changed { return .Send(open_event(row, value, options, send)) }
                 .Send(send(.Release))
             }
+            .Key { key, .. } => key_reply(key, event.mods, value, options, send)
             _ => drag_reply(event, options, held, SCRUB_LENGTH, send)
         }
     }
