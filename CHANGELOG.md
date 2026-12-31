@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-31
+
 ### Added
 
 - `visible_part`, for a long list in a `scroll_area`. It tells which rows show, so that an app can draw the others without their content.
@@ -147,7 +149,8 @@ First release, for Blood 0.0.26.
 - A host that runs an app in the browser, with WebGPU or WebGL2.
 - A gallery of every component with example code, also at [bloodyui.com](https://bloodyui.com).
 
-[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.4.0...v1.5.0
