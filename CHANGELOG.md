@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A `KeyframeRow` can have a `wave`, which draws the waveform of its sound on the bar or below the keyframes. `WaveColumns.silent` makes the columns to fill in.
+
 ## [1.10.1] - 2026-12-31
 
 ### Fixed

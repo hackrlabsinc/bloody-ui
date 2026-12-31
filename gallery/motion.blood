@@ -157,6 +157,19 @@ fn draw_motion_ruler(s: Motion, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     bloodyui.time_ruler(mut v, t, "ruler", s.space, options, s.ruler) { event => .Motion(.Ruler(event)) }
 }
 
+/// A beat that fades, twice a second.
+priv fn sample_wave(space: bloodyui.TimelineSpace) -> bloodyui.KeyframeWave {
+    let step = space.ticks_per_point
+    let first = std.f64.floor(space.left / step)
+    let columns = bloodyui.WaveColumns.silent(space.width.to_u64() + 2)
+    for i in 0..columns.len() {
+        let beats = (first + i.to_f64()) * step / MOTION_SECOND.to_f64() * 2.0
+        let loud = (1.0 - (beats - std.f64.floor(beats))) * (0.75 + 0.25 * std.f64.sin((first + i.to_f64()) * 2.4))
+        columns.set(i, (-loud).to_f32(), (loud * 0.8).to_f32())
+    }
+    bloodyui.KeyframeWave { from: (first * step).to_i64(), step, columns: move columns }
+}
+
 fn draw_keyframe_page(s: Motion, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example(mut v, t, "Bars and keyframes") { mut v =>
         draw_motion_ruler(s, mut v, t)
@@ -169,8 +182,9 @@ fn draw_keyframe_page(s: Motion, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             bloodyui.KeyframeRow { id: 2, keys: move keys }
             bloodyui.KeyframeRow { id: 3, keys: move dots, is_summary: true }
             bloodyui.KeyframeRow { id: 4, bar: .Some(bloodyui.KeyframeBar { from: MOTION_SECOND, until: 5 * MOTION_SECOND, color: ui.Color.from_rgb(0xD0A24C, 1.0), label: "Background", is_locked: true }), is_muted: true }
+            bloodyui.KeyframeRow { id: 5, bar: .Some(bloodyui.KeyframeBar { from: 0, until: 5 * MOTION_SECOND, color: ui.Color.from_rgb(0x58B5A8, 1.0) }), wave: .Some(sample_wave(s.space)) }
         ]
-        let options = bloodyui.KeyframeTimelineOptions { height: 110.0, playhead: .Some(s.playhead), range: .Some(s.range), end: .Some(5 * MOTION_SECOND) }
+        let options = bloodyui.KeyframeTimelineOptions { height: 132.0, playhead: .Some(s.playhead), range: .Some(s.range), end: .Some(5 * MOTION_SECOND) }
         bloodyui.keyframe_timeline(mut v, t, "timeline", rows, s.space, options, s.timeline) { event => .Motion(.Timeline(event)) }
     }
 }

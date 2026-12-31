@@ -275,7 +275,7 @@ bloodyui.time_ruler(mut v, t, "ruler", s.space, bloodyui.TimeRulerOptions { fram
 .Ruler(event) => if s.ruler.update(event) is .Some(.Scrub { at, .. }) { s.playhead = at }
 ```
 
-`keyframe_timeline` draws rows with a bar, with keyframes, or with both. A drag moves a bar, its edges or keyframes, and one that starts elsewhere draws a box. Pass only the rows in view. `KeyMark` sets the shape of each side of a keyframe. The names of the rows are up to the app.
+`keyframe_timeline` draws rows with a bar, with keyframes, or with both. A drag moves a bar, its edges or keyframes, and one that starts elsewhere draws a box. Pass only the rows in view. `KeyMark` sets the shape of each side of a keyframe. The names of the rows are up to the app. For a row with sound, fill in a `KeyframeWave` with one column for each point in view.
 
 `graph_editor` shows curves of values over time, with keyframes and their handles. Make the curves with `graph_points`, which takes a function from a time to a value and leaves out what is straight. `GraphSpace.showing` fits values into the view.
 

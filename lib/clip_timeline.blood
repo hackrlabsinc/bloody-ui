@@ -286,6 +286,13 @@ fn WaveColumns.reset(mut c: WaveColumns, count: u64) {
     for _ in 0..count { c.low.push(0.0); c.high.push(0.0) }
 }
 
+/// Silent columns to fill in.
+pub fn WaveColumns.silent(count: u64) -> WaveColumns {
+    let c = WaveColumns {}
+    c.reset(count)
+    c
+}
+
 pub fn WaveColumns.len(c: WaveColumns) -> u64 { c.low.len() }
 
 pub fn WaveColumns.set(mut c: WaveColumns, column: u64, low: f32, high: f32) {

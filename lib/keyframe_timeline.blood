@@ -37,6 +37,16 @@ pub struct KeyframeBar {
     pub marks: Vec<TimeRulerMarker> = []
 }
 
+/// The part of a waveform that is in view, for a row with sound.
+pub struct KeyframeWave {
+    /// The time where the first column starts. Take a multiple of `step`, so that the columns don't
+    /// flicker while the view scrolls.
+    pub from: i64
+    /// How much time each column covers. One point is fine enough, which is `TimelineSpace.ticks_per_point`.
+    pub step: f64
+    pub columns: WaveColumns
+}
+
 /// A row with a bar, with keyframes, or with both.
 pub struct KeyframeRow {
     pub id: u64
@@ -44,6 +54,8 @@ pub struct KeyframeRow {
     pub bar: Option<KeyframeBar> = .None
     /// Sorted by time.
     pub keys: Vec<TimelineKey> = []
+    /// Goes on the bar, or below the keyframes of a row without one.
+    pub wave: Option<KeyframeWave> = .None
     /// Small dots instead of shapes, for a closed group that has keyframes in it.
     pub is_summary: bool = false
     pub is_chosen: bool = false
@@ -284,6 +296,11 @@ priv fn paint_rows<Msg>(mut v: ui.View<Msg>, t: Theme, rows: [KeyframeRow], spac
         if row.is_chosen { paint_area(mut v, ui.Rect { x: 0.0, y: top, w: width, h: row.height }, t.brand.with_alpha(0.22)) }
         paint_area(mut v, ui.Rect { x: 0.0, y: bottom - hair, w: width, h: hair }, t.border.with_alpha(t.border.a * 0.6))
         if row.bar is .Some(bar) { paint_key_bar(mut v, t, bar, space, top, row.height, row.is_muted) }
+        if row.wave is .Some(wave) {
+            let (left, right) = if row.bar is .Some(bar) { (space.x_of(bar.from) + 1.0, space.x_of(bar.until) - 1.0) } else { (0.0f32, width) }
+            let ink = if row.bar is .Some(_) { t.background.with_alpha(0.5) } else { t.muted_foreground.with_alpha(if row.is_muted { 0.25 } else { 0.5 }) }
+            paint_key_wave(mut v, wave, space, clamp_f32(left, 0.0, width), clamp_f32(right, 0.0, width), top + row.height * 0.5, row.height * 0.5 - 3.0, ink, scale)
+        }
         top = bottom
     }
     if o.end is .Some(end) {
@@ -291,6 +308,26 @@ priv fn paint_rows<Msg>(mut v: ui.View<Msg>, t: Theme, rows: [KeyframeRow], spac
         paint_area(mut v, ui.Rect { x, y: 0.0, w: width - x, h: o.height }, t.background.with_alpha(0.6))
     }
 }
+
+/// Neighbors with the same height share a box.
+priv fn paint_key_wave<Msg>(mut v: ui.View<Msg>, wave: KeyframeWave, space: TimelineSpace, left: f32, right: f32, middle: f32, reach: f32, ink: ui.Color, scale: f32) {
+    let start = (wave.from.to_f64() - space.left) / space.ticks_per_point
+    let wide = wave.step / space.ticks_per_point
+    let (from, top, bottom): (f32, f32, f32) = (left, 0.0, 0.0)
+    for i in 0..wave.columns.len() + 1 {
+        let x = clamp_f32(sharp_at((start + i.to_f64() * wide).to_f32(), scale), left, right)
+        let is_end = i == wave.columns.len()
+        let above = if is_end { 0.0 } else { sharp_at(middle - ui.clamp01(wave.columns.high[i]) * reach, scale) }
+        let below = if is_end { 0.0 } else { sharp_at(middle + ui.clamp01(-wave.columns.low[i]) * reach, scale) }
+        if above == top && below == bottom { continue }
+        paint_area(mut v, ui.Rect { x: from, y: top, w: x - from, h: bottom - top }, ink)
+        from = x
+        top = above
+        bottom = below
+    }
+}
+
+priv fn sharp_at(x: f32, scale: f32) -> f32 { std.f32.round(x * scale) / scale }
 
 priv fn paint_key_bar<Msg>(mut v: ui.View<Msg>, t: Theme, bar: KeyframeBar, space: TimelineSpace, top: f32, height: f32, is_muted: bool) {
     let width = space.width
