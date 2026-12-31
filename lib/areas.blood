@@ -41,9 +41,10 @@ priv fn area_edge(area: u64, heights: [f32], from: f32, to: f32, pixel: f32) -> 
     AreaEdge { area, low: middle - reach, high: middle + reach }
 }
 
-/// The colors of a column at `y`, mixed by how much of it each covers. `edges` go from low to high.
-priv fn area_color(edges: [AreaEdge; 3], inks: [ui.Color; 8], y: f32) -> ui.Color {
-    let (r, g, b, a): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+/// The colors of a column at `y`, mixed by how much of it each covers, as red, green, blue and alpha
+/// with the alpha in all of them. `edges` go from low to high.
+priv fn area_color(edges: [AreaEdge; 3], inks: [ui.Color; 8], y: f32) -> [f32; 4] {
+    let sum: [f32; 4] = [0.0; 4]
     let covered: f32 = 0.0
     let areas: u64 = 7
     for edge in edges {
@@ -51,15 +52,107 @@ priv fn area_color(edges: [AreaEdge; 3], inks: [ui.Color; 8], y: f32) -> ui.Colo
         if cover > covered {
             let ink = inks[areas]
             let part = (cover - covered) * ink.a
-            r += ink.r * part
-            g += ink.g * part
-            b += ink.b * part
-            a += part
+            sum[0] += ink.r * part
+            sum[1] += ink.g * part
+            sum[2] += ink.b * part
+            sum[3] += part
             covered = cover
         }
         areas = areas & ~(1 << edge.area)
     }
-    if a > 0.0 { ui.Color { r: r / a, g: g / a, b: b / a, a } } else { ui.Color.clear() }
+    sum
+}
+
+/// What a column of pixels shows: colors at heights from the bottom up, which fade from each to the
+/// next. A stop has its height in pixels, and then what `area_color` returns.
+@derive(Copy)
+priv struct AreaColumn {
+    count: u64 = 1
+    stops: [[f32; 5]; 7] = [[0.0; 5]; 7]
+}
+
+/// The column between `from` and `to`, which count points.
+priv fn area_column(heights: [[f32; 129]; 3], inks: [ui.Color; 8], from: f32, to: f32, pixel: f32) -> AreaColumn {
+    let column = AreaColumn {}
+    let edges: [AreaEdge; 3] = [AreaEdge {}; 3]
+    let places: [f32; 7] = [0.0; 7]
+    for area in 0..3 {
+        let edge = area_edge(area, heights[area], from, to, pixel)
+        let place = area
+        while place > 0 && edges[place - 1].low + edges[place - 1].high > edge.low + edge.high { edges[place] = edges[place - 1]; place -= 1 }
+        edges[place] = edge
+        for stop in [edge.low, edge.high] {
+            if stop <= 0.0 { continue }
+            let slot = column.count
+            while slot > 1 && places[slot - 1] > stop { places[slot] = places[slot - 1]; slot -= 1 }
+            places[slot] = stop
+            column.count += 1
+        }
+    }
+    for i in 0..column.count {
+        let color = area_color(edges, inks, places[i])
+        column.stops[i] = [places[i] / pixel, color[0], color[1], color[2], color[3]]
+    }
+    column
+}
+
+/// How far a column can be from the straight lines of its strip: the height in pixels, and the colors.
+priv const STRIP_REACH: [f32; 5] = [0.03, 0.01, 0.01, 0.01, 0.01]
+
+/// How much a color may be off in the middle of a strip because its fade gets thicker or thinner.
+priv const MOST_BEND: f32 = 0.05
+
+/// Neighboring columns that are drawn together, because the heights and colors of their stops change
+/// evenly from the first to the last.
+@derive(Copy)
+priv struct AreaStrip {
+    first: AreaColumn
+    /// How many columns there are.
+    length: u64 = 1
+    /// The least and the most that everything can change by from one column to the next.
+    least: [[f32; 5]; 7] = [[-1.0e30; 5]; 7]
+    most: [[f32; 5]; 7] = [[1.0e30; 5]; 7]
+}
+
+/// A stop, `columns` to the right of the middle of the first column.
+priv fn AreaStrip.stop_at(s: AreaStrip, stop: u64, columns: f32) -> [f32; 5] {
+    let out = s.first.stops[stop]
+    for i in 0..5 { out[i] += (s.least[stop][i] + s.most[stop][i]) * 0.5 * columns }
+    out
+}
+
+/// Whether triangles can't show the part below a stop. Its lines go on to the outer edges of the strip,
+/// where they must not cross. Two triangles also bend a fade that is much thicker at one end.
+priv fn AreaStrip.bends(s: AreaStrip, stop: u64) -> bool {
+    let end = s.length.to_f32() - 0.5
+    let (below, above) = (s.stop_at(stop - 1, -0.5), s.stop_at(stop, -0.5))
+    let (below_end, above_end) = (s.stop_at(stop - 1, end), s.stop_at(stop, end))
+    let (thick, thick_end) = (above[0] - below[0], above_end[0] - below_end[0])
+    if thick < 0.0 || thick_end < 0.0 { return true }
+    let contrast: f32 = 0.0
+    for i in 1..5 {
+        for change in [above[i] - below[i], above_end[i] - below_end[i]] { if std.f32.abs(change) > contrast { contrast = std.f32.abs(change) } }
+    }
+    std.f32.abs(thick_end - thick) * contrast > 2.0 * MOST_BEND * (thick_end + thick)
+}
+
+/// The strip with the next column in it, unless that doesn't fit.
+priv fn AreaStrip.with(s: AreaStrip, next: AreaColumn) -> Option<AreaStrip> {
+    if next.count != s.first.count { return .None }
+    let out = s
+    out.length += 1
+    let columns = s.length.to_f32()
+    for stop in 0..next.count {
+        for i in 0..5 {
+            let change = next.stops[stop][i] - s.first.stops[stop][i]
+            let (least, most) = ((change - STRIP_REACH[i]) / columns, (change + STRIP_REACH[i]) / columns)
+            if least > out.least[stop][i] { out.least[stop][i] = least }
+            if most < out.most[stop][i] { out.most[stop][i] = most }
+            if out.least[stop][i] > out.most[stop][i] { return .None }
+        }
+    }
+    for stop in 1..next.count { if out.bends(stop) { return .None } }
+    .Some(out)
 }
 
 /// Fills up to three areas that start at the bottom, from heights in points. One without any height
@@ -67,47 +160,62 @@ priv fn area_color(edges: [AreaEdge; 3], inks: [ui.Color; 8], y: f32) -> ui.Colo
 /// them, with a bit for each area. `scale` is from `measured_scale`.
 ///
 /// Triangles have jagged edges on some systems, and smooth ones blend twice where they meet. So each
-/// column of pixels gets strips that never overlap, which fade by how much of the column is filled.
+/// column of pixels gets parts that never overlap, which fade by how much of the column is filled.
+/// Columns that continue each other share their triangles, because `ui` takes long for each one.
 fn fill_areas<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, scale: f32, heights: [[f32; 129]; 3], inks: [ui.Color; 8]) {
     v.canvas_static(key, size) { mut _ => () }
     if v.is_probe { return }
+    // Can't be seen, but is as large as the area. For each triangle `ui` searches the earlier ones for
+    // one around it, and finds this one first.
     let node = (v.decl.len() - 1).to_u32()
+    let cover = ui.engine.tri_solid(0.0, 0.0, size.w, 0.0, 0.0, size.h, ui.Color.clear(), 1.0, ui.engine.NO_CLIP, SHARP_EDGES)
+    v.decl.tris.push(ui.engine.TriAt { node, tri: cover, clip: ui.Rect.zero() })
     let pixel = 1.0 / scale
     let points = (AREA_POINTS - 1).to_f32() / size.w
     let columns = std.f32.ceil(size.w * scale).to_u64()
-    for column in 0..columns {
-        let x0 = column.to_f32() * pixel
-        let x1 = least((column + 1).to_f32() * pixel, size.w)
-        if x1 <= x0 { break }
-        let edges: [AreaEdge; 3] = [AreaEdge {}; 3]
-        // Where the colors change, with the bottom first.
-        let stops: [f32; 7] = [0.0; 7]
-        let count: u64 = 1
-        for area in 0..3 {
-            let edge = area_edge(area, heights[area], x0 * points, x1 * points, pixel)
-            let place = area
-            while place > 0 && edges[place - 1].low + edges[place - 1].high > edge.low + edge.high { edges[place] = edges[place - 1]; place -= 1 }
-            edges[place] = edge
-            for stop in [edge.low, edge.high] {
-                if stop <= 0.0 { continue }
-                let slot = count
-                while slot > 1 && stops[slot - 1] > stop { stops[slot] = stops[slot - 1]; slot -= 1 }
-                stops[slot] = stop
-                count += 1
-            }
+    let start: u64 = 0
+    let strip: Option<AreaStrip> = .None
+    for i in 0..columns {
+        let (left, right) = (i.to_f32() * pixel, least((i + 1).to_f32() * pixel, size.w))
+        if right <= left { break }
+        let column = area_column(heights, inks, left * points, right * points, pixel)
+        if strip is .Some(open) {
+            let longer = open.with(column)
+            if longer is .Some(_) { strip = longer; continue }
+            draw_strip(mut v, open, start, size, pixel)
         }
-        let below = area_color(edges, inks, 0.0)
-        for i in 1..count {
-            if stops[i] <= stops[i - 1] { continue }
-            let above = area_color(edges, inks, stops[i])
-            let (bottom, top) = (size.h - stops[i - 1], size.h - stops[i])
-            for tri in [
-                ui.engine.tri_inst(x0, bottom, x1, bottom, x1, top, below, below, above, 1.0, ui.engine.NO_CLIP, SHARP_EDGES)
-                ui.engine.tri_inst(x0, bottom, x1, top, x0, top, below, above, above, 1.0, ui.engine.NO_CLIP, SHARP_EDGES)
-            ] { v.decl.tris.push(ui.engine.TriAt { node, tri, clip: ui.Rect.zero() }) }
-            below = above
-        }
+        strip = .Some(AreaStrip { first: column })
+        start = i
     }
+    if strip is .Some(open) { draw_strip(mut v, open, start, size, pixel) }
+}
+
+/// Draws a strip that starts at the column `start`, on the node before.
+priv fn draw_strip<Msg>(mut v: ui.View<Msg>, strip: AreaStrip, start: u64, size: ui.Size, pixel: f32) {
+    let node = (v.decl.len() - 1).to_u32()
+    let left = start.to_f32() * pixel
+    let right = least((start + strip.length).to_f32() * pixel, size.w)
+    let end = strip.length.to_f32() - 0.5
+    let (below_left, below_right) = (strip.stop_at(0, -0.5), strip.stop_at(0, end))
+    for stop in 1..strip.first.count {
+        let (above_left, above_right) = (strip.stop_at(stop, -0.5), strip.stop_at(stop, end))
+        if above_left[0] > below_left[0] || above_right[0] > below_right[0] {
+            let (bottom_left, bottom_right) = (size.h - below_left[0] * pixel, size.h - below_right[0] * pixel)
+            let (top_left, top_right) = (size.h - above_left[0] * pixel, size.h - above_right[0] * pixel)
+            for tri in [
+                ui.engine.tri_inst(left, bottom_left, right, bottom_right, right, top_right, stop_ink(below_left), stop_ink(below_right), stop_ink(above_right), 1.0, ui.engine.NO_CLIP, SHARP_EDGES)
+                ui.engine.tri_inst(left, bottom_left, right, top_right, left, top_left, stop_ink(below_left), stop_ink(above_right), stop_ink(above_left), 1.0, ui.engine.NO_CLIP, SHARP_EDGES)
+            ] { v.decl.tris.push(ui.engine.TriAt { node, tri, clip: ui.Rect.zero() }) }
+        }
+        below_left = above_left
+        below_right = above_right
+    }
+}
+
+priv fn stop_ink(stop: [f32; 5]) -> ui.Color {
+    let a = ui.clamp01(stop[4])
+    if a == 0.0 { return ui.Color.clear() }
+    ui.Color { r: ui.clamp01(stop[1] / a), g: ui.clamp01(stop[2] / a), b: ui.clamp01(stop[3] / a), a }
 }
 
 /// A small triangle that points up and fills its box.

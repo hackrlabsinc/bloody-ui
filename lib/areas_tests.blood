@@ -15,10 +15,13 @@ priv fn draw_pixels(heights: [[f32; 129]; 3], size: ui.Size, scale: f32, offset:
     for item in scene.slab.v.decl.tris {
         let (a, b, c) = (std.simd.f32x2.to_array(item.tri.a), std.simd.f32x2.to_array(item.tri.b), std.simd.f32x2.to_array(item.tri.c))
         let (ink_a, ink_b, ink_c) = (std.simd.f16x4.to_array(item.tri.ink_a), std.simd.f16x4.to_array(item.tri.ink_b), std.simd.f16x4.to_array(item.tri.ink_c))
+        // `ui` draws nothing for the one that covers all.
+        if ink_a[3].to_f32() == 0.0 && ink_b[3].to_f32() == 0.0 && ink_c[3].to_f32() == 0.0 { continue }
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
         let first = positive(a[0] * scale - 1.0).to_u64()
+        let end = std.f32.ceil((if b[0] > c[0] { b[0] } else { c[0] }) * scale).to_u64() + 1
         for row in 0..down {
-            for column in first..first + 4 {
+            for column in first..end {
                 if column >= across { break }
                 let (x, y) = ((column.to_f32() + 0.5 + offset) / scale, (row.to_f32() + 0.5 + offset) / scale)
                 let of_a = ((b[0] - x) * (c[1] - y) - (b[1] - y) * (c[0] - x)) / area
@@ -65,6 +68,49 @@ test "areas have no gaps, and nothing in them is drawn twice" {
             assert last == 0.0
         }
     }
+}
+
+test "columns that share a strip look like columns on their own" {
+    let size = ui.Size { w: 268.0, h: 96.0 }
+    let inks: [ui.Color; 8] = [ui.Color.clear(); 8]
+    for areas in 1..8 {
+        inks[areas] = ui.Color { r: if areas & 1 != 0 { 1.0 } else { 0.0 }, g: if areas & 2 != 0 { 1.0 } else { 0.0 }, b: if areas & 4 != 0 { 1.0 } else { 0.0 }, a: 1.0 }
+    }
+    let bumpy: [[f32; 129]; 3] = [[0.0; 129]; 3]
+    for area in 0..3 {
+        for i in 0..129 { bumpy[area][i] = 30.0 + 25.0 * std.f32.sin(i.to_f32() * 0.11 * (area + 1).to_f32()) + (i * (7 + area) % 5).to_f32() }
+    }
+    for heights in [test_heights(80.0), bumpy] {
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            let (across, down) = ((size.w * scale).to_u64(), (size.h * scale).to_u64())
+            let pixels = draw_pixels(heights, size, scale, 0.0)
+            let (pixel, points) = (1.0 / scale, 128.0 / size.w)
+            for x in 0..across {
+                let alone = area_column(heights, inks, x.to_f32() * pixel * points, (x + 1).to_f32() * pixel * points, pixel)
+                for row in 0..down {
+                    let (parts, _) = pixels[row * across + x]
+                    let up = size.h * scale - row.to_f32() - 0.5
+                    let wanted: [f32; 4] = [0.0; 4]
+                    for i in 1..alone.count {
+                        let (below, above) = (alone.stops[i - 1], alone.stops[i])
+                        if up < below[0] || up >= above[0] { continue }
+                        for part in 0..4 { wanted[part] = mix(below[part + 1], above[part + 1], (up - below[0]) / (above[0] - below[0])) }
+                    }
+                    for i in 0..4 { assert std.f32.abs(parts[i] - wanted[i]) < 0.04 }
+                }
+            }
+        }
+    }
+}
+
+test "a straight edge takes few triangles" {
+    let scene = ui.Scene.new<u64>(400.0, 300.0)
+    let shell = ui.FakeShell {}
+    let slope: [[f32; 129]; 3] = [[0.0; 129]; 3]
+    for i in 0..129 { slope[0][i] = 10.0 + i.to_f32() * 0.5 }
+    let _ = scene.step_with(0u64, mut shell, ui.OutlineText {}, { _, mut v => fill_areas(mut v, "areas", ui.Size { w: 256.0, h: 96.0 }, 2.0, slope, [ui.Color.from_rgb(0xffffff, 1.0); 8]) })
+    let count = scene.slab.v.decl.tris.len()
+    assert count > 0 && count < 40
 }
 
 test "every row of a steep edge has a pixel that is partly filled" {
