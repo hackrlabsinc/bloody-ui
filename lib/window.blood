@@ -203,6 +203,7 @@ pub struct Loop {
     priv skeletons: Skeletons = Skeletons {}
     priv fading_texts: FadingTexts = FadingTexts {}
     priv window_blur: WindowBlur = WindowBlur {}
+    priv scrolled_lists: ScrolledLists = ScrolledLists {}
     priv copies: Copies = Copies {}
     priv cursor: Cursor = .Default
     priv scale: f32 = 0.0
@@ -226,6 +227,7 @@ pub fn Loop.draw_frame<S, Msg: std.Clone + std.Storable>(
         l.scale = scale
         scene.invalidate()
     }
+    l.scrolled_lists.follow(mut scene)
     // It draws whatever an event left out.
     l.owes_draw = false
     let frame = scene.step_host_with_deferred(state, mut window, draw)
@@ -238,6 +240,8 @@ pub fn Loop.draw_frame<S, Msg: std.Clone + std.Storable>(
             measure_expandables(mut scene)
             measure_code(mut scene)
             measure_rects(mut scene, l.scale)
+            l.scrolled_lists.collect(scene)
+            l.scrolled_lists.follow(mut scene)
             if l.copies.next(scene) is .Some(copied) { let _ = window.clipboard_write(copied) }
         }
         // Before the scrollbars, whose fades depend on it.

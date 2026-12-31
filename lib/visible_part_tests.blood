@@ -1,0 +1,118 @@
+namespace bloodyui
+
+priv const LONG_TREE: u64 = 300
+
+priv struct LongPanel { items: Vec<TreeItem>, tree: TreeState = TreeState {} }
+
+priv fn long_panel() -> LongPanel {
+    LongPanel { items: [TreeItem { id: i + 1, label: "Folder ${i + 1}", icon: .Some(.Folder), can_rename: true, can_drop: true } for i in 0..LONG_TREE] }
+}
+
+/// A tree below something else in a scrolling panel.
+priv fn draw_long_panel(p: LongPanel, mut v: ui.View<TreeEvent>) {
+    scroll_area(mut v, Theme.dark(), "panel", css("w-full h-full")) { mut v =>
+        v.rect("title", ui.Box { h: .Fixed { pt: 100.0 } })
+        tree(mut v, Theme.dark(), "tree", p.items, TreeOptions { fits: true }, p.tree) { move event => event }
+    }
+}
+
+/// Draws until nothing changes any more, as `run` does.
+priv fn settle_panel(mut scene: ui.Scene<TreeEvent>, mut lists: ScrolledLists, p: LongPanel) {
+    let shell = ui.FakeShell {}
+    for _ in 0..3 {
+        lists.follow(mut scene)
+        let _ = scene.step_with(p, mut shell, ui.OutlineText {}, draw_long_panel)
+        measure_rects(mut scene)
+        lists.collect(scene)
+    }
+}
+
+/// The first and the last item that is drawn in full, and how many are.
+priv fn full_rows(scene: ui.Scene<TreeEvent>, p: LongPanel, strip: ui.Id) -> (u64, u64, u64) {
+    let (first, last, count): (u64, u64, u64) = (0, 0, 0)
+    for item in p.items {
+        assert scene.slab.v.decl.find(strip.index(item.id)) is .Some(_)
+        let is_full = scene.slab.v.decl.find(strip.index(item.id).child("icon")) is .Some(_)
+        if is_full { if count == 0 { first = item.id }; last = item.id; count += 1 }
+    }
+    (first, last, count)
+}
+
+priv fn strip_of(scene: ui.Scene<TreeEvent>) -> ui.Id {
+    let decl = scene.slab.v.decl
+    for i in 1..decl.id.len() { if decl.id[i] == decl.id[decl.parent[i].to_u64()].child("strip") { return decl.id[i] } }
+    ui.Id.none()
+}
+
+priv fn scroll_of_panel(scene: ui.Scene<TreeEvent>) -> ui.Id {
+    let decl = scene.slab.v.decl
+    for i in 0..decl.id.len() { if decl.kind[i] is .Scroll { return decl.id[i] } }
+    ui.Id.none()
+}
+
+test "a tree in a scroll area draws the rows that show, and keeps the others for screen readers" {
+    let p = long_panel()
+    let scene = ui.Scene.open<TreeEvent>(8192, 240.0, 500.0)
+    let lists = ScrolledLists {}
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(p, mut shell, ui.OutlineText {}, draw_long_panel)
+    let strip = strip_of(scene)
+    // Without `run` nothing tells what shows, so everything does.
+    assert full_rows(scene, p, strip) == (1, LONG_TREE, LONG_TREE)
+    measure_rects(mut scene)
+    lists.collect(scene)
+    settle_panel(mut scene, mut lists, p)
+    // 400 points for the tree and 200 to spare.
+    assert full_rows(scene, p, strip) == (1, 24, 24)
+    let .Some(range) = scene.scroll_range_of(scroll_of_panel(scene)) else { assert false; return }
+    assert range.most == 100.0 + LONG_TREE.to_f32() * 26.0 - 500.0
+
+    let _ = scene.eph.scroll_by(scroll_of_panel(scene), 1000.0, range.most, scene.now_ns)
+    settle_panel(mut scene, mut lists, p)
+    let (first, last, _) = full_rows(scene, p, strip)
+    // From 900 to 1400 points into the tree, with 200 more on both sides.
+    assert first == 27 && last == 62
+    let _ = scene.eph.scroll_by(scroll_of_panel(scene), 100_000.0, range.most, scene.now_ns)
+    settle_panel(mut scene, mut lists, p)
+    let (_, end, count) = full_rows(scene, p, strip)
+    assert end == LONG_TREE && count < 30
+    assert !scene.wants_frame()
+}
+
+test "a name that is being changed stays when it is scrolled away" {
+    let p = long_panel()
+    let scene = ui.Scene.open<TreeEvent>(8192, 240.0, 500.0)
+    let lists = ScrolledLists {}
+    settle_panel(mut scene, mut lists, p)
+    p.tree.renaming = .Some(3)
+    scene.invalidate()
+    let _ = scene.eph.scroll_by(scroll_of_panel(scene), 4000.0, 7000.0, scene.now_ns)
+    settle_panel(mut scene, mut lists, p)
+    let strip = strip_of(scene)
+    assert scene.slab.v.decl.find(strip.index(3).child("name")) is .Some(_)
+    assert scene.slab.v.decl.find(strip.index(4).child("icon")) is .None
+}
+
+priv fn draw_bare_list(_: u64, mut v: ui.View<TreeEvent>) {
+    scroll_area(mut v, Theme.dark(), "panel", css("w-full h-full")) { mut v =>
+        let part = visible_part(mut v)
+        for i in 0..100 { 
+            v.row_ix(i, ui.Box { h: .Fixed { pt: 20.0 } }) { mut v => if part.shows(i.to_f32() * 20.0, 20.0) { v.describe_label("shown") } }
+        }
+    }
+}
+
+test "a list can be the content of the scroll area itself" {
+    let scene = ui.Scene.open<TreeEvent>(1024, 240.0, 500.0)
+    let lists = ScrolledLists {}
+    let shell = ui.FakeShell {}
+    let labels: u64 = 0
+    for _ in 0..3 {
+        lists.follow(mut scene)
+        let _ = scene.step_with(0u64, mut shell, ui.OutlineText {}, draw_bare_list)
+        lists.collect(scene)
+        labels = scene.slab.v.decl.marks.len()
+    }
+    // 500 points and 200 to spare. The scrollbar and the fades have marks too.
+    assert labels >= 35 && labels < 45
+}

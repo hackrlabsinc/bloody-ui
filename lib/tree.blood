@@ -244,7 +244,8 @@ pub fn tree<Msg: std.Storable>(
         let rect = measured_rect(mut v)
         let room = ui.Size { w: rect.w, h: if options.fits { total } else { rect.h } }
         let top = s.place_rows(items, shown, options, rect, room)
-        draw_tree_rows(mut v, t, items, shown, options, s, top, room.h, send)
+        let part = if options.fits { visible_part(mut v) } else { VisiblePart {} }
+        draw_tree_rows(mut v, t, items, shown, options, s, top, room.h, part, send)
         draw_tree_drag(mut v, t, items, s, rect)
         draw_list_thumb(mut v, t, room.h, positive(total - room.h), top, s.grabbed, { at, is_grab => send(if is_grab { .GrabAt(at) } else { .ScrollTo(at) }) })
         inner_focus_ring(mut v, 4.0)
@@ -276,7 +277,7 @@ priv fn TreeState.place_rows(s: TreeState, items: [TreeItem], shown: [u64], o: T
 
 priv fn draw_tree_rows<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, items: [TreeItem], shown: [u64], o: TreeOptions, s: TreeState, top: f32, height: f32,
-    send: (move TreeEvent) -> Msg,
+    part: VisiblePart, send: (move TreeEvent) -> Msg,
 ) {
     if shown.len() == 0 { return }
     let first = (top / o.row_height).to_u64()
@@ -288,7 +289,14 @@ priv fn draw_tree_rows<Msg: std.Storable>(
     // Content longer than its parent sticks out at the start, where it is cut off.
     v.col("above", ui.Box { h: .Fixed { pt: positive(first.to_f32() * o.row_height - top + length) }, justify: .End }) { mut v =>
         v.col("strip", ui.Box { h: .Fixed { pt: length } }) { mut v =>
-            for row in first..end { draw_tree_row(mut v, t, items[shown[row]], o, s, has_levels, send) }
+            for row in first..end {
+                let item = items[shown[row]]
+                // The focus is in the name while it changes, wherever the panel scrolls.
+                let is_drawn = part.shows(row.to_f32() * o.row_height, o.row_height) || s.renaming == .Some(item.id)
+                if is_drawn { draw_tree_row(mut v, t, item, o, s, has_levels, send) } else {
+                    v.row_ix(item.id, ui.Box { h: .Fixed { pt: o.row_height } }) { mut v => describe_tree_row(mut v, item, s) }
+                }
+            }
         }
     }
 }
@@ -308,9 +316,7 @@ priv fn draw_tree_row<Msg: std.Storable>(
     })
     v.row_ix(item.id, ui.Box { style, h: .Fixed { pt: o.row_height }, gap: 6.0, align: .Center }) { mut v =>
         let is_open = item.has_children && s.is_open(item.id)
-        v.describe_label(item.label)
-        let states = (if is_selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }) | (if is_open { ui.EXPANDED } else { 0 })
-        v.describe(states, if item.count is .Some(count) { "${count}" } else { "" })
+        describe_tree_row(mut v, item, s)
         let quiet = if is_selected { t.foreground } else { t.muted_foreground }
         if item.has_children {
             let turned = progress_to(mut v, "turned", is_open)
@@ -332,6 +338,14 @@ priv fn draw_tree_row<Msg: std.Storable>(
             v.decorative()
         }
     }
+}
+
+/// Tells screen readers about the open row.
+priv fn describe_tree_row<Msg>(mut v: ui.View<Msg>, item: TreeItem, s: TreeState) {
+    v.describe_label(item.label)
+    let states = if s.selected == .Some(item.id) { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+    let is_open = item.has_children && s.is_open(item.id)
+    v.describe(if is_open { states | ui.EXPANDED } else { states }, if item.count is .Some(count) { "${count}" } else { "" })
 }
 
 /// What moves with the pointer during a drag.

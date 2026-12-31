@@ -4,8 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `visible_part`, for a long list in a `scroll_area`. It tells which rows show, so that an app can draw the others without their content.
+
 ### Changed
 
+- A `tree` that `fits` draws only the rows that the scroll area around it shows. The others keep their place, and screen readers still find them.
 - `histogram` draws about half as many triangles, which made up a third of the time that a window with one took to draw.
 - `slider_row` handles its keys in the two handlers that it already has for the pointer, not in 28 more, so panels with many rows draw a bit faster.
 

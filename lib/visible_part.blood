@@ -1,0 +1,87 @@
+/// Which part of a long list the scroll area around it shows, so that only that part has to be drawn
+/// in full. Scrolling doesn't draw the view again, so `run` does once it gets near the end of the part.
+namespace bloodyui
+
+/// `run` finds the lists by this key, and remembers their parts under the others.
+priv const VISIBLE: str = "bloodyui-visible"
+priv const VISIBLE_TOP: str = "bloodyui-visible-top"
+priv const VISIBLE_BOTTOM: str = "bloodyui-visible-bottom"
+/// How much is drawn past both ends, to scroll through before the view has to be drawn again.
+priv const VISIBLE_SPARE: f32 = 200.0
+/// A scroll that is still moving goes on until the frame shows.
+priv const VISIBLE_LEAD_NS: u64 = 33_000_000
+
+/// Points from the top of a list. It is all of the list until `run` knows more.
+@derive(Copy)
+pub struct VisiblePart {
+    priv top: f32 = 0.0
+    priv bottom: f32 = std.f32.INFINITY
+}
+
+/// Whether something at `y` in the list can be seen.
+pub fn VisiblePart.shows(part: VisiblePart, y: f32, height: f32) -> bool { y + height > part.top && y < part.bottom }
+
+/// The part of the open stack, column or `scroll_area` that the nearest scroll area around it shows, and a bit more.
+/// Call it once, before anything else in it, and without a gap in the column.
+///
+/// Draw a row that it doesn't show without its content, but with its key, its height, `on_click` and
+/// its description. Then the list stays as long, and works with the Tab key and screen readers.
+pub fn visible_part<Msg>(mut v: ui.View<Msg>) -> VisiblePart {
+    v.spacer(VISIBLE, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
+    let top = remembered(v.springs, v.scope_id().child(VISIBLE_TOP))
+    let bottom = remembered(v.springs, v.scope_id().child(VISIBLE_BOTTOM))
+    let _ = v.spring(VISIBLE_TOP, top, motion.SNAP)
+    let _ = v.spring(VISIBLE_BOTTOM, bottom, motion.SNAP)
+    if bottom > 0.0 { VisiblePart { top, bottom } } else { VisiblePart {} }
+}
+
+/// The rows of a list that uses `visible_part`, and of the scroll area around it.
+@derive(Copy)
+priv struct ScrolledList { list: u64, area: u64 }
+
+/// Every such list in the window, which `run` keeps between frames.
+struct ScrolledLists { lists: Vec<ScrolledList> = [] }
+
+/// Finds the lists again after the view was rebuilt.
+fn ScrolledLists.collect<Msg>(mut l: ScrolledLists, scene: ui.Scene<Msg>) {
+    l.lists.clear()
+    let decl = scene.slab.v.decl
+    for i in 1..decl.id.len() {
+        let list = decl.parent[i].to_u64()
+        if list >= i || decl.id[i] != decl.id[list].child(VISIBLE) { continue }
+        if scroll_around(decl, list) is .Some(area) { l.lists.push(ScrolledList { list, area }) }
+    }
+}
+
+/// The nearest scroll area, which can be the list itself.
+priv fn scroll_around(decl: ui.engine.Decl, list: u64) -> Option<u64> {
+    let at = list
+    loop {
+        if decl.kind[at] is .Scroll { return .Some(at) }
+        let parent = decl.parent[at].to_u64()
+        if parent >= at { return .None }
+        at = parent
+    }
+}
+
+/// Has the view drawn again if a scroll area shows more than what was drawn. Call it before every
+/// step, and after `collect`.
+fn ScrolledLists.follow<Msg>(l: ScrolledLists, mut scene: ui.Scene<Msg>) {
+    for place in l.lists {
+        if place.list >= scene.slab.laid.target.len() || place.list >= scene.slab.v.decl.id.len() { continue }
+        let (list, area) = (scene.slab.laid.target[place.list], scene.slab.laid.target[place.area])
+        let area_id = scene.slab.v.decl.id[place.area]
+        let now = scene.eph.scroll_at(area_id, scene.now_ns).x
+        let soon = scene.eph.scroll_at(area_id, scene.now_ns + VISIBLE_LEAD_NS).x
+        let above = area.y - list.y
+        let top = positive(above + least(now, soon))
+        let bottom = positive(above + area.h - least(-now, -soon))
+        let id = scene.slab.v.decl.id[place.list]
+        let (top_id, bottom_id) = (id.child(VISIBLE_TOP), id.child(VISIBLE_BOTTOM))
+        let drawn_to = remembered(scene.slab.v.springs, bottom_id)
+        if drawn_to > 0.0 && top >= remembered(scene.slab.v.springs, top_id) && bottom <= drawn_to { continue }
+        let _ = remember(mut scene, top_id, positive(top - VISIBLE_SPARE))
+        let _ = remember(mut scene, bottom_id, bottom + VISIBLE_SPARE)
+        scene.invalidate()
+    }
+}

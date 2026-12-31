@@ -62,7 +62,7 @@ fn measure_rects<Msg>(mut scene: ui.Scene<Msg>, scale: f32 = 1.0) {
 }
 
 /// Sets what `remembered` returns, and tells whether that is something new.
-priv fn remember<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, value: f32) -> bool {
+fn remember<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id, value: f32) -> bool {
     if std.f32.abs(remembered(scene.slab.v.springs, id) - value) < 0.01 { return false }
     for spring in mut scene.slab.v.springs.items { if spring.id == id { spring.track = ui.motion.Track.rest(value) } }
     true
