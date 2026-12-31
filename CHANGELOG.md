@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-31
+
 ### Added
 
 - A `KeyframeRow` can have a `wave`, which draws the waveform of its sound on the bar or below the keyframes. `WaveColumns.silent` makes the columns to fill in.
@@ -189,7 +191,8 @@ First release, for Blood 0.0.26.
 - A host that runs an app in the browser, with WebGPU or WebGL2.
 - A gallery of every component with example code, also at [bloodyui.com](https://bloodyui.com).
 
-[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.8.0...v1.9.0
