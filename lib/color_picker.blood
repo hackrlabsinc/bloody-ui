@@ -15,6 +15,9 @@ pub enum ColorPickerEvent {
     Close
     /// A click gave a part of it keyboard focus.
     Focus
+    /// Asks the app to pick a color from somewhere else, such as a picture. `update` hides the panel for
+    /// that, and `ColorPickerState.picked` shows it again. See `has_eyedropper`.
+    Eyedropper
 }
 
 /// A color that a `color_picker` was moved to.
@@ -30,6 +33,8 @@ priv enum PickerHold { Field, Light }
 
 /// The color and place of a `color_picker`, which the app keeps. One is enough for a window.
 pub struct ColorPickerState {
+    /// Whether there is a button that sends `Eyedropper`.
+    pub has_eyedropper: bool = false
     is_shown: bool = false
     anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     /// From 0 to 1. Kept apart from the color, because gray has no hue.
@@ -53,6 +58,17 @@ pub fn ColorPickerState.open_under(mut s: ColorPickerState, anchor: ui.Rect, rgb
     s.hex.set(hex_text(rgb))
 }
 
+/// Shows the panel again after `Eyedropper`, with the color that the app picked, or `None` if nobody
+/// picked one. It returns the new color, like `update`.
+pub fn ColorPickerState.picked(mut s: ColorPickerState, rgb: Option<u32>) -> Option<ColorPick> {
+    s.is_shown = true
+    let .Some(color) = rgb else { return .None }
+    if color == s.rgb() { return .None }
+    s.take(color)
+    s.hex.set(hex_text(color))
+    .Some(ColorPick { rgb: color, is_final: true })
+}
+
 priv fn ColorPickerState.take(mut s: ColorPickerState, rgb: u32) {
     let (hue, saturation, light) = rgb_hsl(rgb)
     if saturation > 0.0 { s.hue = hue }
@@ -68,6 +84,7 @@ pub fn ColorPickerState.update(mut s: ColorPickerState, move event: ColorPickerE
             if is_grab { s.held = .Some(.Field) }
             s.hue = ui.clamp01(hue)
             s.saturation = ui.clamp01(saturation)
+            s.show_hue()
             s.changed(false)
         }
         .Light { light, is_grab } => {
@@ -84,6 +101,7 @@ pub fn ColorPickerState.update(mut s: ColorPickerState, move event: ColorPickerE
             s.hue = ui.clamp01(s.hue + hue)
             s.saturation = ui.clamp01(s.saturation + saturation)
             s.light = ui.clamp01(s.light + light)
+            if light == 0.0 { s.show_hue() }
             s.changed(true)
         }
         .EditHex(change) => {
@@ -99,7 +117,13 @@ pub fn ColorPickerState.update(mut s: ColorPickerState, move event: ColorPickerE
         }
         .Close => { s.is_shown = false; s.held = .None; .None }
         .Focus => .None
+        .Eyedropper => { s.is_shown = false; s.held = .None; .None }
     }
+}
+
+/// White and black look the same in every hue, so choosing one makes them as light as the field shows it.
+priv fn ColorPickerState.show_hue(mut s: ColorPickerState) {
+    if s.saturation > 0.0 && (s.light <= 0.0 || s.light >= 1.0) { s.light = 0.5 }
 }
 
 priv fn ColorPickerState.changed(mut s: ColorPickerState, is_final: bool) -> Option<ColorPick> {
@@ -318,5 +342,6 @@ priv fn draw_picker_hex<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: Col
             v.on_key(.Enter, ui.Mods {}, send(.Settle))
             v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Settle)) }
         }
+        if s.has_eyedropper { icon_button(mut v, t, "eyedropper", "Pick color", .Pipette, ButtonOptions { variant: .Outline }, send(.Eyedropper)) }
     }
 }

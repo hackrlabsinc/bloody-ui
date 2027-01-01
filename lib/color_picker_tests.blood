@@ -23,3 +23,26 @@ test "a color picker keeps its hue through gray and black" {
     assert end == (ColorPick { rgb: 0, is_final: true })
     assert s.hue == hue && s.saturation > 0.9
 }
+
+test "a hue that is chosen on white, black or gray shows and stays" {
+    for rgb in [0xffffffu32, 0x000000, 0x808080] {
+        let s = ColorPickerState {}
+        s.open_under(ui.Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, rgb)
+        let .Some(pick) = s.update(.Field { hue: 0.333, saturation: 1.0, is_grab: true }) else { assert false; return }
+        assert (pick.rgb >> 8) & 255 > (pick.rgb >> 16) && s.hue == 0.333
+        let _ = s.update(.Release)
+        let _ = s.update(.Light { light: 1.0, is_grab: true })
+        let _ = s.update(.Release)
+        assert s.rgb() == 0xffffff && s.hue == 0.333 && s.saturation == 1.0
+    }
+}
+
+test "an eyedropper hides the picker until the app has a color" {
+    let s = ColorPickerState { has_eyedropper: true }
+    s.open_under(ui.Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, 0x3366ff)
+    assert s.update(.Eyedropper) is .None && !s.is_open()
+    assert s.picked(.None) is .None && s.is_open() && s.rgb() == 0x3366ff
+    let _ = s.update(.Eyedropper)
+    assert s.picked(.Some(0xc4504f)) == .Some(ColorPick { rgb: 0xc4504f, is_final: true })
+    assert s.is_open() && s.rgb() == 0xc4504f
+}
