@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-31
+
 ### Added
 
 - `TextAreaState.selected` and `select_bytes` read and change the selection of a `text_area`, and `is_active` and `focus_id` tell about its keyboard focus. With these, an app can edit text in other places, such as right on a canvas.
@@ -197,7 +199,8 @@ First release, for Blood 0.0.26.
 - A host that runs an app in the browser, with WebGPU or WebGL2.
 - A gallery of every component with example code, also at [bloodyui.com](https://bloodyui.com).
 
-[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.9.0...v1.10.0
