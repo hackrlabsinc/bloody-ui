@@ -19,6 +19,9 @@ pub struct CurveOptions {
     pub marker: Option<f32> = .None
     /// Handles below the curve that divide it into regions, from left to right.
     pub splits: Vec<f32> = []
+    /// Whether the grid has a line from one corner to the other, for a curve that changes nothing. Turn
+    /// it off where a flat curve does that, such as for hues.
+    pub has_diagonal: bool = true
     /// Whether points can be added, moved and removed.
     pub has_points: bool = true
     pub most_points: u64 = 16
@@ -314,7 +317,7 @@ priv fn nearest_point(points: [CurvePoint], x: f32, y: f32, size: f32) -> Option
     best
 }
 
-/// The histogram, the grid and the line of a curve that changes nothing.
+/// The histogram, the grid and, unless it is off, the line of a curve that changes nothing.
 priv fn draw_curve_back<Msg>(mut v: ui.View<Msg>, t: Theme, o: CurveOptions) {
     let size = ui.Size { w: o.size, h: o.size }
     if o.histogram.len() > 1 {
@@ -334,7 +337,7 @@ priv fn draw_curve_back<Msg>(mut v: ui.View<Msg>, t: Theme, o: CurveOptions) {
                 c.line(ui.canvas.Pt.new(0.0, at), ui.canvas.Pt.new(o.size, at), line)
             }
         }
-        c.line(ui.canvas.Pt.new(0.0, o.size), ui.canvas.Pt.new(o.size, 0.0), line)
+        if o.has_diagonal { c.line(ui.canvas.Pt.new(0.0, o.size), ui.canvas.Pt.new(o.size, 0.0), line) }
     }
 }
 
