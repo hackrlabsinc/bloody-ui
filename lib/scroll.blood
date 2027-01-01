@@ -12,6 +12,8 @@ const FADE_HEIGHT: f32 = 32.0
 /// `run` finds the fades of a `scroll_area` by these keys.
 priv const FADE_TOP: str = "bloodyui-fade-top"
 priv const FADE_BOTTOM: str = "bloodyui-fade-bottom"
+/// `run` scrolls to the node with this key.
+priv const SCROLL_TARGET: str = "bloodyui-scroll-target"
 priv const THUMB_MIN_HEIGHT: f32 = 28.0
 /// A thumb is hidden until the pointer is over its area. It brightens from `REST` to `NEAR` as the
 /// pointer covers the last `REACH` points towards it.
@@ -38,6 +40,19 @@ fn draw_scroll_area<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, c: Class, clip
         scroll_fades(mut v, t.background, FADE_HEIGHT, 0.0, 0.0)
         v.rect(SCROLL_THUMB, ui.Box { style: thumb, w: .Fixed { pt: 0.0 }, h: .Fixed { pt: 0.0 } })
         v.decorative()
+    }
+}
+
+/// Draws `body`, and once `is_target` is true, scrolls the `scroll_area` around it so that it is in view. It
+/// doesn't scroll again until something else was the target, or nothing. What is too tall starts at the top.
+/// Use it for the sections of a long panel, and make one of them the target when someone adds or picks it.
+pub fn scroll_target<Msg>(mut v: ui.View<Msg>, key: str, is_target: bool, body: (mut ui.View<Msg>) -> ()) {
+    v.stack(key, ui.Box { w: .Fill }) { mut v =>
+        if is_target {
+            v.rect(SCROLL_TARGET, ui.Box { w: .Fill, h: .Fill })
+            v.decorative()
+        }
+        v.col("content", ui.Box { w: .Fill }) { mut v => body(mut v) }
     }
 }
 
@@ -116,6 +131,9 @@ struct ScrollBars {
     /// The previous list, kept so that a rebuild reuses its memory.
     spare: Vec<ScrollBar> = []
     dragged: ui.Id = ui.Id.none()
+    /// The last `scroll_target`, and its row while the area still has to go there.
+    target: ui.Id = ui.Id.none()
+    target_row: u64 = 0
     /// From the top of the thumb to the pointer.
     grab: f32 = 0.0
     is_fading: bool = false
@@ -134,9 +152,16 @@ fn ScrollBars.collect<Msg>(mut b: ScrollBars, scene: ui.Scene<Msg>) {
     let old = std.mem.replace(mut b.bars, std.mem.replace(mut b.spare, []))
     b.bars.clear()
     let decl = scene.slab.v.decl
+    let target = ui.Id.none()
+    b.target_row = 0
     for i in 0..decl.id.len() {
         let parent = decl.parent[i].to_u64()
-        if parent >= i || decl.kind[parent] is .Text || decl.id[i] != decl.id[parent].child(SCROLL_THUMB) { continue }
+        if parent >= i || decl.kind[parent] is .Text { continue }
+        if decl.id[i] == decl.id[parent].child(SCROLL_TARGET) {
+            target = decl.id[i]
+            if target != b.target { b.target_row = i }
+        }
+        if decl.id[i] != decl.id[parent].child(SCROLL_THUMB) { continue }
         let scroll = decl.id[parent].child("scroll")
         let bar = ScrollBar { id: decl.id[i], thumb: i, view: parent, scroll: ui.Id.none() }
         if decl.find(scroll) is .Some(_) {
@@ -147,6 +172,7 @@ fn ScrollBars.collect<Msg>(mut b: ScrollBars, scene: ui.Scene<Msg>) {
         for previous in old { if previous.id == bar.id { bar.opacity = previous.opacity } }
         b.bars.push(bar)
     }
+    b.target = target
     b.spare = move old
 }
 
@@ -196,6 +222,7 @@ fn opacity_at(distance: f32) -> f32 {
 
 /// Puts every thumb where its view has scrolled to. Call it between a step and its encode.
 fn ScrollBars.place<Msg>(mut b: ScrollBars, mut scene: ui.Scene<Msg>) {
+    b.show_target(mut scene)
     for bar in b.bars {
         if bar.thumb >= scene.slab.shown.presented.len() { continue }
         scene.slab.shown.alpha[bar.thumb] = bar.opacity
@@ -277,6 +304,39 @@ priv fn surface_around<Msg>(scene: ui.Scene<Msg>, row: u64) -> ui.Color {
         if parent >= at { return ui.Color.clear() }
         at = parent
     }
+}
+
+/// Scrolls to a new `scroll_target`, which has a place by now.
+priv fn ScrollBars.show_target<Msg>(mut b: ScrollBars, mut scene: ui.Scene<Msg>) {
+    let row = std.mem.replace(mut b.target_row, 0)
+    if row == 0 || row >= scene.slab.shown.presented.len() { return }
+    let rect = scene.slab.shown.presented[row]
+    let around = scene.slab.v.decl.parent[row].to_u64()
+    while around > 0 {
+        let id = scene.slab.v.decl.id[around]
+        for bar in b.bars {
+            if bar.scroll != id { continue }
+            let .Some(range) = scene.scroll_range_of(id) else { return }
+            let offset = scene.eph.scroll_at(id, scene.now_ns).x
+            let change = way_into_view(scene.slab.shown.presented[bar.view], rect)
+            let goal = clamp_f32(offset + change, 0.0, range.most)
+            if goal == offset { return }
+            let _ = scene.eph.scroll_by(id, goal - offset, range.most, scene.now_ns)
+            scene.scroll_moved = true
+            scene.pending = scene.pending.join(.Paint)
+            return
+        }
+        around = scene.slab.v.decl.parent[around].to_u64()
+    }
+}
+
+/// How far to scroll until `rect` is between the fades of `view`, or starts at its top if it is taller.
+fn way_into_view(view: ui.Rect, rect: ui.Rect) -> f32 {
+    let (above, below) = (rect.y - view.y, rect.y + rect.h - view.y - view.h)
+    if above < 0.0 || rect.h > view.h { return above }
+    if below <= 0.0 { return 0.0 }
+    // Not further than to its top.
+    least(below + FADE_HEIGHT, above)
 }
 
 @derive(Copy)

@@ -288,7 +288,7 @@ bloodyui.time_ruler(mut v, t, "ruler", s.space, bloodyui.TimeRulerOptions { fram
 
 ## Scrolling
 
-`scroll_area` adds a scrollbar that floats over the content, and fades the content out at an edge that hides more of it. The fade takes its color from the nearest background around the area.
+`scroll_area` adds a scrollbar that floats over the content, and fades the content out at an edge that hides more of it. The fade takes its color from the nearest background around the area. `scroll_target` brings one part of it into view.
 
 ## Sidebar
 

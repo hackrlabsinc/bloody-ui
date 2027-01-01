@@ -5,6 +5,42 @@ test "a thumb shows only when content overflows" {
     assert thumb_span(406.0, 200.0, 200.0, 0.0) == .Some((3.0, 200.0))
 }
 
+test "a target comes into view, and stays where it is when it can be seen" {
+    let view = ui.Rect { x: 0.0, y: 100.0, w: 200.0, h: 300.0 }
+    let target = content_at(150.0, 50.0)
+    assert way_into_view(view, target) == 0.0
+    assert way_into_view(view, content_at(60.0, 50.0)) == -40.0
+    assert way_into_view(view, content_at(500.0, 50.0)) == 150.0 + FADE_HEIGHT
+    // Too tall, or just as tall: its top is what counts.
+    assert way_into_view(view, content_at(350.0, 900.0)) == 250.0
+    assert way_into_view(view, content_at(120.0, 300.0)) == 20.0
+}
+
+priv fn content_at(y: f32, h: f32) -> ui.Rect { ui.Rect { x: 0.0, y, w: 200.0, h } }
+
+priv fn draw_targets(has_target: bool, mut v: ui.View<u64>) {
+    scroll_area(mut v, Theme.dark(), "area", css("w-full h-full")) { mut v =>
+        v.rect("before", ui.Box { h: .Fixed { pt: 1000.0 } })
+        scroll_target(mut v, "target", has_target) { mut v => v.rect("thing", ui.Box { h: .Fixed { pt: 80.0 } }) }
+        v.rect("after", ui.Box { h: .Fixed { pt: 1000.0 } })
+    }
+}
+
+test "an area scrolls to a target once" {
+    let scene = ui.Scene.new<u64>(400.0, 300.0)
+    let (shell, bars) = (ui.FakeShell {}, ScrollBars {})
+    let area = ui.Id.root().child("area").child("scroll")
+    for (has_target, scrolls) in [(false, 0.0f32), (true, 780.0 + FADE_HEIGHT), (true, 0.0), (false, 0.0)] {
+        scene.invalidate()
+        let _ = scene.step_with(has_target, mut shell, ui.OutlineText {}, { has_target, mut v => draw_targets(has_target, mut v) })
+        let before = scene.scroll_of(area)
+        bars.collect(scene)
+        bars.place(mut scene)
+        bars.restore(mut scene)
+        assert scene.scroll_of(area) - before == scrolls
+    }
+}
+
 test "a thumb reaches the end of its track and never gets too small to grab" {
     let .Some((top, height)) = thumb_span(406.0, 406.0, 100000.0, 100000.0) else { assert false; return }
     assert height == 28.0
