@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-31
+
 ### Added
 
 - `file_drop` tells where files from another app are over the window, and which ones were dropped. So far it only works on Wayland.
@@ -209,7 +211,8 @@ First release, for Blood 0.0.26.
 - A host that runs an app in the browser, with WebGPU or WebGL2.
 - A gallery of every component with example code, also at [bloodyui.com](https://bloodyui.com).
 
-[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/hackrlabsinc/bloody-ui/compare/v1.10.1...v1.11.0
