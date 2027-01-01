@@ -26,6 +26,9 @@ pub struct Field {
     pub prefix: str = ""
     pub suffix: str = ""
     pub is_disabled: bool = false
+    /// Whether all of the value is selected once the field gets keyboard focus from a key or from the
+    /// app, such as when a dialog opens. A click still puts the caret where it is.
+    pub selects_all: bool = false
 }
 
 /// The text color for a field. `ui` draws the placeholder in it too, so an empty field is muted.
@@ -64,6 +67,27 @@ fn field_spec<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, field: Field, va
     ui.FieldSpec { h: .Fixed { pt: 32.0 }, style }
 }
 
+/// `run` finds the fields that select all of their text by this key, which is next to them.
+priv const SELECTS_ALL_MARKER: str = "bloodyui-selects-all"
+
+/// Selects all of a field with `Field.selects_all` when it gets keyboard focus.
+struct FieldSelector { focused: ui.Id = ui.Id.none() }
+
+/// Call it after everything that can move keyboard focus.
+fn FieldSelector.follow<Msg>(mut f: FieldSelector, mut scene: ui.Scene<Msg>) {
+    let focused = scene.focused()
+    if focused == f.focused { return }
+    let decl = scene.slab.v.decl
+    if focused.is_none() || scene.pressed() == focused { f.focused = focused; return }
+    // A field that only just opened isn't in the frame yet.
+    let .Some(row) = decl.find(focused) else { return }
+    f.focused = focused
+    let parent = decl.id[decl.parent[row.to_u64()].to_u64()]
+    if decl.find(parent.child(SELECTS_ALL_MARKER)) is .None { return }
+    let length = field_length(scene, focused)
+    if length > 0 { select_text(mut scene, focused, Span { anchor: 0, caret: length }) }
+}
+
 /// Everything around a text field: its label, what is inside its border, and its hint or error.
 /// `body` draws the text field, then any controls, which take up `controls`.
 fn field_frame<Msg: std.Storable>(
@@ -78,6 +102,7 @@ fn field_frame<Msg: std.Storable>(
         }
         v.stack("box", ui.Box { h: .Fixed { pt: 32.0 } }) { mut v =>
             body(mut v)
+            if field.selects_all { v.spacer(SELECTS_ALL_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }) }
             draw_affixes(mut v, t, field, controls)
         }
         if !field.error.is_empty() {

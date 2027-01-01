@@ -92,7 +92,7 @@ fn selected_text<Msg>(scene: ui.Scene<Msg>, field: ui.Id) -> Option<Span> {
     .Some(Span { anchor: selection.anchor, caret: selection.caret })
 }
 
-priv fn select_text<Msg>(mut scene: ui.Scene<Msg>, field: ui.Id, span: Span) {
+fn select_text<Msg>(mut scene: ui.Scene<Msg>, field: ui.Id, span: Span) {
     let _ = if span.anchor == span.caret {
         scene.eph.caret_to(field, span.caret.to_u32())
     } else {
@@ -101,7 +101,7 @@ priv fn select_text<Msg>(mut scene: ui.Scene<Msg>, field: ui.Id, span: Span) {
     scene.pending = scene.pending.join(.Paint)
 }
 
-priv fn field_length<Msg>(scene: ui.Scene<Msg>, field: ui.Id) -> u64 {
+fn field_length<Msg>(scene: ui.Scene<Msg>, field: ui.Id) -> u64 {
     let .Some((_, length)) = ui.engine.current_span(scene, field) else { return 0 }
     length.to_u64()
 }

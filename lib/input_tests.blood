@@ -33,3 +33,41 @@ test "the caret stays behind the digit that was typed when groups move" {
     reformat(mut field, "1,234", is_digit)
     assert field.selection.caret == 5
 }
+
+priv fn draw_two_fields(values: (str, str), mut v: ui.View<str>) {
+    let t = Theme.dark()
+    v.col("form", ui.Box {}) { mut v =>
+        input(mut v, t, "plain", Field { value: values.0.clone() }, { move text => move text })
+        input(mut v, t, "name", Field { value: values.1.clone(), selects_all: true }, { move text => move text })
+    }
+}
+
+priv fn ignore(mut _values: (str, str), move _text: str, move cmds: ui.Cmds<str>) -> ui.Cmds<str> { move cmds }
+
+test "a field selects all of its text when it gets keyboard focus, but not from a click" {
+    let values = ("Ada", "Untitled")
+    let scene = ui.Scene.open<str>(256, 400.0, 300.0)
+    let shell = ui.FakeShell {}
+    let selector = FieldSelector {}
+    let _ = scene.step_with(values, mut shell, ui.OutlineText {}, draw_two_fields)
+    let (plain, name) = (ui.key("form").child("plain").child("box").child("input"), ui.key("form").child("name").child("box").child("input"))
+    for (field, selects) in [(name, true), (plain, false), (name, true)] {
+        scene.input_with(mut values, .Focus { id: field }, draw_two_fields, ignore)
+        let _ = scene.step_with(values, mut shell, ui.OutlineText {}, draw_two_fields)
+        selector.follow(mut scene)
+        let _ = scene.step_with(values, mut shell, ui.OutlineText {}, draw_two_fields)
+        let .Some(placed) = selected_text(scene, field) else { assert false; return }
+        assert (placed.anchor != placed.caret) == selects
+    }
+    scene.input_with(mut values, .Focus { id: plain }, draw_two_fields, ignore)
+    selector.follow(mut scene)
+    let .Some(rect) = scene.rect_of(name) else { assert false; return }
+    scene.input_with(mut values, .Down { x: rect.x + 30.0, y: rect.y + 8.0 }, draw_two_fields, ignore)
+    selector.follow(mut scene)
+    let .Some(placed) = selected_text(scene, name) else { assert false; return }
+    assert placed.anchor == placed.caret
+    scene.input_with(mut values, .Up { x: rect.x + 30.0, y: rect.y + 8.0 }, draw_two_fields, ignore)
+    selector.follow(mut scene)
+    let .Some(after) = selected_text(scene, name) else { assert false; return }
+    assert after.anchor == after.caret
+}

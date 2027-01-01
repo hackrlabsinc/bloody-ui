@@ -221,6 +221,7 @@ pub struct Loop {
     priv window_blur: WindowBlur = WindowBlur {}
     priv scrolled_lists: ScrolledLists = ScrolledLists {}
     priv copies: Copies = Copies {}
+    priv field_selector: FieldSelector = FieldSelector {}
     priv cursor: Cursor = .Default
     priv scale: f32 = 0.0
     priv hover: HoverMoves = HoverMoves {}
@@ -244,6 +245,7 @@ pub fn Loop.draw_frame<S, Msg: std.Clone + std.Storable>(
         scene.invalidate()
     }
     l.scrolled_lists.follow(mut scene)
+    l.field_selector.follow(mut scene)
     // It draws whatever an event left out.
     l.owes_draw = false
     let frame = scene.step_host_with_deferred(state, mut window, draw)
@@ -260,6 +262,7 @@ pub fn Loop.draw_frame<S, Msg: std.Clone + std.Storable>(
             l.scrolled_lists.follow(mut scene)
             if l.copies.next(scene) is .Some(copied) { let _ = window.clipboard_write(copied) }
         }
+        l.field_selector.follow(mut scene)
         // Before the scrollbars, whose fades depend on it.
         l.window_blur.place(mut window, mut scene)
         l.scroll_bars.place(mut scene)
@@ -346,6 +349,7 @@ priv fn Loop.follow<S, Msg: std.Clone + std.Storable>(
     draw: (S, mut ui.View<Msg>) -> (), on: (mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>,
 ) needs { ui.WindowHost, NativeHost } {
     l.text_drag.follow(mut scene, before, event)
+    l.field_selector.follow(mut scene)
     follow_clipboard(window, mut scene, mut state, event, draw, on)
     l.scroll_bars.follow(mut scene, event)
     // The system takes the pointer for the move, so its release never arrives here.
