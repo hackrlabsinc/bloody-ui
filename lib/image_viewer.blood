@@ -42,6 +42,9 @@ pub struct ViewerOptions {
     /// Whether the wheel scrolls what is around the viewer, and zooms only with Ctrl or ⌘. The two
     /// options above do nothing then. For a small viewer in a panel that scrolls.
     pub ignores_wheel: bool = false
+    /// Whether the arrow keys are for the app, which can move what is selected with them. They move the
+    /// picture otherwise.
+    pub ignores_arrows: bool = false
     /// Whether the picture can go anywhere, as long as a strip of 48 points of it stays in view, and
     /// get smaller than in `Fit`. For editors.
     pub is_free: bool = false
@@ -439,7 +442,7 @@ fn viewer_reply<Msg: std.Storable>(event: ui.InputEvent, o: ViewerOptions, s: Im
             }
             // Arrows that can't move the picture are for the app, such as to show the next one.
             let (dx, dy): (f32, f32) = match key { .Left => (-0.1, 0.0), .Right => (0.1, 0.0), .Up => (0.0, -0.1), .Down => (0.0, 0.1), _ => return .Pass }
-            if !o.is_free && ((dx != 0.0 && space.rect.w <= w) || (dy != 0.0 && space.rect.h <= h)) { return .Pass }
+            if o.ignores_arrows || !o.is_free && ((dx != 0.0 && space.rect.w <= w) || (dy != 0.0 && space.rect.h <= h)) { return .Pass }
             .Send(send(.PanBy { dx: dx * w, dy: dy * h }))
         }
         _ => .Pass

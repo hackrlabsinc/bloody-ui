@@ -45,6 +45,8 @@ pub enum TreeEvent {
     /// A click with a key that changes what is selected, or an arrow key with Shift. Only a tree with
     /// `is_multiple` sends it.
     Pick { id: u64, pick: LayerPick }
+    /// Ctrl+A or ⌘A, for everything that isn't in a closed item. Only a tree with `is_multiple` sends it.
+    SelectAll
     /// Opens an item, or closes it.
     Toggle(u64)
     /// A double-click, or Enter. It also toggles an item with children.
@@ -287,6 +289,12 @@ pub fn TreeState.update<Msg>(mut s: TreeState, move event: TreeEvent, items: [Tr
             s.pick(items, id, pick)
             s.scroll_to(id)
         }
+        .SelectAll => {
+            let ids = [items[i].id for i in s.shown(items)]
+            // The arrow keys go on where they were.
+            if s.selected is .Some(active) && ids.contains(active) { ids = [id for id in ids if id != active]; ids.push(active) }
+            s.select(ids)
+        }
         .Toggle(id) => s.toggle(items, id)
         .Open(id) => {
             s.select([id])
@@ -356,7 +364,7 @@ priv const TREE_LABEL_ACTIVE: Class = css("text-[13px] text-foreground")
 
 /// A list of `items` with levels that open and close. The arrow keys move and open, Enter opens, F2
 /// renames, and letters go to the next item that starts with them. With `is_multiple`, Shift extends the
-/// selection.
+/// selection, and Ctrl+A selects everything that shows.
 pub fn tree<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, items: [TreeItem], options: TreeOptions, s: TreeState, send: (move TreeEvent) -> Msg,
 ) {
@@ -539,7 +547,9 @@ priv fn tree_reply<Msg: std.Storable>(
             if next == top { .Pass } else { .Send(send(.ScrollTo(next))) }
         }
         .Key { key, .. } => {
-            if event.mods.cmd || event.mods.ctrl || event.mods.opt { return .Pass }
+            let has_command = event.mods.cmd || event.mods.ctrl
+            if has_command && o.is_multiple && !shown.is_empty() && !event.mods.opt && !event.mods.shift && key == (ui.KeyIn.Char { ch: 'a' }) { return .Send(send(.SelectAll)) }
+            if has_command || event.mods.opt { return .Pass }
             match tree_key(items, shown, s, key, (event.rect.h / o.row_height).to_u64()) {
                 .Some(.Select(id)) => .Send(send(if o.is_multiple && event.mods.shift { .Pick { id, pick: .Range } } else { .Select(id) }))
                 .Some(reply) => .Send(send(move reply))

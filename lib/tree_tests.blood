@@ -61,6 +61,16 @@ test "several items of a tree are picked one by one or as a range" {
     assert s.others.is_empty() && s.selected == .Some(5)
 }
 
+test "everything that a tree shows is selected at once" {
+    let s = TreeState {}
+    act(mut s, .Select(6))
+    act(mut s, .SelectAll)
+    assert s.is_selected(1) && s.is_selected(6) && !s.is_selected(2) && s.selected == .Some(6)
+    s.set_open(1, true)
+    act(mut s, .SelectAll)
+    assert s.is_selected(1) && s.is_selected(2) && s.is_selected(5) && s.selected == .Some(6)
+}
+
 test "an item moves with the other selected ones, and not twice" {
     let (s, items) = (TreeState {}, test_items())
     for item in mut items { item.can_drag = true }

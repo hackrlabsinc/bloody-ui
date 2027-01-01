@@ -122,6 +122,16 @@ test "a viewer that ignores the wheel still zooms with Ctrl or ⌘" {
     }
 }
 
+test "a viewer that ignores arrows leaves them to the app" {
+    for ignores_arrows in [false, true] {
+        let o = ViewerOptions { picture: TEST_PICTURE, is_free: true, ignores_arrows }
+        let s = test_viewer(o)
+        let event = ui.InputEvent { kind: .Key { key: .Left, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 600.0, h: 500.0 }, mods: ui.Mods {}, time_ns: 0 }
+        let reply = viewer_reply(event, o, s, { event: ViewerEvent => event })
+        assert (reply is .Pass) == ignores_arrows && (reply is .Send(.PanBy { .. })) == !ignores_arrows
+    }
+}
+
 test "a viewer that ignores hovering remembers where the pointer is" {
     let o = ViewerOptions { picture: TEST_PICTURE, has_tool: true, ignores_hover: true }
     let s = test_viewer(o)
