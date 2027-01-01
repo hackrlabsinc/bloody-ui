@@ -246,8 +246,28 @@ fn inner_focus_ring<Msg>(mut v: ui.View<Msg>, radius: f32) {
     v.decorative()
 }
 
-/// Draws `value` styled with `c`. Use `w-full` to wrap it to the parent's width.
+/// Draws `value` styled with `c`. Use `w-full` to wrap it to the parent's width, or `truncate` to keep
+/// it on one line that ends in an ellipsis.
 pub fn text<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, value: str, c: Class) {
-    let style = v.style(c.style(t))
+    let look = c.style(t)
+    let style = v.style(look)
+    if c.truncates { return truncated_text(mut v, key, value, c, look.font, style) }
     v.text_box(key, value, c.width.sizing(.Hug), c.height.sizing(.Hug), style)
+}
+
+/// One line of text, which takes the width it needs unless `c` has one. `ui` ends a line that is too
+/// long for its box in an ellipsis.
+priv fn truncated_text<Msg>(mut v: ui.View<Msg>, key: str, value: str, c: Class, font: ui.Font, style: ui.StyleId) {
+    let needed: f32 = if c.width is .Auto | .Fit { std.f32.ceil(v.measure_text(value, font)) } else { c.max_width }
+    let hidden = v.style(ui.Style { font, opacity: 0.0 })
+    v.stack(key, ui.Box { w: if c.width is .Fit { .Fill } else { c.width.sizing(.Fill) }, max_w: needed, h: c.height.sizing(.Hug) }) { mut v =>
+        // As tall as a line, which the layout goes by.
+        v.text_box("line", "x", .Fixed { pt: 0.0 }, .Hug, hidden)
+        v.decorative()
+        v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+            // The text would wrap in a box that fits its content. This one has room for all letters but
+            // not for two lines, and sticks out evenly at the top and bottom of something without height.
+            v.col("at", ui.Box { h: .Fixed { pt: 0.0 }, justify: .Center }) { mut v => v.text_box("text", value, .Fill, .Fixed { pt: c.text_size * 1.5 }, style) }
+        }
+    }
 }

@@ -47,3 +47,28 @@ test "an opacity scales the theme color" {
     assert color.a == 0.5
     assert color.r == theme.primary.r
 }
+
+test "text can stay on one line, with digits of the same width" {
+    let c = css("text-sm truncate tabular-nums")
+    assert c.truncates && c.style(Theme.dark()).font.face == ui.FACE_TABULAR_MONO
+    assert !css("text-sm").truncates
+}
+
+test "text on one line is as wide as it needs and never wider than its parent" {
+    let scene = ui.Scene.open<u64>(256, 400.0, 300.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with((), mut shell, ui.OutlineText {}) { _, mut v =>
+        let t = Theme.dark()
+        v.col("window", ui.Box {}) { mut v =>
+            v.col("narrow", ui.Box { w: .Fixed { pt: 100.0 } }) { mut v =>
+                text(mut v, t, "short", "Short", css("text-sm truncate"))
+                text(mut v, t, "long", "A long name that has no room on this line", css("text-sm truncate"))
+                text(mut v, t, "plain", "Short", css("text-sm"))
+            }
+        }
+    }
+    let narrow = ui.key("window").child("narrow")
+    let (.Some(short), .Some(long), .Some(plain)) = (scene.rect_of(narrow.child("short")), scene.rect_of(narrow.child("long")), scene.rect_of(narrow.child("plain"))) else { assert false; return }
+    assert short.w >= plain.w && short.w < 60.0
+    assert long.w == 100.0 && long.h == plain.h && short.h == plain.h
+}

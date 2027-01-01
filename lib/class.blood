@@ -86,6 +86,8 @@ pub struct Class {
     pub animates: bool = false
     /// Blurs what is behind it, if it floats over the page.
     pub blurs: bool = false
+    /// Whether `text` stays on one line, and ends in an ellipsis where there is no more room.
+    pub truncates: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -167,6 +169,9 @@ priv fn apply_keyword(mut c: Class, word: str) -> bool {
         "font-semibold" => c.face = ui.FACE_SEMIBOLD
         "font-bold" => c.face = ui.FACE_BOLD
         "font-mono" => c.face = ui.FACE_MONO
+        // `ui` only has digits of the same width in this font, so the letters are of the same width too.
+        "tabular-nums" => c.face = ui.FACE_TABULAR_MONO
+        "truncate" => c.truncates = true
         "shadow-none" => c.shadow = .None
         "shadow-sm" => c.shadow = .Small
         "shadow-md" => c.shadow = .Medium
