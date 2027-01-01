@@ -26,7 +26,8 @@ priv const TRACK_HEIGHT: f32 = 4.0
 priv const THUMB_SIZE: f32 = 16.0
 
 /// `shown` is the value as text, such as `40%`. Drag anywhere on the track, or use the arrow keys.
-/// Page Up and Page Down take ten steps, and Home and End go to the ends.
+/// Page Up and Page Down take ten steps, and Home and End go to the ends. It only has these keys after
+/// someone went to it with Tab, and not after a drag.
 pub fn slider<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, label: str, shown: str, value: f32, options: SliderOptions, send: (f32) -> Msg,
 ) {
@@ -44,18 +45,23 @@ pub fn slider<Msg: std.Storable>(
         let is_hovered = !options.is_disabled && v.hover_within(v.scope_id().child("track"))
         v.stack("track", ui.Box { style: faded, h: .Fixed { pt: SLIDER_HEIGHT } }) { mut v =>
             draw_track(mut v, t, share, is_hovered)
+            if !options.is_disabled {
+                // A press gives keyboard focus to this instead of the track, so the app keeps its keys.
+                v.rect("grip", ui.Box { h: .Fill })
+                v.on_drag { event =>
+                    match event.kind {
+                        .Start | .Move => .Some(send(options.snap(at_pointer(event, options))))
+                        .End | .Cancel => .None
+                    }
+                }
+                v.decorative()
+            }
         }
         v.describe_label(label)
         v.describe_range(value, options.min, options.max, true, true)
         if options.is_disabled { v.describe(ui.DISABLED, shown) } else {
             // Makes it focusable, and is what a screen reader does to it.
             v.on_click(send(options.snap(value + options.step)))
-            v.on_drag { event =>
-                match event.kind {
-                    .Start | .Move => .Some(send(options.snap(at_pointer(event, options))))
-                    .End | .Cancel => .None
-                }
-            }
             let less = options.snap(value - options.step)
             let more = options.snap(value + options.step)
             v.on_key(.Left, ui.Mods {}, send(less))

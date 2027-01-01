@@ -79,7 +79,9 @@ pub fn TimeFieldsState.update<Msg>(mut s: TimeFieldsState, move event: TimeField
         .Release => {
             let .Some(drag) = s.drag else { return .None }
             s.drag = .None
-            if drag.has_moved { return .Some(TimeChange { value: drag.value, is_final: true }) }
+            if !drag.has_moved { return .None }
+            cmds.focus(ui.Id.none())
+            return .Some(TimeChange { value: drag.value, is_final: true })
         }
         .Set(value) => return .Some(TimeChange { value, is_final: true })
         .Open { field, text, is_typed } => {

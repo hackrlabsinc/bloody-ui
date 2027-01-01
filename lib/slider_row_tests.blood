@@ -10,18 +10,18 @@ test "a slider row formats its number" {
 
 test "a slider row reads what someone typed" {
     let o = SliderRowOptions { min: -5.0, max: 5.0, step: 0.05, decimals: 2 }
-    assert o.parse(" +1,5 ") == .Some(1.5)
-    assert o.parse("−9") == .Some(-5.0)
-    assert o.parse("") is .None
-    assert o.parse("abc") is .None
+    assert o.wide().parse(" +1,5 ") == .Some(1.5)
+    assert o.wide().parse("−9") == .Some(-5.0)
+    assert o.wide().parse("") is .None
+    assert o.wide().parse("abc") is .None
 }
 
 test "a slider row can have any value in its middle" {
     let o = SliderRowOptions { min: 2000.0, max: 50000.0, step: 50.0, middle: .Some(5500.0), groups_digits: true }
-    assert std.f32.abs(o.value_at(0.5) - 5500.0) < 1.0
-    assert std.f32.abs(o.share(5500.0) - 0.5) < 0.001
-    assert o.value_at(0.0) == 2000.0 && o.value_at(1.0) == 50000.0
-    assert std.f32.abs(o.value_at(o.share(12000.0)) - 12000.0) < 5.0
+    assert std.f64.abs(o.wide().value_at(0.5) - 5500.0) < 1.0
+    assert std.f64.abs(o.wide().share(5500.0) - 0.5) < 0.001
+    assert o.wide().value_at(0.0) == 2000.0 && o.wide().value_at(1.0) == 50000.0
+    assert std.f64.abs(o.wide().value_at(o.wide().share(12000.0)) - 12000.0) < 5.0
 }
 
 test "a slider row groups thousands" {
@@ -29,5 +29,30 @@ test "a slider row groups thousands" {
     assert o.format(5500.0) == "+5,500.0"
     assert o.format(-12345.5) == "-12,345.5"
     assert o.format(120.0) == "+120.0"
-    assert o.parse("5,500") == .Some(5500.0)
+    assert o.wide().parse("5,500") == .Some(5500.0)
+}
+
+test "a slider row keeps all digits of an f64" {
+    let o = SliderRowOptionsF64 { max: 1.0e9, step: 0.001, decimals: 3 }
+    assert o.snap(123_456_789.1234) == 123_456_789.123
+    assert o.parse("123456789.123") == .Some(123_456_789.123)
+    assert o.format(123_456_789.123) == "123456789.123"
+    assert o.value_at(o.share(123_456_789.123)) - 123_456_789.123 < 0.0001
+    assert (SliderRowOptionsF64 { max: 1.0, step: 0.1 }).snap(0.3) == 0.3
+    assert (SliderRowOptionsF64 { max: 1.0, step: 1.0e-12 }).snap(3.0e-12) == 3.0e-12
+}
+
+test "a slider row reads its unit, and says it" {
+    let o = SliderRowOptionsF64 { min: -60.0, max: 6.0, decimals: 1, step: 0.1, unit: "dB" }
+    assert o.parse("-3.5 dB") == .Some(-3.5) && o.parse("-3.5dB") == .Some(-3.5) && o.parse("-3.5") == .Some(-3.5)
+    assert o.parse("dB") is .None
+    assert o.spoken(-3.5) == "-3.5 dB"
+    assert (SliderRowOptionsF64 { unit: "%" }).spoken(40.0) == "40%"
+}
+
+test "an endless row goes on past its ends" {
+    let o = SliderRowOptionsF64 { max: 360.0, is_endless: true }
+    assert o.snap(725.4) == 725.0 && o.snap(-90.0) == -90.0
+    assert o.share(720.0) == 2.0 && o.value_at(-0.25) == -90.0
+    assert o.parse("-450") == .Some(-450.0)
 }

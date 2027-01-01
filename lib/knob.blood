@@ -6,26 +6,36 @@ priv const KNOB_LENGTH: f32 = 180.0
 /// The knob points down to the left at one end, and down to the right at the other.
 priv const KNOB_START: f32 = 0.75 * std.f32.PI
 priv const KNOB_TURN: f32 = 1.5 * std.f32.PI
+/// How far a drag turns an endless knob once around.
+priv const TURN_LENGTH: f32 = 240.0
 
 /// A knob that is `size` points wide. An arc goes from the origin in `options` to its value. It shares
-/// `SliderRowState` and `SliderRowOptions` with slider rows, but ignores `track`, `label_width` and
-/// `has_auto`.
+/// `SliderRowState` and `SliderRowOptions` with slider rows, but ignores what those have for the label,
+/// the track and the number.
 ///
 /// A drag up or to the right turns it further, and one with Shift is finer. A double-click resets it.
+/// With `is_endless`, it is a full circle that starts at the top and can go around any number of times.
 pub fn knob<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f32, options: SliderRowOptions, s: SliderRowState, size: f32, send: (move SliderRowEvent) -> Msg,
+) {
+    knob_f64(mut v, t, key, label, value.to_f64(), options.wide(), s, size) { move event => send(event.narrow()) }
+}
+
+/// Like `knob`, for values that don't fit in an `f32`.
+pub fn knob_f64<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f64, options: SliderRowOptionsF64, s: SliderRowState, size: f32, send: (move SliderRowEventF64) -> Msg,
 ) {
     let row = v.scope_id().child(key)
     let held: Option<RowDrag> = if options.is_disabled { .None } else { s.drag_in(row) }
     let look = v.style(ui.Style { opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }, group_opacity: options.is_disabled, radius: size * 0.5, focus_for: row })
     v.stack(key, ui.Box { style: look, w: .Fixed { pt: size }, h: .Fixed { pt: size } }) { mut v =>
         let is_lit = !options.is_disabled && (held is .Some(_) || v.hover_within(row))
-        draw_knob(mut v, t, options.share(value), options.share(options.origin), size, is_lit)
+        draw_knob(mut v, t, options.share(value).to_f32(), options.share(options.origin).to_f32(), options.is_endless, size, is_lit)
         if !options.is_disabled { mark_cursor(mut v, .ResizeRow, held is .Some(_)) }
     }
     v.describe_label(label)
-    v.describe_range(value, options.min, options.max, true, true)
-    v.describe(if options.is_disabled { ui.DISABLED } else { 0 }, options.format(value))
+    if !options.is_endless { v.describe_range(value.to_f32(), options.min.to_f32(), options.max.to_f32(), true, true) }
+    v.describe(if options.is_disabled { ui.DISABLED } else { 0 }, options.spoken(value))
     if options.is_disabled { return }
     // Makes it focusable, and is what a screen reader does to it.
     v.on_click(send(.Set(options.snap(value + options.step))))
@@ -38,22 +48,25 @@ pub fn knob<Msg: std.Storable>(
                 .Send(send(.Grab { row, share: options.share(value), value, x: at, is_change: false, mods: event.mods }))
             }
             .Key { key, .. } => key_reply(key, event.mods, value, options, send)
-            _ => drag_reply(event, at, options, held, KNOB_LENGTH, send)
+            _ => drag_reply(event, at, options, held, if options.is_endless { TURN_LENGTH } else { KNOB_LENGTH }, send)
         }
     }
 }
 
-priv fn draw_knob<Msg>(mut v: ui.View<Msg>, t: Theme, share: f32, origin: f32, size: f32, is_lit: bool) {
+priv fn draw_knob<Msg>(mut v: ui.View<Msg>, t: Theme, share: f32, origin: f32, is_endless: bool, size: f32, is_lit: bool) {
     let width = if size < 28.0 { 2.0 } else { size * 0.08 }
     v.canvas("arc", ui.Size { w: size, h: size }) { mut c, _ =>
         let center = ui.canvas.Pt.new(size * 0.5, size * 0.5)
         let radius = (size - width) * 0.5 - 0.5
         let stroke = ui.canvas.StrokeStyle { ink: t.input, width, caps: ui.CAP_ROUND }
-        c.arc(center, radius, KNOB_START, KNOB_START + KNOB_TURN, stroke)
+        let (start, turn) = if is_endless { (-0.5 * std.f32.PI, 2.0 * std.f32.PI) } else { (KNOB_START, KNOB_TURN) }
+        c.arc(center, radius, start, start + turn, stroke)
         let (from, to) = if share < origin { (share, origin) } else { (origin, share) }
+        // More than once around is a whole circle.
+        if to - from > 1.0 { to = from + 1.0 }
         let ink = if is_lit { t.primary } else { t.muted_foreground }
-        if to - from > 0.002 { c.arc(center, radius, KNOB_START + from * KNOB_TURN, KNOB_START + to * KNOB_TURN, ui.canvas.StrokeStyle { ink, ..stroke }) }
-        let angle = KNOB_START + share * KNOB_TURN
+        if to - from > 0.002 { c.arc(center, radius, start + from * turn, start + to * turn, ui.canvas.StrokeStyle { ink, ..stroke }) }
+        let angle = start + share * turn
         let (across, down) = (std.f32.cos(angle), std.f32.sin(angle))
         let (inner, outer) = (radius * 0.2, radius - width * 1.6)
         let hand = ui.canvas.StrokeStyle { ink: t.foreground, ..stroke }

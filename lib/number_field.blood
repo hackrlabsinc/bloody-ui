@@ -157,7 +157,8 @@ pub struct NumberFieldsState {
 /// Whether someone types in a field, so that an app can leave its shortcuts alone.
 pub fn NumberFieldsState.is_editing(s: NumberFieldsState) -> bool { !s.open.is_none() }
 
-/// Applies `event`, and returns the new value if there is one.
+/// Applies `event`, and returns the new value if there is one. A drag gives up keyboard focus at its
+/// end, so that the app gets its keys again.
 pub fn NumberFieldsState.update<Msg>(mut s: NumberFieldsState, move event: NumberFieldEvent, mut cmds: ui.Cmds<Msg>) -> Option<NumberFieldChange> {
     match move event {
         .Grab { field, value, x } => s.drag = .Some(FieldDrag { field, value, exact: value, x, has_changed: false })
@@ -170,7 +171,9 @@ pub fn NumberFieldsState.update<Msg>(mut s: NumberFieldsState, move event: Numbe
         .Release => {
             let .Some(drag) = s.drag else { return .None }
             s.drag = .None
-            if drag.has_changed { return .Some(.Commit(drag.value)) }
+            if !drag.has_changed { return .None }
+            cmds.focus(ui.Id.none())
+            return .Some(.Commit(drag.value))
         }
         .Set(value) => return .Some(.Commit(value))
         .Open { field, text, is_typed } => {
@@ -197,7 +200,7 @@ pub fn NumberFieldsState.update<Msg>(mut s: NumberFieldsState, move event: Numbe
 }
 
 priv const NUMBER_FIELD: Class = css("w-full h-[26px] px-2 gap-1.5 items-center rounded-md border border-transparent bg-muted hover:bg-accent overflow-hidden")
-priv const NUMBER_LABEL: Class = css("text-[11px] text-muted-foreground")
+const NUMBER_LABEL: Class = css("text-[11px] text-muted-foreground")
 
 /// A number in one line, 26 points tall, that fills the width of its parent. `value` is `None` for
 /// several different ones, which show as a dash. A click edits the number, a drag to the side changes

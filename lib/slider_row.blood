@@ -23,21 +23,92 @@ pub struct SliderRowOptions {
     pub track: Vec<ui.Color> = []
     pub label_width: f32 = 88.0
     pub is_disabled: bool = false
+    /// Shows after the number, such as `%`, `dB` or `°`. A longer one needs a wider `value_width`.
+    pub unit: str = ""
+    /// The room for the number with its unit.
+    pub value_width: f32 = 54.0
+    /// What screen readers call it when its label is empty.
+    pub name: str = ""
+    /// Whether it goes on past `min` and `max`, which are then one turn apart, for angles. A `knob` is
+    /// a full circle then. The thumb of a slider row stops at the ends, but its number doesn't.
+    pub is_endless: bool = false
+}
+
+/// Like `SliderRowOptions`, for a `slider_row_f64`.
+pub struct SliderRowOptionsF64 {
+    pub min: f64 = 0.0
+    pub max: f64 = 100.0
+    pub step: f64 = 1.0
+    pub middle: Option<f64> = .None
+    pub origin: f64 = 0.0
+    pub default_value: f64 = 0.0
+    pub decimals: u64 = 0
+    pub shows_plus: bool = false
+    pub groups_digits: bool = false
+    pub has_auto: bool = false
+    pub track: Vec<ui.Color> = []
+    pub label_width: f32 = 88.0
+    pub is_disabled: bool = false
+    pub unit: str = ""
+    pub value_width: f32 = 54.0
+    pub name: str = ""
+    pub is_endless: bool = false
+    /// Whether its values come from an `f32`, and have to fit in one.
+    is_single: bool = false
+}
+
+/// The same options for the functions that do the work, which all use `f64`.
+fn SliderRowOptions.wide(o: SliderRowOptions) -> SliderRowOptionsF64 {
+    SliderRowOptionsF64 {
+        min: as_written(o.min), max: as_written(o.max), step: as_written(o.step), middle: if o.middle is .Some(middle) { .Some(middle.to_f64()) } else { .None }
+        origin: o.origin.to_f64(), default_value: o.default_value.to_f64(), decimals: o.decimals, shows_plus: o.shows_plus, groups_digits: o.groups_digits
+        has_auto: o.has_auto, track: o.track.clone(), label_width: o.label_width, is_disabled: o.is_disabled, unit: o.unit.clone(), value_width: o.value_width
+        name: o.name.clone(), is_endless: o.is_endless, is_single: true
+    }
+}
+
+/// The number that someone wrote for `value`, such as 0.05 and not 0.05000000074505806. An `f32` has
+/// about seven digits.
+priv fn as_written(value: f32) -> f64 {
+    let wide = value.to_f64()
+    if std.f64.round(wide) == wide || !std.f64.is_finite(wide) { return wide }
+    let unit = std.f64.pow(10.0, 6.0 - std.f64.floor(std.f64.ln(std.f64.abs(wide)) / std.f64.ln(10.0)))
+    std.f64.round(wide * unit) / unit
 }
 
 /// The allowed value closest to `value`.
-pub fn SliderRowOptions.snap(o: SliderRowOptions, value: f32) -> f32 {
-    SliderOptions { min: o.min, max: o.max, step: o.step }.snap(value)
+pub fn SliderRowOptions.snap(o: SliderRowOptions, value: f32) -> f32 { o.wide().snap(value.to_f64()).to_f32() }
+
+/// `value` as the row shows it, such as `+0.35`, without the unit.
+pub fn SliderRowOptions.format(o: SliderRowOptions, value: f32) -> str { o.wide().format(value.to_f64()) }
+
+/// The allowed value closest to `value`.
+pub fn SliderRowOptionsF64.snap(o: SliderRowOptionsF64, value: f64) -> f64 {
+    let exact = o.min + std.f64.round((value - o.min) / o.step) * o.step
+    let snapped = if o.step < 1e-6 { exact } else { without_noise(exact) }
+    let limited = if o.is_endless { snapped } else if snapped < o.min { o.min } else if snapped > o.max { o.max } else { snapped }
+    if o.is_single { limited.to_f32().to_f64() } else { limited }
 }
 
-/// `value` as the row shows it, such as `+0.35`.
-pub fn SliderRowOptions.format(o: SliderRowOptions, value: f32) -> str {
-    let shown = std.text.fmt_f32_fixed(value, o.decimals)
+/// `value` without what adding up steps leaves behind, such as 0.3 for 0.30000000000000004.
+priv fn without_noise(value: f64) -> f64 { if std.f64.abs(value) < 1_000_000.0 { std.f64.round(value * 1e9) / 1e9 } else { value } }
+
+/// `value` as the row shows it, such as `+0.35`, without the unit.
+pub fn SliderRowOptionsF64.format(o: SliderRowOptionsF64, value: f64) -> str {
+    let shown = std.text.fmt_f64_fixed(value, o.decimals)
     // What rounds to 0 has no sign.
-    if (std.num.parse_f32(shown) ?? 0.0) == 0.0 { return std.text.fmt_f32_fixed(0.0, o.decimals) }
+    if (std.num.parse_f64(shown) ?? 0.0) == 0.0 { return std.text.fmt_f64_fixed(0.0, o.decimals) }
     let grouped = if o.groups_digits { group_thousands(shown) } else { shown }
     if value > 0.0 && o.shows_plus { "+${grouped}" } else { grouped }
 }
+
+/// What screen readers say.
+fn SliderRowOptionsF64.spoken(o: SliderRowOptionsF64, value: f64) -> str {
+    let gap = if !o.unit.is_empty() && is_letter(o.unit.byte(0)) { " " } else { "" }
+    "${o.format(value)}${gap}${o.unit}"
+}
+
+priv fn is_letter(byte: u8) -> bool { let small = std.text.ascii_lower(byte); small >= 'a' && small <= 'z' }
 
 /// `shown`, such as `-1234.5`, with a comma between its thousands.
 priv fn group_thousands(shown: str) -> str {
@@ -51,34 +122,40 @@ priv fn group_thousands(shown: str) -> str {
     out
 }
 
-/// Where `value` is on the track, from 0 to 1.
-fn SliderRowOptions.share(o: SliderRowOptions, value: f32) -> f32 {
-    let share = ui.clamp01((value - o.min) / (o.max - o.min))
-    if o.bend() == 1.0 { share } else { std.f32.pow(share, 1.0 / o.bend()) }
+/// Where `value` is on the track, from 0 to 1, or how many turns it is from `min` without limits.
+fn SliderRowOptionsF64.share(o: SliderRowOptionsF64, value: f64) -> f64 {
+    let share = (value - o.min) / (o.max - o.min)
+    if o.is_endless { return share }
+    share = clamp01_f64(share)
+    if o.bend() == 1.0 { share } else { std.f64.pow(share, 1.0 / o.bend()) }
 }
 
 /// The value at `share` of the track, which isn't rounded.
-fn SliderRowOptions.value_at(o: SliderRowOptions, share: f32) -> f32 {
-    let bent = if o.bend() == 1.0 { ui.clamp01(share) } else { std.f32.pow(ui.clamp01(share), o.bend()) }
+fn SliderRowOptionsF64.value_at(o: SliderRowOptionsF64, share: f64) -> f64 {
+    if o.is_endless { return o.min + share * (o.max - o.min) }
+    let bent = if o.bend() == 1.0 { clamp01_f64(share) } else { std.f64.pow(clamp01_f64(share), o.bend()) }
     o.min + bent * (o.max - o.min)
 }
 
 /// The power that puts `middle` halfway along the track.
-priv fn SliderRowOptions.bend(o: SliderRowOptions) -> f32 {
+priv fn SliderRowOptionsF64.bend(o: SliderRowOptionsF64) -> f64 {
     let .Some(middle) = o.middle else { return 1.0 }
     let share = (middle - o.min) / (o.max - o.min)
-    if share <= 0.0 || share >= 1.0 { 1.0 } else { std.f32.ln(share) / std.f32.ln(0.5) }
+    if share <= 0.0 || share >= 1.0 { 1.0 } else { std.f64.ln(share) / std.f64.ln(0.5) }
 }
 
 /// The value that someone typed, or `None` if it isn't a number.
-fn SliderRowOptions.parse(o: SliderRowOptions, typed: str) -> Option<f32> {
+fn SliderRowOptionsF64.parse(o: SliderRowOptionsF64, typed: str) -> Option<f64> {
     // A comma is either between thousands or in front of the decimals.
     let point = if o.groups_digits { "" } else { "." }
-    let clean = typed.trim().replace(",", point).replace("−", "-").replace("+", "")
+    let number = if !o.unit.is_empty() && typed.trim().ends_with(o.unit) { typed.trim()[0..typed.trim().len() - o.unit.len()].trim() } else { typed.trim() }
+    let clean = number.replace(",", point).replace("−", "-").replace("+", "")
     if clean.is_empty() { return .None }
-    let value = std.num.parse_f32(clean) ?? return .None
-    if std.f32.is_finite(value) { .Some(o.snap(value)) } else { .None }
+    let value = std.num.parse_f64(clean) ?? return .None
+    if std.f64.is_finite(value) { .Some(o.snap(value)) } else { .None }
 }
+
+priv fn clamp01_f64(share: f64) -> f64 { if share >= 1.0 { 1.0 } else if share > 0.0 { share } else { 0.0 } }
 
 /// What a `slider_row` reports. Pass each one to `SliderRowState.update`.
 pub enum SliderRowEvent {
@@ -100,6 +177,48 @@ pub enum SliderRowEvent {
     Close(Option<f32>)
 }
 
+/// Like `SliderRowEvent`, from a `slider_row_f64` or a `knob_f64`. Pass each one to
+/// `SliderRowState.update_f64`.
+pub enum SliderRowEventF64 {
+    Grab { row: ui.Id, share: f64, value: f64, x: f32, is_change: bool, mods: ui.Mods }
+    Slide { share: f64, value: f64, x: f32, mods: ui.Mods }
+    Release
+    Set(f64)
+    Auto
+    Open { row: ui.Id, field: ui.Id, text: str }
+    Edit(ui.FieldChange)
+    Nudge { value: f64, text: str }
+    Close(Option<f64>)
+}
+
+fn SliderRowEvent.wide(move event: SliderRowEvent) -> SliderRowEventF64 {
+    match move event {
+        .Grab { row, share, value, x, is_change, mods } => .Grab { row, share: share.to_f64(), value: value.to_f64(), x, is_change, mods }
+        .Slide { share, value, x, mods } => .Slide { share: share.to_f64(), value: value.to_f64(), x, mods }
+        .Release => .Release
+        .Set(value) => .Set(value.to_f64())
+        .Auto => .Auto
+        .Open { row, field, text } => .Open { row, field, text: move text }
+        .Edit(change) => .Edit(move change)
+        .Nudge { value, text } => .Nudge { value: value.to_f64(), text: move text }
+        .Close(value) => .Close(if value is .Some(typed) { .Some(typed.to_f64()) } else { .None })
+    }
+}
+
+fn SliderRowEventF64.narrow(move event: SliderRowEventF64) -> SliderRowEvent {
+    match move event {
+        .Grab { row, share, value, x, is_change, mods } => .Grab { row, share: share.to_f32(), value: value.to_f32(), x, is_change, mods }
+        .Slide { share, value, x, mods } => .Slide { share: share.to_f32(), value: value.to_f32(), x, mods }
+        .Release => .Release
+        .Set(value) => .Set(value.to_f32())
+        .Auto => .Auto
+        .Open { row, field, text } => .Open { row, field, text: move text }
+        .Edit(change) => .Edit(move change)
+        .Nudge { value, text } => .Nudge { value: value.to_f32(), text: move text }
+        .Close(value) => .Close(if value is .Some(typed) { .Some(typed.to_f32()) } else { .None })
+    }
+}
+
 /// A new value of a `slider_row`.
 @derive(Copy, Eq, Show)
 pub struct SliderChange {
@@ -108,8 +227,16 @@ pub struct SliderChange {
     pub is_final: bool
 }
 
+/// A new value of a `slider_row_f64`.
+@derive(Copy, Eq, Show)
+pub struct SliderChangeF64 {
+    pub value: f64
+    /// False during a drag, so that all of it can be undone at once.
+    pub is_final: bool
+}
+
 @derive(Copy)
-struct RowDrag { row: ui.Id, share: f32, value: f32, x: f32, has_changed: bool, mods: ui.Mods }
+struct RowDrag { row: ui.Id, share: f64, value: f64, x: f32, has_changed: bool, mods: ui.Mods }
 
 /// What someone is doing to a `slider_row`. All rows in a window can share one.
 pub struct SliderRowState {
@@ -119,28 +246,37 @@ pub struct SliderRowState {
     text: ui.TextField = ui.TextField {}
 }
 
-/// Applies `event`, and returns the new value if there is one.
+/// Applies `event`, and returns the new value if there is one. A drag that changed the value gives up
+/// keyboard focus at its end, so that the app gets its keys again.
 pub fn SliderRowState.update<Msg>(mut s: SliderRowState, move event: SliderRowEvent, mut cmds: ui.Cmds<Msg>) -> Option<SliderChange> {
+    let .Some(change) = s.update_f64(event.wide(), mut cmds) else { return .None }
+    .Some(SliderChange { value: change.value.to_f32(), is_final: change.is_final })
+}
+
+/// Like `update`, for a `slider_row_f64` or a `knob_f64`.
+pub fn SliderRowState.update_f64<Msg>(mut s: SliderRowState, move event: SliderRowEventF64, mut cmds: ui.Cmds<Msg>) -> Option<SliderChangeF64> {
     match move event {
         .Grab { row, share, value, x, is_change, mods } => {
             s.drag = .Some(RowDrag { row, share, value, x, has_changed: is_change, mods })
-            if is_change { return .Some(SliderChange { value, is_final: false }) }
+            if is_change { return .Some(SliderChangeF64 { value, is_final: false }) }
         }
         .Slide { share, value, x, mods } => {
             let .Some(drag) = s.drag else { return .None }
             let is_new = value != drag.value
             s.drag = .Some(RowDrag { row: drag.row, share, value, x, has_changed: drag.has_changed || is_new, mods })
-            if is_new { return .Some(SliderChange { value, is_final: false }) }
+            if is_new { return .Some(SliderChangeF64 { value, is_final: false }) }
         }
         .Release => {
             let .Some(drag) = s.drag else { return .None }
             s.drag = .None
-            if drag.has_changed { return .Some(SliderChange { value: drag.value, is_final: true }) }
+            if !drag.has_changed { return .None }
+            cmds.focus(ui.Id.none())
+            return .Some(SliderChangeF64 { value: drag.value, is_final: true })
         }
         .Auto => s.drag = .None
         .Set(value) => {
             s.drag = .None
-            return .Some(SliderChange { value, is_final: true })
+            return .Some(SliderChangeF64 { value, is_final: true })
         }
         .Open { row, field, text } => {
             s.drag = .None
@@ -154,11 +290,11 @@ pub fn SliderRowState.update<Msg>(mut s: SliderRowState, move event: SliderRowEv
         .Nudge { value, text } => {
             s.text.set(text)
             s.text.select_all()
-            return .Some(SliderChange { value, is_final: true })
+            return .Some(SliderChangeF64 { value, is_final: true })
         }
         .Close(value) => {
             s.open = ui.Id.none()
-            if value is .Some(typed) { return .Some(SliderChange { value: typed, is_final: true }) }
+            if value is .Some(typed) { return .Some(SliderChangeF64 { value: typed, is_final: true }) }
         }
     }
     .None
@@ -176,7 +312,6 @@ fn SliderRowState.drag_in(s: SliderRowState, row: ui.Id) -> Option<RowDrag> {
 
 const LINE_HEIGHT: f32 = 24.0
 priv const ROW_THUMB: f32 = 10.0
-priv const ROW_VALUE_WIDTH: f32 = 54.0
 priv const ROW_PAD: f32 = 5.0
 /// How far the pointer scrubs from one end to the other.
 priv const SCRUB_LENGTH: f32 = 240.0
@@ -187,33 +322,45 @@ priv const SLIDER_ROW: Class = css("w-full h-6 gap-2 items-center")
 priv const ROW_LABEL_BOX: Class = css("h-full items-center overflow-hidden")
 priv const ROW_LABEL: Class = css("text-xs text-foreground/90")
 priv const ROW_LABEL_LIT: Class = css("text-xs text-foreground")
-priv const ROW_VALUE: Class = css("w-full h-5 px-[5px] items-center justify-end rounded-sm hover:bg-accent")
+priv const ROW_VALUE: Class = css("w-full h-5 px-[5px] gap-[2px] items-center justify-end rounded-sm hover:bg-accent")
 priv const ROW_NUMBER: Class = css("text-[11px] text-foreground/90")
 
 /// The font of a number that changes in place, whose digits are all as wide.
 fn number_font(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_TABULAR_MONO) }
 
 /// A slider with its label on the left and its number on the right, 24 points tall. Dragging the
-/// label or the number scrubs, and Shift makes any drag finer. A click on the number edits it.
+/// label or the number scrubs, and Shift makes any drag finer. A click on the number edits it. Without
+/// a label, the track starts at the left.
 pub fn slider_row<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f32, options: SliderRowOptions, s: SliderRowState,
     send: (move SliderRowEvent) -> Msg,
 ) {
+    slider_row_f64(mut v, t, key, label, value.to_f64(), options.wide(), s) { move event => send(event.narrow()) }
+}
+
+/// Like `slider_row`, for values that don't fit in an `f32`.
+pub fn slider_row_f64<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, value: f64, options: SliderRowOptionsF64, s: SliderRowState,
+    send: (move SliderRowEventF64) -> Msg,
+) {
     let base = SLIDER_ROW.style(t)
     let row_style = ui.Style { opacity: if options.is_disabled { DISABLED_OPACITY } else { 1.0 }, group_opacity: options.is_disabled, ..base }
     let frame = SLIDER_ROW.frame_with(mut v, row_style)
-    let shown = options.format(value)
+    let spoken = options.spoken(value)
+    let name = if label.is_empty() { options.name } else { label }
     v.row(key, frame) { mut v =>
         let row = v.scope_id()
         let held = s.drag_in(row)
         let is_lit = !options.is_disabled && (held is .Some(_) || v.hover_within(row))
-        let label_box = Class { width: .Points(options.label_width), ..ROW_LABEL_BOX.clone() }.focus_frame(mut v, t, row.child("label"))
-        v.row("label", label_box) { mut v =>
-            text(mut v, t, "text", label, if is_lit { ROW_LABEL_LIT } else { ROW_LABEL })
-            v.decorative()
-            if !options.is_disabled { scrub_marker(mut v, held is .Some(_)) }
+        if !label.is_empty() {
+            let label_box = Class { width: .Points(options.label_width), ..ROW_LABEL_BOX.clone() }.focus_frame(mut v, t, row.child("label"))
+            v.row("label", label_box) { mut v =>
+                text(mut v, t, "text", label, if is_lit { ROW_LABEL_LIT } else { ROW_LABEL })
+                v.decorative()
+                if !options.is_disabled { scrub_marker(mut v, held is .Some(_)) }
+            }
+            if !options.is_disabled { scrub(mut v, row, value, options, held, false, send) }
         }
-        if !options.is_disabled { scrub(mut v, row, value, options, held, false, send) }
         v.stack("track", ui.Box { h: .Fixed { pt: LINE_HEIGHT } }) { mut v =>
             if !options.is_disabled {
                 // Makes it focusable, and is what a screen reader does to it.
@@ -221,40 +368,40 @@ pub fn slider_row<Msg: std.Storable>(
             }
             draw_row_track(mut v, t, value, options, is_lit)
         }
-        v.describe_label(label)
-        v.describe_range(value, options.min, options.max, true, true)
-        if options.is_disabled { v.describe(ui.DISABLED, shown) } else {
-            v.describe(0, shown)
+        v.describe_label(name)
+        if !options.is_endless { v.describe_range(value.to_f32(), options.min.to_f32(), options.max.to_f32(), true, true) }
+        if options.is_disabled { v.describe(ui.DISABLED, spoken) } else {
+            v.describe(0, spoken)
             slide(mut v, row, value, options, held, send)
         }
-        v.row("value", ui.Box { w: .Fixed { pt: ROW_VALUE_WIDTH }, h: .Fill, align: .Center }) { mut v =>
+        v.row("value", ui.Box { w: .Fixed { pt: options.value_width }, h: .Fill, align: .Center }) { mut v =>
             if s.open == row && !options.is_disabled {
-                draw_row_field(mut v, t, label, value, options, s.text, send)
-            } else { draw_row_number(mut v, t, label, value, options, held, row, send) }
+                draw_row_field(mut v, t, name, value, options, s.text, send)
+            } else { draw_row_number(mut v, t, name, value, options, held, row, send) }
         }
     }
 }
 
 /// Shows the pointer that means it can be dragged sideways.
-priv fn scrub_marker<Msg>(mut v: ui.View<Msg>, is_held: bool) {
+fn scrub_marker<Msg>(mut v: ui.View<Msg>, is_held: bool) {
     v.spacer(if is_held { RESIZING_MARKER } else { RESIZE_MARKER }, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
 }
 
 /// What a key does to the label or the track. Shift takes ten steps, and Delete resets.
-fn key_reply<Msg: std.Storable>(key: ui.KeyIn, mods: ui.Mods, value: f32, options: SliderRowOptions, send: (move SliderRowEvent) -> Msg) -> ui.Reply<Msg> {
-    let steps: f32 = match key {
+fn key_reply<Msg: std.Storable>(key: ui.KeyIn, mods: ui.Mods, value: f64, options: SliderRowOptionsF64, send: (move SliderRowEventF64) -> Msg) -> ui.Reply<Msg> {
+    let steps: f64 = match key {
         .Left | .Down => -1.0
         .Right | .Up => 1.0
         .PageDown => -10.0
         .PageUp => 10.0
         _ => 0.0
     }
-    if std.f32.abs(steps) == 1.0 && mods == (ui.Mods { shift: true }) { return .Send(send(.Set(options.snap(value + 10.0 * steps * options.step)))) }
+    if std.f64.abs(steps) == 1.0 && mods == (ui.Mods { shift: true }) { return .Send(send(.Set(options.snap(value + 10.0 * steps * options.step)))) }
     if mods != (ui.Mods {}) { return .Pass }
     if steps != 0.0 { return .Send(send(.Set(options.snap(value + steps * options.step)))) }
     match key {
-        .Home => .Send(send(.Set(options.min)))
-        .End => .Send(send(.Set(options.max)))
+        .Home => if options.is_endless { .Pass } else { .Send(send(.Set(options.min))) }
+        .End => if options.is_endless { .Pass } else { .Send(send(.Set(options.max))) }
         .Delete | .Backspace => .Send(send(.Set(options.default_value)))
         _ => .Pass
     }
@@ -262,19 +409,19 @@ fn key_reply<Msg: std.Storable>(key: ui.KeyIn, mods: ui.Mods, value: f32, option
 
 /// Drags of the thumb, for the track just drawn.
 priv fn slide<Msg: std.Storable>(
-    mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, send: (move SliderRowEvent) -> Msg,
+    mut v: ui.View<Msg>, row: ui.Id, value: f64, options: SliderRowOptionsF64, held: Option<RowDrag>, send: (move SliderRowEventF64) -> Msg,
 ) {
     v.on_input_masked(ui.InputMask.pointer().with(.Mods).with(.Key)) { move event =>
         let room = positive(event.rect.w - ROW_THUMB)
         match event.kind {
             .Down { button: .Left, clicks } => {
-                let thumb = ROW_THUMB * 0.5 + options.share(value) * room
+                let thumb = ROW_THUMB * 0.5 + ui.clamp01(options.share(value).to_f32()) * room
                 let is_on_thumb = std.f32.abs(event.x - thumb) <= ROW_THUMB * 0.5 + 2.0
                 if is_on_thumb && clicks == 2 { return .Send(send(.Set(options.default_value))) }
                 if is_on_thumb || room == 0.0 { return .Send(send(.Grab { row, share: options.share(value), value, x: event.x, is_change: false, mods: event.mods })) }
                 let share = ui.clamp01((event.x - ROW_THUMB * 0.5) / room)
-                let there = options.snap(options.value_at(share))
-                .Send(send(.Grab { row, share, value: there, x: event.x, is_change: there != value, mods: event.mods }))
+                let there = options.snap(options.value_at(share.to_f64()))
+                .Send(send(.Grab { row, share: share.to_f64(), value: there, x: event.x, is_change: there != value, mods: event.mods }))
             }
             .Key { key, .. } => key_reply(key, event.mods, value, options, send)
             _ => drag_reply(event, event.x, options, held, room, send)
@@ -284,8 +431,8 @@ priv fn slide<Msg: std.Storable>(
 
 /// Drags that scrub, for the label or number just drawn. A click opens the field if `opens` says so.
 priv fn scrub<Msg: std.Storable>(
-    mut v: ui.View<Msg>, row: ui.Id, value: f32, options: SliderRowOptions, held: Option<RowDrag>, opens: bool,
-    send: (move SliderRowEvent) -> Msg,
+    mut v: ui.View<Msg>, row: ui.Id, value: f64, options: SliderRowOptionsF64, held: Option<RowDrag>, opens: bool,
+    send: (move SliderRowEventF64) -> Msg,
 ) {
     // Whatever can be dragged can be focused too. A number opens with Enter, and has no other keys.
     let mask = ui.InputMask.pointer().with(.Mods)
@@ -306,21 +453,21 @@ priv fn scrub<Msg: std.Storable>(
     }
 }
 
-priv fn open_event<Msg: std.Storable>(row: ui.Id, value: f32, options: SliderRowOptions, send: (move SliderRowEvent) -> Msg) -> Msg {
+priv fn open_event<Msg: std.Storable>(row: ui.Id, value: f64, options: SliderRowOptionsF64, send: (move SliderRowEventF64) -> Msg) -> Msg {
     send(.Open { row, field: row.child("value").child("field"), text: options.format(value) })
 }
 
 /// What a drag over `length` points, from one end to the other, does after its start. `at` is where the
 /// pointer is along that.
 fn drag_reply<Msg: std.Storable>(
-    event: ui.InputEvent, at: f32, options: SliderRowOptions, held: Option<RowDrag>, length: f32, send: (move SliderRowEvent) -> Msg,
+    event: ui.InputEvent, at: f32, options: SliderRowOptionsF64, held: Option<RowDrag>, length: f32, send: (move SliderRowEventF64) -> Msg,
 ) -> ui.Reply<Msg> {
     match event.kind {
         .Move => {
             let .Some(drag) = held else { return .Pass }
             if length == 0.0 { return .Take }
             let speed = (if event.mods.shift { FINE } else { 1.0 }) / length
-            let share = drag.share + (at - drag.x) * speed
+            let share = drag.share + ((at - drag.x) * speed).to_f64()
             .Send(send(.Slide { share, value: options.snap(options.value_at(share)), x: at, mods: event.mods }))
         }
         // A key went down or up while the pointer rests.
@@ -331,8 +478,8 @@ fn drag_reply<Msg: std.Storable>(
 }
 
 priv fn draw_row_number<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, label: str, value: f32, options: SliderRowOptions, held: Option<RowDrag>, row: ui.Id,
-    send: (move SliderRowEvent) -> Msg,
+    mut v: ui.View<Msg>, t: Theme, label: str, value: f64, options: SliderRowOptionsF64, held: Option<RowDrag>, row: ui.Id,
+    send: (move SliderRowEventF64) -> Msg,
 ) {
     let base = ROW_VALUE.style(t).with_focus_for(v.scope_id().child("number"))
     let style = if options.is_disabled { ui.Style { hover_bg: .None, ..base } } else { base }
@@ -347,12 +494,16 @@ priv fn draw_row_number<Msg: std.Storable>(
         }
         v.text("text", shown, ink)
         v.decorative()
+        if !options.unit.is_empty() {
+            text(mut v, t, "unit", options.unit, NUMBER_LABEL)
+            v.decorative()
+        }
     }
     if !options.is_disabled { scrub(mut v, row, value, options, held, true, send) }
 }
 
 priv fn draw_row_field<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, label: str, value: f32, options: SliderRowOptions, field: ui.TextField, send: (move SliderRowEvent) -> Msg,
+    mut v: ui.View<Msg>, t: Theme, label: str, value: f64, options: SliderRowOptionsF64, field: ui.TextField, send: (move SliderRowEventF64) -> Msg,
 ) {
     let typed = options.parse(field.value)
     let style = v.style(ui.Style {
@@ -363,21 +514,21 @@ priv fn draw_row_field<Msg: std.Storable>(
     v.text_field("field", "", field, ui.FieldSpec { h: .Fixed { pt: 20.0 }, style }) { move change => send(.Edit(move change)) }
     v.describe_label(label)
     // Leaving the field keeps what was typed, as long as that changes something.
-    let kept: Option<f32> = if typed is .Some(number) && number != value { typed } else { .None }
+    let kept: Option<f64> = if typed is .Some(number) && number != value { typed } else { .None }
     v.on_input_masked(ui.InputMask.of(.Blur)) { move _ => .Send(send(.Close(kept))) }
     v.on_key(.Enter, ui.Mods {}, send(.Close(kept)))
     v.on_key(.Escape, ui.Mods {}, send(.Close(.None)))
     let from = typed ?? value
-    let keys: [(ui.KeyIn, f32, bool); 4] = [(.Up, 1.0, false), (.Down, -1.0, false), (.Up, 10.0, true), (.Down, -10.0, true)]
+    let keys: [(ui.KeyIn, f64, bool); 4] = [(.Up, 1.0, false), (.Down, -1.0, false), (.Up, 10.0, true), (.Down, -10.0, true)]
     for (key, steps, shift) in keys {
         let next = options.snap(from + steps * options.step)
         v.on_key(key, ui.Mods { shift }, send(.Nudge { value: next, text: options.format(next) }))
     }
 }
 
-priv fn draw_row_track<Msg>(mut v: ui.View<Msg>, t: Theme, value: f32, options: SliderRowOptions, is_lit: bool) {
-    let share = options.share(value)
-    let origin = options.share(options.origin)
+priv fn draw_row_track<Msg>(mut v: ui.View<Msg>, t: Theme, value: f64, options: SliderRowOptionsF64, is_lit: bool) {
+    let share = ui.clamp01(options.share(value).to_f32())
+    let origin = ui.clamp01(options.share(options.origin).to_f32())
     let has_colors = options.track.len() > 1
     let thickness: f32 = if has_colors { 4.0 } else { 2.0 }
     // The line goes from the middle of the thumb at one end to the middle of it at the other.
