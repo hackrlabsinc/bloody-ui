@@ -87,3 +87,25 @@ test "sizes are short" {
     assert format_size(999_960) == "1.0 MB"
     assert format_size(120_400_000) == "120 MB"
 }
+
+priv fn draw_to_open(s: FileBrowserState, mut v: ui.View<FileBrowserEvent>) { file_browser(mut v, Theme.dark(), "files", FileBrowserOptions {}, s) { move event => move event } }
+priv fn draw_to_save(s: FileBrowserState, mut v: ui.View<FileBrowserEvent>) { file_browser(mut v, Theme.dark(), "files", FileBrowserOptions { mode: .Save }, s) { move event => move event } }
+priv fn keep_files(mut _s: FileBrowserState, move _event: FileBrowserEvent, move cmds: ui.Cmds<FileBrowserEvent>) -> ui.Cmds<FileBrowserEvent> { move cmds }
+
+test "the files or the name of the new one can get keyboard focus first" {
+    let s = FileBrowserState {}
+    s.show("/photos", test_files(), FileBrowserOptions {})
+    s.set_name("Night walk.tar.gz")
+    let scene = ui.Scene.open<FileBrowserEvent>(1024, 800.0, 500.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_to_open)
+    assert scene.rect_of(FileBrowserOptions {}.focus_id(ui.key("files"))) is .Some(_)
+    scene = ui.Scene.open<FileBrowserEvent>(1024, 800.0, 500.0)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_to_save)
+    let field = FileBrowserOptions { mode: .Save }.focus_id(ui.key("files"))
+    assert scene.rect_of(field) is .Some(_)
+    scene.input_with(mut s, .Focus { id: field }, draw_to_save, keep_files)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw_to_save)
+    // Typing keeps the ending.
+    assert s.name.selected() == "Night walk.tar" && scene.focused() == field
+}

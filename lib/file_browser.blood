@@ -148,8 +148,18 @@ pub fn FileBrowserState.fail(mut s: FileBrowserState, problem: str) {
     s.problem = problem.clone()
 }
 
-/// Fills in the name of the file to save.
-pub fn FileBrowserState.set_name(mut s: FileBrowserState, name: str) { s.name.set(name) }
+/// Fills in the name of the file to save, with all but its ending selected.
+pub fn FileBrowserState.set_name(mut s: FileBrowserState, name: str) {
+    s.name.set(name)
+    let dot = name.rfind(".") ?? 0
+    s.name.select(0, if dot > 0 { dot } else { name.len() })
+}
+
+/// What should get keyboard focus when the `file_browser` with the id `browser` opens: the name in
+/// `Save` mode, and else the files.
+pub fn FileBrowserOptions.focus_id(o: FileBrowserOptions, browser: ui.Id) -> ui.Id {
+    if o.mode == .Save { browser.child("footer").child("name").child("box").child("input") } else { browser.child("body").child("main").child("list") }
+}
 
 /// The full paths of the selected entries.
 pub fn FileBrowserState.selected(s: FileBrowserState) -> Vec<str> { [join_path(s.path, s.entries[i].name) for i in s.selection.items()] }
