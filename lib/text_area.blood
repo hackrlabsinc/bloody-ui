@@ -8,6 +8,13 @@ pub struct TextAreaEvent {
     top: f32
 }
 
+/// Whether this is the shortcut that takes back an edit. An app that has its own history can use that and not pass
+/// the event to `TextAreaState.update`.
+pub fn TextAreaEvent.asks_undo(e: TextAreaEvent) -> bool { e.kind is .Undo }
+
+/// Whether this is the shortcut that does an edit again, like `asks_undo`.
+pub fn TextAreaEvent.asks_redo(e: TextAreaEvent) -> bool { e.kind is .Redo }
+
 enum TextAreaChange {
     /// Puts this in place of the selection.
     Type(str)
@@ -105,6 +112,10 @@ priv fn TextAreaState.boundary(s: TextAreaState, at: u64) -> u64 {
     while !s.value.is_char_boundary(out) { out -= 1 }
     out
 }
+
+/// How many edits there are to undo. Typing goes on with the same one until the next word, so an app with its own
+/// history can start a step whenever this grows.
+pub fn TextAreaState.edit_count(s: TextAreaState) -> u64 { s.undo.len() }
 
 /// Whether the text area has keyboard focus.
 pub fn TextAreaState.is_active(s: TextAreaState) -> bool { s.is_focused }
