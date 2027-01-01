@@ -10,6 +10,8 @@ pub struct TreeItem {
     /// How many levels it is below the top.
     pub depth: u64 = 0
     pub icon: Option<Icon> = .None
+    /// The color of the icon, such as that of a label.
+    pub tint: Option<ui.Color> = .None
     /// A number at the right, such as how many files are in it.
     pub count: Option<u64> = .None
     pub has_children: bool = false
@@ -327,7 +329,7 @@ priv fn draw_tree_row<Msg: std.Storable>(
             let turned = progress_to(mut v, "turned", is_open)
             turning_chevron(mut v, "chevron", TREE_CHEVRON, t.muted_foreground, turned)
         } else if has_levels { v.spacer("chevron", .Fixed { pt: TREE_CHEVRON }, .Fixed { pt: 0.0 }) }
-        if item.icon is .Some(name) { icon(mut v, "icon", name, 15.0, quiet) }
+        if item.icon is .Some(name) { icon(mut v, "icon", name, 15.0, item.tint ?? quiet) }
         if s.renaming == .Some(item.id) {
             let id = item.id
             draw_name_field(mut v, t, item.label, s.name) { move event =>
@@ -365,7 +367,7 @@ priv fn draw_tree_copy<Msg>(mut v: ui.View<Msg>, t: Theme, item: TreeItem) {
     let style = ui.Style { overlay: true, blocks_input: false, ..TREE_COPY.style(t) }
     let frame = TREE_COPY.frame_with(mut v, style)
     v.row("chip", frame) { mut v =>
-        if item.icon is .Some(name) { icon(mut v, "icon", name, 14.0, t.muted_foreground) }
+        if item.icon is .Some(name) { icon(mut v, "icon", name, 14.0, item.tint ?? t.muted_foreground) }
         text(mut v, t, "label", item.label, TREE_LABEL_ACTIVE)
     }
     v.decorative()

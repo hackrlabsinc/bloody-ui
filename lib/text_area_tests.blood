@@ -41,3 +41,13 @@ test "line breaks from Windows and tabs become ones it can show" {
     change(mut s, .Type("a\r\nb\rc\td"))
     assert s.value == "a\nb\nc    d"
 }
+
+test "an app can read and change the selection" {
+    let s = TextAreaState.of("añb")
+    assert s.selected() == (4u64, 4u64)
+    // The middle of a character isn't a place.
+    s.select_bytes(2, 99)
+    assert s.selected() == (1u64, 4u64)
+    change(mut s, .Type("x"))
+    assert s.value == "ax" && s.selected() == (2u64, 2u64)
+}

@@ -4,6 +4,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `TextAreaState.selected` and `select_bytes` read and change the selection of a `text_area`, and `is_active` and `focus_id` tell about its keyboard focus. With these, an app can edit text in other places, such as right on a canvas.
+- A `TreeItem` can have a `tint`, the color of its icon.
+- With `TextAreaState.keeps_selection`, the selection stays visible in gray while something else has keyboard focus.
+
 ## [1.11.0] - 2026-12-31
 
 ### Added

@@ -38,6 +38,9 @@ enum TextAreaChange {
 pub struct TextAreaState {
     /// The text. Change it with `set`.
     pub value: str = ""
+    /// Shows the selection in gray while something else has keyboard focus, such as a field that changes how
+    /// the selected text looks.
+    pub keeps_selection: bool = false
     selection: Span = Span {}
     composed: str = ""
     composed_caret: u64 = 0
@@ -84,6 +87,30 @@ pub fn TextAreaState.set(mut s: TextAreaState, text: str) {
     s.redo.clear()
     s.is_typing = false
 }
+
+/// The bytes where the selection starts and where its caret is, which can come first. They are the same
+/// without a selection.
+pub fn TextAreaState.selected(s: TextAreaState) -> (u64, u64) { (s.selection.anchor, s.selection.caret) }
+
+/// Selects from the byte `anchor` to the byte `caret`, or only moves the caret if they are the same. Places
+/// inside of a character move to its start.
+pub fn TextAreaState.select_bytes(mut s: TextAreaState, anchor: u64, caret: u64) {
+    s.select(s.boundary(anchor), s.boundary(caret))
+    s.x = .None
+    s.follows_caret = true
+}
+
+priv fn TextAreaState.boundary(s: TextAreaState, at: u64) -> u64 {
+    let out = std.num.min(at, s.value.len())
+    while !s.value.is_char_boundary(out) { out -= 1 }
+    out
+}
+
+/// Whether the text area has keyboard focus.
+pub fn TextAreaState.is_active(s: TextAreaState) -> bool { s.is_focused }
+
+/// The id of the node in the `text_area` called `input` that takes keyboard focus, for `cmds.focus`.
+pub fn TextAreaState.focus_id(_: TextAreaState, input: ui.Id) -> ui.Id { input.child("box").child("area") }
 
 /// Applies `event`. `input` is the id of the `text_area`, for keyboard focus.
 pub fn TextAreaState.update<Msg>(mut s: TextAreaState, move event: TextAreaEvent, input: ui.Id, mut cmds: ui.Cmds<Msg>) {
@@ -312,11 +339,11 @@ priv fn draw_text_lines<Msg: std.Storable>(
                 view.lines.fit(view.text, line, width)
                 v.stack_ix(line, ui.Box { style: inset, h: .Fixed { pt: AREA_LINE } }) { mut v =>
                     let (low, high) = (selected.start(), selected.end())
-                    let is_selected = s.is_focused && low < high && low <= stop && high > start
+                    let is_selected = (s.is_focused || s.keeps_selection) && low < high && low <= stop && high > start
                     if is_selected {
                         let x0 = if low > start { v.measure_text(view.text[start..low], font) } else { 0.0 }
                         let x1 = if high <= stop { v.measure_text(view.text[start..high], font) } else { width + BREAK_WIDTH }
-                        draw_mark(mut v, "selection", x0, x1 - x0, 0.0, AREA_LINE, SELECTED_TEXT)
+                        draw_mark(mut v, "selection", x0, x1 - x0, 0.0, AREA_LINE, if s.is_focused { SELECTED_TEXT } else { QUIET_SELECTED_TEXT })
                     }
                     if stop > start { v.text_box("text", view.text[start..stop], .Fixed { pt: width + 8.0 }, .Fixed { pt: AREA_LINE }, style) }
                     if composed.caret > composed.anchor && composed.anchor <= stop && composed.caret > start {
@@ -348,6 +375,8 @@ priv fn draw_text_lines<Msg: std.Storable>(
 }
 
 priv const SELECTED_TEXT: ui.Color = ui.Color.srgb(88, 132, 255, 0.32)
+/// Without keyboard focus.
+priv const QUIET_SELECTED_TEXT: ui.Color = ui.Color.srgb(128, 128, 136, 0.28)
 
 /// A box on a line, `x` points from its start.
 priv fn draw_mark<Msg>(mut v: ui.View<Msg>, key: str, x: f32, width: f32, y: f32, height: f32, color: ui.Color) {
