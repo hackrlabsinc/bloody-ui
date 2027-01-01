@@ -1,0 +1,77 @@
+/// Files that someone drags from another app, such as a file manager.
+namespace bloodyui
+
+/// Files over the window, or the ones just dropped on it.
+@derive(Eq, Show)
+pub struct FileDrop {
+    /// The pointer, in points from the top left of the window.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// The full paths once they are dropped. While they are only over the window, this is empty.
+    pub paths: Vec<str> = []
+}
+
+/// `bloodyui_file_drag` in `native/window_linux.c`.
+@repr(C)
+@derive(Copy)
+struct FileDragInfo {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    length: u32 = 0
+    is_dropped: u32 = 0
+}
+
+/// Files that are over the window now. Call it before each frame, such as in `run_with`. Files that
+/// were dropped are returned once. So far this only works on Wayland.
+pub fn file_drop(window: ui.Window) -> Option<FileDrop> needs { ui.WindowHost, NativeHost } {
+    let host = window.core.host_handle()
+    let info = FileDragInfo {}
+    if host == 0 || NativeHost.file_drag(host, mut info) == 0 { return .None }
+    let scale = window.ui_scale()
+    let out = FileDrop { x: info.x / scale, y: info.y / scale }
+    if info.is_dropped == 0 { return .Some(out) }
+    let text: Vec<u8> = [0 for _ in 0..info.length.to_u64()]
+    NativeHost.take_files(mut text)
+    out.paths = paths_of(std.text.from_utf8_lossy(text))
+    if out.paths.is_empty() { .None } else { .Some(out) }
+}
+
+/// Reads a `text/uri-list`. It leaves out what isn't a file on this computer.
+fn paths_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.lines() {
+        let uri = line.trim()
+        if !uri.starts_with("file:") { continue }
+        let rest = uri[5..]
+        // `file:///path`, `file://localhost/path` and `file:/path` are all allowed.
+        if rest.starts_with("//") {
+            let .Ok(start) = try rest[2..].find("/") else { continue }
+            rest = rest[2 + start..]
+        }
+        if rest.starts_with("/") { out.push(without_percents(rest)) }
+    }
+    out
+}
+
+priv fn without_percents(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < bytes.len() {
+        if bytes[i] == 37 && i + 2 < bytes.len() && digit_of(bytes[i + 1]) is .Some(high) && digit_of(bytes[i + 2]) is .Some(low) {
+            out.push(high * 16 + low)
+            i += 3
+        } else {
+            out.push(bytes[i])
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn digit_of(byte: u8) -> Option<u8> {
+    if byte >= 48 && byte <= 57 { return .Some(byte - 48) }
+    if byte >= 65 && byte <= 70 { return .Some(byte - 55) }
+    if byte >= 97 && byte <= 102 { return .Some(byte - 87) }
+    .None
+}

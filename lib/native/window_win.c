@@ -49,3 +49,13 @@ uint64_t bloodyui_set_window_blur(uint64_t host, float width, float scale) {
     if (FAILED(DwmGetWindowAttribute(window, backdrop_type, &backdrop, sizeof backdrop))) return 0;
     return backdrop > 1; // 0 is up to the system and 1 is none
 }
+
+// Files from other apps only arrive on Wayland so far.
+uint64_t bloodyui_file_drag(uint64_t host, void *out) {
+    (void)host; (void)out;
+    return 0;
+}
+
+void bloodyui_take_files(uint8_t *out, uint64_t length) {
+    (void)out; (void)length;
+}

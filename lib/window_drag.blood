@@ -21,6 +21,10 @@ pub extern service NativeHost {
     /// Blurs it behind the parts that were added since the last call, from the next frame on. Returns
     /// 1 if the system can. The window is `width` points wide, at the scale from `ui`.
     priv fn set_window_blur(host: u64, width: f32, scale: f32) -> u64 = "bloodyui_set_window_blur"
+    /// Tells where files from another app are over the window. Returns 0 if there are none.
+    priv fn file_drag(host: u64, mut out: FileDragInfo) -> u64 = "bloodyui_file_drag"
+    /// Takes the list of the files that were dropped, as a `text/uri-list`.
+    priv fn take_files(mut out: [u8]) = "bloodyui_take_files"
 }
 
 /// A row, laid out by `c`, that moves the window when dragged. Buttons, fields and other controls

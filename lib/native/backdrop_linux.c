@@ -246,7 +246,17 @@ uint64_t bloodyui_set_window_blur(uint64_t host, float width, float scale) {
     wanted_count = 0;
     return can_blur;
 }
+
+void *bloodyui_wayland_surface(uint64_t host) {
+    Backdrop *b = backdrop_for(host);
+    return b ? b->wayland : NULL;
+}
 #else
+void *bloodyui_wayland_surface(uint64_t host) {
+    (void)host;
+    return NULL;
+}
+
 void bloodyui_add_window_blur(float x, float y, float width, float height) {
     (void)x; (void)y; (void)width; (void)height;
 }

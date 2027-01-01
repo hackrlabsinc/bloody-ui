@@ -44,6 +44,8 @@ Run your window with `bloodyui.run` instead of `ui.run`. It adds what `ui.run` d
 
 Use `bloodyui.run_with` if your app has background tasks, or uploads images while it runs. It also calls a function of yours before each frame, which can change the state and the window.
 
+In that function, `bloodyui.file_drop` tells where files from another app are over the window, so that you can show where they would go. Once they are dropped, it returns their `paths`. So far this only works on Wayland.
+
 ## Icons
 
 `icon` draws any of the 2,212 icons of [Lucide](https://lucide.dev) 1.96.0, by its name there: `arrow-down` is `.ArrowDown`. The gallery's Icons page searches them by name or tag, and copies the code of the one you click.

@@ -1,0 +1,8 @@
+namespace bloodyui
+
+test "paths come from a list of files" {
+    let text = "# a comment\r\nfile:///home/a/My%20clip.mp4\r\nfile://localhost/tmp/%C3%A4%2fb.png\r\nfile:/one\r\nhttps://example.com/c.png\r\nfile://host\r\n"
+    assert paths_of(text) == ["/home/a/My clip.mp4", "/tmp/ä/b.png", "/one"]
+    assert paths_of("file:///100%.png\nfile:///a%2").len() == 2
+    assert paths_of("").is_empty()
+}

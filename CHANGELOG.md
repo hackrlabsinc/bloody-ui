@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `file_drop` tells where files from another app are over the window, and which ones were dropped. So far it only works on Wayland.
+
 ## [1.13.0] - 2026-12-31
 
 ### Added
