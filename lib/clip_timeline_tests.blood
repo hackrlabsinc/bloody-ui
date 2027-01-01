@@ -217,3 +217,22 @@ test "an edit that makes the clips shorter keeps the view" {
     s.show_all()
     assert s.place(short, test_options(), rect, 0).space.ticks_per_point < whole.ticks_per_point
 }
+
+test "a track is scrolled to" {
+    let s = test_timeline()
+    let tracks = test_tracks()
+    for id in 10u64..16 { tracks.push(TimelineTrack { id, is_audio: true, height: 60.0, clips: [] }) }
+    let rect = s.view.get().rect
+    let last = tracks.len() - 1
+    s.show_track(last)
+    let down = s.place(tracks, test_options(), rect, 0)
+    let half = down.half(true)
+    let bottom = down.track_top(tracks, last) + 60.0
+    assert bottom <= half.top + half.height + 0.5 && bottom > half.top + half.height - 1.0
+    // It stays there, and one that shows already doesn't move.
+    s.show_track(last)
+    assert s.place(tracks, test_options(), rect, 0).track_top(tracks, last) == down.track_top(tracks, last)
+    s.show_track(2)
+    let up = s.place(tracks, test_options(), rect, 0)
+    assert up.track_top(tracks, 2) >= half.top - 0.5
+}

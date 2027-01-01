@@ -16,6 +16,8 @@ struct TimelineView {
     /// The zoom and the last time in view of the last frame. They stay allowed when the clips get shorter.
     widest: f64 = 0.0
     end: f64 = 0.0
+    /// The track to scroll to in the next frame.
+    reveal: Option<u64> = .None
 }
 
 /// What the pointer went down on.
@@ -106,6 +108,10 @@ pub fn ClipTimelineState.scroll_to(mut s: ClipTimelineState, at: i64) {
     if x < room { s.zoom_to(space.ticks_per_point, at, room) }
     if x > space.width - room { s.zoom_to(space.ticks_per_point, at, space.width - room) }
 }
+
+/// Scrolls as little as it takes to show the whole track at `index`, in the next frame. It can be one
+/// that the app only just added.
+pub fn ClipTimelineState.show_track(mut s: ClipTimelineState, index: u64) { s.view.set(TimelineView { reveal: .Some(index), ..s.view.get() }) }
 
 /// The room for the tracks of one half, and where they start.
 @derive(Copy)
@@ -218,8 +224,14 @@ fn ClipTimelineState.place(s: ClipTimelineState, tracks: [TimelineTrack], o: Cli
     }
     let (layout, limited) = TimelineLayout.of(tracks, o, s, view)
     // The size isn't known in the first frame.
-    s.view.set(if rect.w > 0.0 { limited } else { view })
-    layout
+    if rect.w <= 0.0 { s.view.set(view); return layout }
+    s.view.set(TimelineView { reveal: .None, ..limited })
+    let .Some(index) = view.reveal else { return layout }
+    if index >= tracks.len() { return layout }
+    s.reveal_track(layout, tracks, index)
+    let (scrolled, shown) = TimelineLayout.of(tracks, o, s, s.view.get())
+    s.view.set(shown)
+    scrolled
 }
 
 /// The top of a track.
@@ -510,7 +522,7 @@ priv fn ClipTimelineState.pull(s: ClipTimelineState, l: TimelineLayout) -> (f32,
 }
 
 /// Scrolls through time by `across` points, and one half by `down`. The next frame limits both.
-priv fn ClipTimelineState.scroll_by(mut s: ClipTimelineState, across: f32, down: f32, is_audio: bool) {
+priv fn ClipTimelineState.scroll_by(s: ClipTimelineState, across: f32, down: f32, is_audio: bool) {
     let view = s.view.get()
     view.left = most64(view.left + across.to_f64() * view.ticks_per_point, 0.0)
     if is_audio { view.down += down } else { view.up -= down }
@@ -723,12 +735,13 @@ fn ClipTimelineState.active_clip(s: ClipTimelineState, tracks: [TimelineTrack]) 
 }
 
 /// Scrolls as little as it takes to show a track.
-priv fn ClipTimelineState.reveal_track(mut s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], index: u64) {
+priv fn ClipTimelineState.reveal_track(s: ClipTimelineState, l: TimelineLayout, tracks: [TimelineTrack], index: u64) {
     let is_audio = tracks[index].is_audio
     let half = l.half(is_audio)
     let top = l.track_top(tracks, index)
     let bottom = top + tracks[index].height
-    let by = if top < half.top { top - half.top } else if bottom > half.top + half.height { bottom - half.top - half.height } else { 0.0 }
+    // The top of one that is taller than its half matters most.
+    let by = if top < half.top || tracks[index].height > half.height { top - half.top } else if bottom > half.top + half.height { bottom - half.top - half.height } else { 0.0 }
     s.scroll_by(0.0, by, is_audio)
 }
 
