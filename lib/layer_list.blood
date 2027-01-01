@@ -193,9 +193,7 @@ pub fn LayerListState.start_rename<Msg>(mut s: LayerListState, items: [LayerItem
     s.reveal(items, id)
     s.drag = .None
     s.renaming = .Some(id)
-    s.name = ui.TextField {}
-    s.name.set(items[index].label)
-    s.name.select_all()
+    s.name = name_to_edit(items[index].label)
     cmds.focus(list.child("above").child("strip").index(id).child("parts").child("name"))
 }
 
@@ -549,7 +547,7 @@ priv fn draw_layer_row<Msg: std.Storable>(
             }
             if s.renaming == .Some(item.id) {
                 let id = item.id
-                draw_name_field(mut v, t, item.label, s.name) { move event =>
+                name_field(mut v, t, "name", item.label, s.name) { move event =>
                     send(match move event { .Edit(change) => .EditName(move change), .Renamed(name) => .Renamed { id, name: move name }, .Closed { refocuses } => .CloseRename { refocuses } })
                 }
             } else { draw_layer_name(mut v, t, item, o, is_selected, is_hovered, is_seen) }
@@ -581,17 +579,27 @@ priv fn draw_layer_color<Msg>(mut v: ui.View<Msg>, color: ui.Color, height: f32)
 priv fn draw_layer_thumbnails<Msg>(mut v: ui.View<Msg>, t: Theme, item: LayerItem, o: LayerListOptions, is_selected: bool, is_seen: bool) {
     // Only a layer with a mask has two parts to choose from.
     let has_choice = is_selected && item.mask_thumbnail is .Some(_)
-    draw_layer_thumbnail(mut v, t, "content", item.thumbnail, item.icon, o.thumbnail, has_choice && !item.is_mask_active, is_seen)
+    layer_thumbnail(mut v, t, "content", item.thumbnail, item.icon, LayerThumbnailOptions { size: o.thumbnail, is_active: has_choice && !item.is_mask_active, is_faded: !is_seen })
     v.spacer("gap", .Fixed { pt: LAYER_GAP }, .Fixed { pt: 0.0 })
     if item.mask_thumbnail is .Some(_) {
-        draw_layer_thumbnail(mut v, t, "mask", item.mask_thumbnail, .None, o.thumbnail, has_choice && item.is_mask_active, is_seen)
+        layer_thumbnail(mut v, t, "mask", item.mask_thumbnail, .None, LayerThumbnailOptions { size: o.thumbnail, is_active: has_choice && item.is_mask_active, is_faded: !is_seen })
         v.spacer("mask-gap", .Fixed { pt: LAYER_GAP }, .Fixed { pt: 0.0 })
     }
 }
 
-priv fn draw_layer_thumbnail<Msg>(
-    mut v: ui.View<Msg>, t: Theme, key: str, image: Option<ui.ImageId>, name: Option<Icon>, size: ui.Size, is_active: bool, is_seen: bool,
-) {
+@derive(Copy)
+pub struct LayerThumbnailOptions {
+    pub size: ui.Size = ui.Size { w: 32.0, h: 32.0 }
+    /// Whether it has a strong edge, such as the part of a layer that tools change.
+    pub is_active: bool = false
+    /// Whether it is faint, such as for a hidden layer.
+    pub is_faded: bool = false
+}
+
+/// A small picture as in a `layer_list`, over a checkerboard that shows where it is see-through. Without
+/// an `image`, it shows `name` instead, or only the checkerboard.
+pub fn layer_thumbnail<Msg>(mut v: ui.View<Msg>, t: Theme, key: str, image: Option<ui.ImageId>, name: Option<Icon>, options: LayerThumbnailOptions) {
+    let (size, is_active, is_seen) = (options.size, options.is_active, !options.is_faded)
     let has_icon = image is .None && name is .Some(_)
     let frame = v.style(ui.Style { radius: 3.0, clip_children: true, bg: if has_icon { .Some(t.muted) } else { .None }, opacity: if is_seen { 1.0 } else { 0.45 }, group_opacity: !is_seen })
     let edge = v.style(ui.Style { radius: if is_active { 4.5 } else { 3.0 }, border_w: if is_active { 1.5 } else { 1.0 }, border: .Some(if is_active { t.foreground } else { t.foreground.with_alpha(0.15) }) })

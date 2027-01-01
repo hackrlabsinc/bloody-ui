@@ -34,17 +34,24 @@ pub struct TreeOptions {
     /// Whether it is as tall as its rows, for a panel that scrolls by itself. It fills its parent and
     /// scrolls otherwise.
     pub fits: bool = false
+    /// Whether several items can be selected, with Shift and with Ctrl or Command.
+    pub is_multiple: bool = false
 }
 
 /// What a `tree` reports. Pass each one to `TreeState.update`.
 pub enum TreeEvent {
     /// A click or a key picked an item, which can be the one that already was.
     Select(u64)
+    /// A click with a key that changes what is selected, or an arrow key with Shift. Only a tree with
+    /// `is_multiple` sends it.
+    Pick { id: u64, pick: LayerPick }
     /// Opens an item, or closes it.
     Toggle(u64)
     /// A double-click, or Enter. It also toggles an item with children.
     Open(u64)
     Renamed { id: u64, name: str }
+    /// The held item was dropped, with the other selected ones if it is one of them. See
+    /// `TreeState.moving`.
     Dropped { id: u64, into: u64 }
     /// A right click, at a point in the window.
     Menu { id: u64, x: f32, y: f32 }
@@ -80,14 +87,27 @@ priv struct TreeView {
 
 /// Where the pointer went down on an item, in the tree.
 @derive(Copy)
-priv struct TreePress { id: u64, x: f32, y: f32 }
+priv struct TreePress {
+    id: u64
+    x: f32
+    y: f32
+    can_drag: bool
+    /// A click on one of several selected items picks it only once the button is up, because it can also
+    /// start to drag them all.
+    picks_on_lift: bool
+}
 
 @derive(Copy)
 priv struct TreeDrag { id: u64, x: f32, y: f32 }
 
 /// The selection, the open items and the scroll position of a `tree`, which the app keeps.
 pub struct TreeState {
+    /// The item that was picked last, from which the arrow keys move.
     pub selected: Option<u64> = .None
+    /// The other selected items, if the tree `is_multiple`. `select` changes all of them.
+    pub others: Vec<u64> = []
+    /// Where a range starts.
+    anchor: Option<u64> = .None
     /// The item that is lit up because something would be dropped into it. The tree sets it while its
     /// own items are dragged, and an app can set it for anything else.
     pub drop_target: Option<u64> = .None
@@ -113,6 +133,36 @@ pub fn TreeState.set_open(mut s: TreeState, id: u64, is_open: bool) {
     let _ = if is_open { s.open.insert(id) } else { s.open.remove(id) }
 }
 
+pub fn TreeState.is_selected(s: TreeState, id: u64) -> bool { s.selected == .Some(id) || s.others.contains(id) }
+
+/// Selects exactly `ids`, of which the last one is where the arrow keys go on. It doesn't scroll.
+pub fn TreeState.select(mut s: TreeState, ids: [u64]) {
+    s.others = if ids.len() > 1 { ids[0..ids.len() - 1].to_vec() } else { [] }
+    s.selected = if ids.len() > 0 { .Some(ids[ids.len() - 1]) } else { .None }
+    s.anchor = s.selected
+}
+
+/// The selected items in the order of the tree, without those in an item that is selected too.
+pub fn TreeState.selected_roots(s: TreeState, items: [TreeItem]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let inside: Option<u64> = .None
+    for item in items {
+        if inside is .Some(depth) && item.depth > depth { continue }
+        let is_root = s.is_selected(item.id)
+        if is_root { out.push(item.id) }
+        inside = if is_root { .Some(item.depth) } else { .None }
+    }
+    out
+}
+
+/// What moves when someone drags the item `id`: every selected one that can, if it is one of them.
+pub fn TreeState.moving(s: TreeState, items: [TreeItem], id: u64) -> Vec<u64> {
+    if s.others.len() == 0 || !s.is_selected(id) { return [id] }
+    let out: Vec<u64> = []
+    for root in s.selected_roots(items) { if index_of(items, root) is .Some(index) && items[index].can_drag { out.push(root) } }
+    out
+}
+
 /// Selects an item, opens everything it is in and scrolls to it.
 pub fn TreeState.reveal(mut s: TreeState, items: [TreeItem], id: u64) {
     let .Some(index) = index_of(items, id) else { return }
@@ -121,7 +171,7 @@ pub fn TreeState.reveal(mut s: TreeState, items: [TreeItem], id: u64) {
         s.set_open(items[parent].id, true)
         at = parent
     }
-    s.selected = .Some(id)
+    s.select([id])
     s.scroll_to(id)
 }
 
@@ -133,9 +183,7 @@ pub fn TreeState.start_rename<Msg>(mut s: TreeState, items: [TreeItem], id: u64,
     s.reveal(items, id)
     s.drag = .None
     s.renaming = .Some(id)
-    s.name = ui.TextField {}
-    s.name.set(items[index].label)
-    s.name.select_all()
+    s.name = name_to_edit(items[index].label)
     cmds.focus(tree.child("above").child("strip").index(id).child("name"))
 }
 
@@ -173,25 +221,82 @@ fn can_drop_into(items: [TreeItem], id: u64, target: u64) -> bool {
     true
 }
 
+/// Whether all of `ids` can go into `target`. Those that are in it already stay there.
+fn can_drop_all(items: [TreeItem], ids: [u64], target: u64) -> bool {
+    let can_move = false
+    for id in ids {
+        if can_drop_into(items, id, target) { can_move = true; continue }
+        let is_there = id != target && index_of(items, id) is .Some(index) && parent_of(items, index) is .Some(parent) && items[parent].id == target
+        if !is_there { return false }
+    }
+    can_move
+}
+
+/// Makes a selected item the one that the arrow keys go on from, or selects only that one.
+priv fn TreeState.activate(mut s: TreeState, id: u64) {
+    if !s.others.contains(id) { if s.selected != .Some(id) { s.select([id]) }; return }
+    let ids = s.without(id)
+    ids.push(id)
+    s.select(ids)
+}
+
+/// The selected items except for one, with the active one last.
+priv fn TreeState.without(s: TreeState, id: u64) -> Vec<u64> {
+    let ids = [other for other in s.others if other != id]
+    if s.selected is .Some(active) && active != id { ids.push(active) }
+    ids
+}
+
+priv fn TreeState.pick(mut s: TreeState, items: [TreeItem], id: u64, pick: LayerPick) {
+    match pick {
+        .Only => s.select([id])
+        .Toggle => {
+            let was_selected = s.is_selected(id)
+            let ids = s.without(id)
+            if !was_selected { ids.push(id) }
+            s.select(ids)
+        }
+        .Range => {
+            let shown = s.shown(items)
+            let (from, to): (Option<u64>, Option<u64>) = (.None, .None)
+            let start = if s.anchor is .Some(_) { s.anchor } else { s.selected }
+            for row in 0..shown.len() {
+                if start == .Some(items[shown[row]].id) { from = .Some(row) }
+                if items[shown[row]].id == id { to = .Some(row) }
+            }
+            let (.Some(first), .Some(last)) = (from, to) else { s.select([id]); return }
+            let ids: Vec<u64> = []
+            for row in (if first < last { first } else { last })..(if first < last { last } else { first }) + 1 { if row != last { ids.push(items[shown[row]].id) } }
+            ids.push(id)
+            s.select(ids)
+            s.anchor = start
+        }
+    }
+}
+
 /// Applies `event`. `items` are the ones the tree draws, and `tree` is its id, for keyboard focus.
 /// The app itself renames and moves items.
 pub fn TreeState.update<Msg>(mut s: TreeState, move event: TreeEvent, items: [TreeItem], tree: ui.Id, mut cmds: ui.Cmds<Msg>) {
     let view = s.view.get()
     match move event {
         .Select(id) => {
-            s.selected = .Some(id)
+            s.select([id])
+            s.scroll_to(id)
+        }
+        .Pick { id, pick } => {
+            s.pick(items, id, pick)
             s.scroll_to(id)
         }
         .Toggle(id) => s.toggle(items, id)
         .Open(id) => {
-            s.selected = .Some(id)
+            s.select([id])
             if index_of(items, id) is .Some(index) && items[index].has_children { s.toggle(items, id) }
         }
         .Renamed { .. } => {
             s.renaming = .None
             cmds.focus(tree)
         }
-        .Menu { id, .. } => s.selected = .Some(id)
+        .Menu { id, .. } => s.activate(id)
         .StartRename(id) => s.start_rename(items, id, tree, mut cmds)
         .EditName(change) => { let _ = s.name.apply_change(change) }
         .CloseRename { refocuses } => {
@@ -203,7 +308,7 @@ pub fn TreeState.update<Msg>(mut s: TreeState, move event: TreeEvent, items: [Tr
             let pull = edge_pull(y, view.y, view.room.h, view.row_height)
             s.view.set(TreeView { top: positive(view.top + pull), ..view })
             let target = s.item_at(items, x, y)
-            s.drop_target = if target is .Some(into) && can_drop_into(items, id, into) { target } else { .None }
+            s.drop_target = if target is .Some(into) && can_drop_all(items, s.moving(items, id), into) { target } else { .None }
         }
         .Dropped { .. } | .DragEnd => {
             s.drag = .None
@@ -223,13 +328,24 @@ fn TreeState.toggle(mut s: TreeState, items: [TreeItem], id: u64) {
     let opens = !s.is_open(id)
     s.set_open(id, opens)
     // What was selected in a closed item can't be seen, so the item itself takes over.
-    let .Some(chosen) = s.selected else { return }
-    let .Some(index) = index_of(items, chosen) else { return }
-    let at = index
-    while !opens && parent_of(items, at) is .Some(parent) {
-        if items[parent].id == id { s.selected = .Some(id) }
+    if opens { return }
+    let kept = [other for other in s.others if !is_in(items, other, id)]
+    let hides_active = s.selected is .Some(active) && is_in(items, active, id)
+    if !hides_active && kept.len() == s.others.len() { return }
+    let was_selected = kept.contains(id) || s.selected == .Some(id)
+    if s.selected is .Some(active) && !hides_active { kept.push(active) }
+    if !was_selected { kept.push(id) }
+    s.select(kept)
+}
+
+/// Whether the item `id` is somewhere in the one called `outer`.
+priv fn is_in(items: [TreeItem], id: u64, outer: u64) -> bool {
+    let at = index_of(items, id) ?? return false
+    while parent_of(items, at) is .Some(parent) {
+        if items[parent].id == outer { return true }
         at = parent
     }
+    false
 }
 
 priv const TREE_INDENT: f32 = 14.0
@@ -239,7 +355,8 @@ priv const TREE_LABEL: Class = css("text-[13px] text-foreground/80")
 priv const TREE_LABEL_ACTIVE: Class = css("text-[13px] text-foreground")
 
 /// A list of `items` with levels that open and close. The arrow keys move and open, Enter opens, F2
-/// renames, and letters go to the next item that starts with them.
+/// renames, and letters go to the next item that starts with them. With `is_multiple`, Shift extends the
+/// selection.
 pub fn tree<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, items: [TreeItem], options: TreeOptions, s: TreeState, send: (move TreeEvent) -> Msg,
 ) {
@@ -311,10 +428,10 @@ priv fn draw_tree_rows<Msg: std.Storable>(
 priv fn draw_tree_row<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, item: TreeItem, o: TreeOptions, s: TreeState, has_levels: bool, send: (move TreeEvent) -> Msg,
 ) {
-    let is_selected = s.selected == .Some(item.id)
+    let is_selected = s.is_selected(item.id)
     let is_target = s.drop_target == .Some(item.id)
     let is_hovered = s.hovered == .Some(item.id) && s.drag is .None
-    let is_held = s.drag is .Some(drag) && drag.id == item.id
+    let is_held = s.drag is .Some(drag) && (drag.id == item.id || s.others.len() > 0 && s.is_selected(drag.id) && is_selected && item.can_drag)
     let bg = if is_selected || is_target { t.accent } else if is_hovered { t.accent.scale_alpha(0.6) } else { ui.Color.clear() }
     let left = TREE_PAD + item.depth.to_f32() * TREE_INDENT
     let style = v.style(ui.Style {
@@ -332,7 +449,7 @@ priv fn draw_tree_row<Msg: std.Storable>(
         if item.icon is .Some(name) { icon(mut v, "icon", name, 15.0, item.tint ?? quiet) }
         if s.renaming == .Some(item.id) {
             let id = item.id
-            draw_name_field(mut v, t, item.label, s.name) { move event =>
+            name_field(mut v, t, "name", item.label, s.name) { move event =>
                 send(match move event { .Edit(change) => .EditName(move change), .Renamed(name) => .Renamed { id, name: move name }, .Closed { refocuses } => .CloseRename { refocuses } })
             }
         } else {
@@ -350,7 +467,7 @@ priv fn draw_tree_row<Msg: std.Storable>(
 /// Tells screen readers about the open row.
 priv fn describe_tree_row<Msg>(mut v: ui.View<Msg>, item: TreeItem, s: TreeState) {
     v.describe_label(item.label)
-    let states = if s.selected == .Some(item.id) { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+    let states = if s.is_selected(item.id) { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
     let is_open = item.has_children && s.is_open(item.id)
     v.describe(if is_open { states | ui.EXPANDED } else { states }, if item.count is .Some(count) { "${count}" } else { "" })
 }
@@ -360,15 +477,15 @@ priv fn draw_tree_drag<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, items: 
     let .Some(drag) = s.drag else { return }
     let .Some(index) = index_of(items, drag.id) else { return }
     v.spacer(GRABBING_MARKER, .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 })
-    floating(mut v, "copy", drag.x - rect.x + 10.0, drag.y - rect.y + 6.0) { mut v => draw_tree_copy(mut v, t, items[index]) }
+    floating(mut v, "copy", drag.x - rect.x + 10.0, drag.y - rect.y + 6.0) { mut v => draw_tree_copy(mut v, t, items[index], s.moving(items, drag.id).len()) }
 }
 
-priv fn draw_tree_copy<Msg>(mut v: ui.View<Msg>, t: Theme, item: TreeItem) {
+priv fn draw_tree_copy<Msg>(mut v: ui.View<Msg>, t: Theme, item: TreeItem, count: u64) {
     let style = ui.Style { overlay: true, blocks_input: false, ..TREE_COPY.style(t) }
     let frame = TREE_COPY.frame_with(mut v, style)
     v.row("chip", frame) { mut v =>
-        if item.icon is .Some(name) { icon(mut v, "icon", name, 14.0, item.tint ?? t.muted_foreground) }
-        text(mut v, t, "label", item.label, TREE_LABEL_ACTIVE)
+        if item.icon is .Some(name) && count < 2 { icon(mut v, "icon", name, 14.0, item.tint ?? t.muted_foreground) }
+        text(mut v, t, "label", if count > 1 { "${count} items" } else { item.label }, TREE_LABEL_ACTIVE)
     }
     v.decorative()
 }
@@ -393,21 +510,25 @@ priv fn tree_reply<Msg: std.Storable>(
             let item = items[shown[((event.y + top) / o.row_height).to_u64()]]
             let left = TREE_PAD + item.depth.to_f32() * TREE_INDENT
             if item.has_children && event.x >= left - 3.0 && event.x < left + TREE_CHEVRON + 3.0 { return .Send(send(.Toggle(id))) }
-            if clicks == 2 { return .Send(send(.Open(id))) }
-            s.press.set(if item.can_drag { .Some(TreePress { id, x: event.x, y: event.y }) } else { .None })
-            .Send(send(.Select(id)))
+            let changes = o.is_multiple && (event.mods.shift || event.mods.cmd || event.mods.ctrl)
+            if clicks == 2 && !changes { return .Send(send(.Open(id))) }
+            let is_kept = !changes && s.others.len() > 0 && s.is_selected(id)
+            s.press.set(if item.can_drag && !changes || is_kept { .Some(TreePress { id, x: event.x, y: event.y, can_drag: item.can_drag, picks_on_lift: is_kept }) } else { .None })
+            if changes { return .Send(send(.Pick { id, pick: if event.mods.shift { .Range } else { .Toggle } })) }
+            .Send(send(if is_kept { .Focus } else { .Select(id) }))
         }
         .Move => {
             if s.press.get() is .Some(press) {
                 let (dx, dy) = (event.x - press.x, event.y - press.y)
-                if s.drag is .Some(_) || dx * dx + dy * dy >= DRAG_DISTANCE * DRAG_DISTANCE { return .Send(send(.DragTo { id: press.id, x, y })) }
+                if press.can_drag && (s.drag is .Some(_) || dx * dx + dy * dy >= DRAG_DISTANCE * DRAG_DISTANCE) { return .Send(send(.DragTo { id: press.id, x, y })) }
                 return .Take
             }
             if s.hovered == under { .Pass } else { .Send(send(.Hover(under))) }
         }
         .Up { .. } | .Cancel => {
+            let press = s.press.get()
             s.press.set(.None)
-            let .Some(drag) = s.drag else { return .Pass }
+            let .Some(drag) = s.drag else { return if event.kind is .Up && press is .Some(held) && held.picks_on_lift { .Send(send(.Select(held.id))) } else { .Pass } }
             if event.kind is .Up && s.drop_target is .Some(into) { return .Send(send(.Dropped { id: drag.id, into })) }
             .Send(send(.DragEnd))
         }
@@ -420,6 +541,7 @@ priv fn tree_reply<Msg: std.Storable>(
         .Key { key, .. } => {
             if event.mods.cmd || event.mods.ctrl || event.mods.opt { return .Pass }
             match tree_key(items, shown, s, key, (event.rect.h / o.row_height).to_u64()) {
+                .Some(.Select(id)) => .Send(send(if o.is_multiple && event.mods.shift { .Pick { id, pick: .Range } } else { .Select(id) }))
                 .Some(reply) => .Send(send(move reply))
                 .None => .Pass
             }

@@ -39,3 +39,42 @@ test "closing an item selects it instead of what was in it" {
     s.toggle(items, 1)
     assert s.selected == .Some(1)
 }
+
+fn act(mut s: TreeState, move event: TreeEvent) {
+    let cmds = ui.Cmds.new<u64>()
+    s.update(move event, test_items(), ui.Id.none(), mut cmds)
+}
+
+test "several items of a tree are picked one by one or as a range" {
+    let s = TreeState {}
+    s.set_open(1, true)
+    act(mut s, .Select(2))
+    act(mut s, .Pick { id: 6, pick: .Range })
+    assert s.is_selected(2) && s.is_selected(5) && s.is_selected(6) && !s.is_selected(1) && s.selected == .Some(6)
+    // The range starts where it did before.
+    act(mut s, .Pick { id: 1, pick: .Range })
+    assert s.is_selected(1) && s.is_selected(2) && !s.is_selected(5)
+    act(mut s, .Pick { id: 6, pick: .Toggle })
+    act(mut s, .Pick { id: 1, pick: .Toggle })
+    assert s.others == [2] && s.selected == .Some(6)
+    act(mut s, .Select(5))
+    assert s.others.is_empty() && s.selected == .Some(5)
+}
+
+test "an item moves with the other selected ones, and not twice" {
+    let (s, items) = (TreeState {}, test_items())
+    for item in mut items { item.can_drag = true }
+    s.select([3, 2, 6])
+    assert s.selected_roots(items) == [2, 6]
+    assert s.moving(items, 6) == [2, 6] && s.moving(items, 5) == [5]
+    assert can_drop_all(items, [2, 6], 1) && !can_drop_all(items, [2, 6], 2) && !can_drop_all(items, [2, 5], 1)
+}
+
+test "closing an item selects it instead of several in it" {
+    let (s, items) = (TreeState {}, test_items())
+    s.set_open(1, true)
+    s.set_open(2, true)
+    s.select([3, 6, 4])
+    s.toggle(items, 2)
+    assert s.others == [6] && s.selected == .Some(2)
+}

@@ -71,23 +71,36 @@ fn draw_list_thumb<Msg: std.Storable>(
     }
 }
 
-/// What happens to a name that is edited in place.
-enum NameEvent {
+/// What a `name_field` reports.
+pub enum NameEvent {
+    /// Apply it to the `ui.TextField` with `apply_change`.
     Edit(ui.FieldChange)
+    /// Someone is done, with a name that isn't the one before.
     Renamed(str)
-    /// Without a change.
+    /// Someone is done without a change. `refocuses` is for a key, after which the list around the name
+    /// gets keyboard focus back.
     Closed { refocuses: bool }
 }
 
-/// The field that replaces `label` while someone edits it. Enter and leaving it keep the new name.
-fn draw_name_field<Msg: std.Storable>(
-    mut v: ui.View<Msg>, t: Theme, label: str, field: ui.TextField, send: (move NameEvent) -> Msg,
+/// What to edit with a `name_field`, with all of `label` selected.
+pub fn name_to_edit(label: str) -> ui.TextField {
+    let field = ui.TextField {}
+    field.set(label)
+    field.select_all()
+    field
+}
+
+/// A field that replaces a name while someone edits it in place, as in a `layer_list` and a `tree`. Make
+/// `field` with `name_to_edit`, and give `key` keyboard focus with `ui.Cmds.focus`. Enter and leaving it
+/// keep the new name, and Escape doesn't.
+pub fn name_field<Msg: std.Storable>(
+    mut v: ui.View<Msg>, t: Theme, key: str, label: str, field: ui.TextField, send: (move NameEvent) -> Msg,
 ) {
     let style = v.style(ui.Style {
         bg: .Some(t.background), radius: 4.0, border_w: 1.0, border: .Some(t.ring), pressed_border: .Some(t.ring)
         color: .Some(t.foreground), caret_ink: .Some(t.foreground), font: NAME_FIELD.style(t).font, pad: ui.Insets.xy(4.0, 1.0)
     })
-    v.text_field("name", "", field, ui.FieldSpec { h: .Fixed { pt: 20.0 }, style }) { move change => send(.Edit(move change)) }
+    v.text_field(key, "", field, ui.FieldSpec { h: .Fixed { pt: 20.0 }, style }) { move change => send(.Edit(move change)) }
     v.describe_label("Name of ${label}")
     let name = field.value.trim().clone()
     let is_new = !name.is_empty() && name != label
