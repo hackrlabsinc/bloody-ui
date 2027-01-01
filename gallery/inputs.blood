@@ -6,6 +6,9 @@ pub enum InputMsg {
     Email(str)
     Search(str)
     Website(str)
+    Title(str)
+    /// Goes to the field for the title.
+    Rename
     Password(bloodyui.PasswordEvent)
     Quantity(bloodyui.NumberEvent)
     Amount(bloodyui.NumberEvent)
@@ -36,6 +39,7 @@ pub struct Inputs {
     pub email: str = "ada@"
     pub search: str = ""
     pub website: str = "acme"
+    pub title: str = "Untitled film"
     pub password: bloodyui.PasswordState = bloodyui.PasswordState {}
     pub quantity: bloodyui.NumberState = bloodyui.NumberState.of(3, bloodyui.NumberOptions { min: .Some(0), max: .Some(99) })
     pub amount: bloodyui.NumberState = bloodyui.NumberState.of(125000, bloodyui.NumberOptions { min: .Some(0), decimals: 2, step: 100 })
@@ -95,6 +99,8 @@ fn Inputs.update(mut s: Inputs, move msg: InputMsg, mut cmds: ui.Cmds<Msg>) {
         .Email(email) => s.email = move email
         .Search(search) => s.search = move search
         .Website(website) => s.website = move website
+        .Title(title) => s.title = move title
+        .Rename => cmds.focus(input_id(.Input, "Selected when it opens", "title").child("box").child("input"))
         .Password(event) => s.password.update(move event)
         .Quantity(event) => s.quantity.update(move event)
         .Amount(event) => s.amount.update(move event)
@@ -148,6 +154,13 @@ fn draw_input_page(s: Inputs, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example(mut v, t, "Default") { mut v =>
         v.col("form", form) { mut v =>
             bloodyui.input(mut v, t, "name", name, { move name => .Inputs(.Name(move name)) })
+        }
+    }
+    let title = bloodyui.Field { label: "Title", value: s.title.clone(), selects_all: true }
+    example(mut v, t, "Selected when it opens") { mut v =>
+        v.col("form", form) { mut v =>
+            bloodyui.input(mut v, t, "title", title, { move title => .Inputs(.Title(move title)) })
+            bloodyui.button(mut v, t, "rename", "Rename", bloodyui.ButtonOptions { variant: .Outline, size: .Small }, .Inputs(.Rename))
         }
     }
     let search = bloodyui.Field { value: s.search.clone(), placeholder: "Search customers" }

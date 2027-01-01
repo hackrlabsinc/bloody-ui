@@ -23,12 +23,15 @@ pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
         .Typography => r##"const TITLE: bloodyui.Class = bloodyui.css("text-2xl font-semibold")
 // `w-full` wraps the text at the width of its parent.
 const BODY: bloodyui.Class = bloodyui.css("w-full text-sm leading-6 text-muted-foreground")
+// Ends in an ellipsis where there is no more room.
+const LINE: bloodyui.Class = bloodyui.css("text-sm truncate")
 const CODE: bloodyui.Class = bloodyui.css("text-sm font-mono")
 
 pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     bloodyui.text(mut v, t, "title", "Payouts", TITLE)
     v.describe_heading()
     bloodyui.text(mut v, t, "body", "Payouts arrive within two business days.", BODY)
+    bloodyui.text(mut v, t, "line", "Payouts to the account ending in 4242", LINE)
     bloodyui.text(mut v, t, "id", "po_1Nq8Zx", CODE)
 }"##
         .Icons => r##"pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
@@ -346,7 +349,8 @@ pub enum Msg { Exposure(bloodyui.SliderRowEvent), Contrast(bloodyui.SliderRowEve
 
 pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let exposure = bloodyui.SliderRowOptions { min: -5.0, max: 5.0, step: 0.05, decimals: 2, shows_plus: true }
-    let contrast = bloodyui.SliderRowOptions { min: -100.0, max: 100.0, shows_plus: true }
+    // For numbers that need an `f64`, there is `slider_row_f64` with `SliderRowState.update_f64`.
+    let contrast = bloodyui.SliderRowOptions { min: -100.0, max: 100.0, shows_plus: true, unit: "%" }
     v.col("panel", ui.Box { w: .Fixed { pt: 280.0 } }) { mut v =>
         bloodyui.slider_row(mut v, t, "exposure", "Exposure", s.exposure, exposure, s.rows) { move event => .Exposure(move event) }
         bloodyui.slider_row(mut v, t, "contrast", "Contrast", s.contrast, contrast, s.rows) { move event => .Contrast(move event) }
@@ -514,7 +518,7 @@ fn new_table() -> bloodyui.TableState {
         bloodyui.TableColumn { title: "Customer", weight: 2.0, filter: .Text }
         bloodyui.TableColumn { title: "Amount", is_right: true, filter: .Range }
     ]
-    let options = bloodyui.TableOptions { height: 320.0, can_select: true, can_move_rows: true }
+    let options = bloodyui.TableOptions { height: 320.0, can_select: true, can_move_rows: true, can_resize_columns: true }
     bloodyui.TableState.new(move columns, move options, CUSTOMERS.len(), value)
 }
 
@@ -905,10 +909,16 @@ pub fn on(mut s: State, msg: Msg) {
 }"##
         .ColorPicker => r##"pub struct State {
     ink: u32 = 0x4a72c9
-    picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState {}
+    picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState { has_eyedropper: true }
+    is_taking: bool = false
 }
 
-pub enum Msg { Open(ui.Rect), Picker(bloodyui.ColorPickerEvent) }
+pub enum Msg {
+    Open(ui.Rect)
+    Picker(bloodyui.ColorPickerEvent)
+    /// From a click on a picture while `is_taking`, or `None` for Escape.
+    Took(Option<u32>)
+}
 
 pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
@@ -921,7 +931,14 @@ pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
 pub fn on(mut s: State, move msg: Msg) {
     match move msg {
         .Open(rect) => s.picker.open_under(rect, s.ink)
-        .Picker(event) => if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+        .Picker(event) => {
+            if event is .Eyedropper { s.is_taking = true }
+            if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+        }
+        .Took(rgb) => {
+            s.is_taking = false
+            if s.picker.picked(rgb) is .Some(pick) { s.ink = pick.rgb }
+        }
     }
 }"##
         .Rating => r##"@derive(Copy)
@@ -1392,19 +1409,25 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Knob => r##"pub struct State {
     /// From -100 for the left to 100 for the right.
     pan: f32 = 0.0
+    /// In degrees.
+    angle: f32 = 0.0
     rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
 }
 
-pub enum Msg { Pan(bloodyui.SliderRowEvent) }
+pub enum Msg { Pan(bloodyui.SliderRowEvent), Angle(bloodyui.SliderRowEvent) }
 
 pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let options = bloodyui.SliderRowOptions { min: -100.0, max: 100.0 }
     bloodyui.knob(mut v, t, "pan", "Pan", s.pan, options, s.rows, 36.0) { move event => .Pan(move event) }
+    // Goes around any number of times.
+    let turn = bloodyui.SliderRowOptions { max: 360.0, unit: "°", is_endless: true }
+    bloodyui.knob(mut v, t, "angle", "Angle", s.angle, turn, s.rows, 36.0) { move event => .Angle(move event) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Pan(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.pan = change.value }
+        .Angle(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.angle = change.value }
     }
 }"##
         .Command => r##"fn commands() -> Vec<bloodyui.Command> {

@@ -3,6 +3,8 @@ namespace gallery
 
 pub enum StudioMsg {
     Row { index: u64, event: bloodyui.SliderRowEvent }
+    /// `index` is a place in `Studio.measures`.
+    Measure { index: u64, event: bloodyui.SliderRowEventF64 }
     Folders(bloodyui.PaneEvent)
     Details(bloodyui.PaneEvent)
     Strip(bloodyui.PaneEvent)
@@ -19,9 +21,12 @@ pub enum StudioMsg {
     Tones(bloodyui.HistogramEvent)
     Curve(bloodyui.CurveEvent)
     Regions(bloodyui.CurveEvent)
+    Hues(bloodyui.CurveEvent)
     Wheel { index: u64, event: bloodyui.ColorWheelEvent }
     OpenPicker(ui.Rect)
     Picker(bloodyui.ColorPickerEvent)
+    /// A click on a color, for the eyedropper.
+    Take(u32)
     Rate(u64)
     Mark(Option<u64>)
     Files { event: bloodyui.FileBrowserEvent, browser: ui.Id }
@@ -37,6 +42,8 @@ pub enum StudioMsg {
 pub struct Studio {
     pub rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
     pub adjustments: [f32; 5] = [5500.0, 12.0, 0.35, -18.0, 40.0]
+    /// A position in meters, an opacity and a volume.
+    pub measures: [f64; 3] = [48_213_077.125, 75.0, -6.0]
     /// How many changes could be undone.
     pub steps: u64 = 0
     pub folders: bloodyui.PaneState = bloodyui.PaneState { size: 160.0, min_size: 120.0, max_size: 240.0, snap_size: 160.0 }
@@ -67,11 +74,15 @@ pub struct Studio {
     pub points: Vec<bloodyui.CurvePoint> = sample_points()
     pub regions: bloodyui.CurveState = bloodyui.CurveState {}
     pub splits: Vec<f32> = [0.25, 0.5, 0.75]
+    pub hue_curve: bloodyui.CurveState = bloodyui.CurveState {}
+    pub hues: Vec<bloodyui.CurvePoint> = sample_hues()
     pub wheels: bloodyui.ColorWheelState = bloodyui.ColorWheelState {}
     /// The hue and saturation of each wheel.
     pub colors: [(f32, f32); 3] = sample_colors()
-    pub picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState {}
+    pub picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState { has_eyedropper: true }
     pub ink: u32 = 0x4a72c9
+    /// Whether a click on one of the colors on the page takes it.
+    pub is_taking: bool = false
     pub stars: u64 = 3
     pub mark: Option<u64> = .Some(2)
     pub files: bloodyui.FileBrowserState = sample_files()
@@ -90,6 +101,10 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Row { index, event } => if s.rows.update(move event, mut cmds) is .Some(change) {
             s.adjustments[index] = change.value
+            if change.is_final { s.steps += 1 }
+        }
+        .Measure { index, event } => if s.rows.update_f64(move event, mut cmds) is .Some(change) {
+            s.measures[index] = change.value
             if change.is_final { s.steps += 1 }
         }
         .Folders(event) => s.folders.update(event)
@@ -127,12 +142,23 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
             if change.is_final { s.steps += 1 }
         }
         .Regions(event) => if s.regions.update(event, [], region_options(s)) is .Some(change) { s.splits = change.splits.clone() }
+        .Hues(event) => if s.hue_curve.update(event, s.hues, hue_options()) is .Some(change) { s.hues = change.points.clone() }
         .Wheel { index, event } => if s.wheels.update(event) is .Some(change) {
             s.colors[index] = (change.hue, change.saturation)
             if change.is_final { s.steps += 1 }
         }
-        .OpenPicker(rect) => s.picker.open_under(rect, s.ink)
-        .Picker(event) => if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+        .OpenPicker(rect) => {
+            s.is_taking = false
+            s.picker.open_under(rect, s.ink)
+        }
+        .Picker(event) => {
+            if event is .Eyedropper { s.is_taking = true }
+            if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+        }
+        .Take(rgb) => if s.is_taking {
+            s.is_taking = false
+            if s.picker.picked(.Some(rgb)) is .Some(pick) { s.ink = pick.rgb }
+        }
         .Rate(stars) => s.stars = stars
         .Mark(mark) => s.mark = mark
         .Files { event, browser } => {
@@ -158,7 +184,11 @@ fn Studio.update(mut s: Studio, move msg: StudioMsg, mut cmds: ui.Cmds<Msg>) {
         .Albums { event, tree } => {
             match event {
                 .Renamed { id, name } => if bloodyui.index_of(s.albums, id) is .Some(index) { s.albums[index].label = name.clone() }
-                .Dropped { id, into } => move_album(mut s.albums, id, into)
+                .Dropped { id, into } => {
+                    let moving = s.album_tree.moving(s.albums, id)
+                    // Each one goes to the start, so the last one goes first.
+                    for i in 0..moving.len() { move_album(mut s.albums, moving[moving.len() - 1 - i], into) }
+                }
                 _ => ()
             }
             if event is .Dropped { into, .. } { s.album_tree.set_open(into, true) }
@@ -197,11 +227,35 @@ fn draw_slider_row_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
             }
         }
     }
+    example(mut v, t, "Units and precise numbers") { mut v =>
+        v.col("panel", panel) { mut v =>
+            for i in 0..MEASURES.len() {
+                bloodyui.slider_row_f64(mut v, t, MEASURES[i], MEASURES[i], s.measures[i], measure_options(i), s.rows) { move event => .Studio(.Measure { index: i, event: move event }) }
+            }
+        }
+    }
+    example(mut v, t, "Without a label") { mut v =>
+        v.col("panel", panel) { mut v =>
+            let options = bloodyui.SliderRowOptionsF64 { name: "Opacity", unit: "%", default_value: 100.0 }
+            bloodyui.slider_row_f64(mut v, t, "plain", "", s.measures[1], options, s.rows) { move event => .Studio(.Measure { index: 1, event: move event }) }
+        }
+    }
     example(mut v, t, "Disabled") { mut v =>
         v.col("panel", panel) { mut v =>
             let options = bloodyui.SliderRowOptions { is_disabled: true, ..adjustment_options(3) }
             bloodyui.slider_row(mut v, t, "off", "Contrast", s.adjustments[3], options, s.rows) { move event => .Studio(.Row { index: 3, event: move event }) }
         }
+    }
+}
+
+const MEASURES: [str; 3] = ["Position", "Opacity", "Volume"]
+
+fn measure_options(index: u64) -> bloodyui.SliderRowOptionsF64 {
+    let wide = bloodyui.SliderRowOptionsF64 { value_width: 124.0 }
+    match index {
+        0 => bloodyui.SliderRowOptionsF64 { max: 100_000_000.0, step: 0.001, decimals: 3, groups_digits: true, unit: "m", ..wide }
+        1 => bloodyui.SliderRowOptionsF64 { default_value: 100.0, unit: "%", ..wide }
+        _ => bloodyui.SliderRowOptionsF64 { min: -60.0, max: 6.0, step: 0.1, decimals: 1, origin: -60.0, unit: "dB", ..wide }
     }
 }
 
@@ -416,7 +470,7 @@ fn draw_tree_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let frame = TREE_FRAME.frame(mut v, t)
     v.col("frame", frame) { mut v =>
         let id = v.scope_id().child("albums")
-        bloodyui.tree(mut v, t, "albums", s.albums, bloodyui.TreeOptions { label: "Albums" }, s.album_tree) { move event =>
+        bloodyui.tree(mut v, t, "albums", s.albums, bloodyui.TreeOptions { label: "Albums", is_multiple: true }, s.album_tree) { move event =>
             .Studio(.Albums { event: move event, tree: id })
         }
     }
@@ -541,6 +595,13 @@ fn sample_points() -> Vec<bloodyui.CurvePoint> {
     [bloodyui.CurvePoint { x: 0.0, y: 0.0 }, bloodyui.CurvePoint { x: 0.25, y: 0.19 }, bloodyui.CurvePoint { x: 0.7, y: 0.78 }, bloodyui.CurvePoint { x: 1.0, y: 1.0 }]
 }
 
+/// How much each hue changes, where the middle is not at all.
+fn sample_hues() -> Vec<bloodyui.CurvePoint> {
+    [bloodyui.CurvePoint { x: 0.0, y: 0.5 }, bloodyui.CurvePoint { x: 0.3, y: 0.5 }, bloodyui.CurvePoint { x: 0.55, y: 0.72 }, bloodyui.CurvePoint { x: 0.8, y: 0.5 }, bloodyui.CurvePoint { x: 1.0, y: 0.5 }]
+}
+
+fn hue_options() -> bloodyui.CurveOptions { bloodyui.CurveOptions { label: "Saturation by hue", size: 200.0, has_diagonal: false } }
+
 const TOOL_PANEL: bloodyui.Class = bloodyui.css("w-72 gap-2")
 const TOOL_ROW: bloodyui.Class = bloodyui.css("w-fit gap-8 items-start")
 
@@ -590,6 +651,9 @@ fn draw_curve_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         let options = bloodyui.CurveOptions { histogram: s.bins.luminance.clone() }
         bloodyui.curve_editor(mut v, t, "curve", s.points, bloodyui.curve_samples(s.points, 129), options, s.curve) { event => .Studio(.Curve(event)) }
     }
+    example(mut v, t, "Without the diagonal") { mut v =>
+        bloodyui.curve_editor(mut v, t, "hues", s.hues, bloodyui.curve_samples(s.hues, 129), hue_options(), s.hue_curve) { event => .Studio(.Hues(event)) }
+    }
     example(mut v, t, "Regions") { mut v =>
         v.row("row", row) { mut v =>
             let bend = [bloodyui.CurvePoint { x: 0.0, y: 0.0 }, bloodyui.CurvePoint { x: s.splits[0], y: s.splits[0] - 0.05 }, bloodyui.CurvePoint { x: s.splits[2], y: s.splits[2] + 0.08 }, bloodyui.CurvePoint { x: 1.0, y: 1.0 }]
@@ -631,6 +695,17 @@ fn draw_picker_page(s: Studio, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         v.row("row", row) { mut v =>
             bloodyui.color_swatch(mut v, t, "ink", "Text color", s.ink, bloodyui.ColorSwatchOptions {}) { rect => .Studio(.OpenPicker(rect)) }
             bloodyui.text(mut v, t, "hint", "Text color", HINT)
+        }
+    }
+    example(mut v, t, "Colors for the eyedropper") { mut v =>
+        v.row("row", row) { mut v =>
+            for (name, rgb) in LABEL_COLORS {
+                let look = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(rgb, 1.0)), radius: 6.0 })
+                v.rect(name, ui.Box { style: look, w: .Fixed { pt: 48.0 }, h: .Fixed { pt: 32.0 } })
+                v.describe_label(name)
+                v.on_click(.Studio(.Take(rgb)))
+            }
+            if s.is_taking { bloodyui.text(mut v, t, "hint", "Click a color", HINT) }
         }
     }
 }

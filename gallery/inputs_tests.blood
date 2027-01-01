@@ -301,3 +301,19 @@ test "long text wraps, and the view follows the caret until the wheel turns" {
     assert s.inputs.note.top == bottom - 60.0
     assert s.inputs.note.selection.caret > 0 && s.inputs.note.selection.caret < 1800
 }
+
+test "a slider leaves the keys to the app after a drag, and takes them after Tab" {
+    let s = State {}
+    let scene = open_measured(mut s, .Slider)
+    let track = input_id(.Slider, "Default", "volume").child("track")
+    let (x, y) = middle_of(scene, track)
+    send(mut scene, mut s, .Down { x: x + 20.0, y })
+    send(mut scene, mut s, .Up { x: x + 20.0, y })
+    let volume = s.inputs.volume
+    assert volume > 40.0 && scene.focused() != track
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    assert s.inputs.volume == volume
+    focus(mut scene, mut s, track)
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    assert s.inputs.volume > volume && scene.focused() == track
+}

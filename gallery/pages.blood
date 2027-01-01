@@ -228,6 +228,10 @@ const TYPE_SM: bloodyui.Class = bloodyui.css("text-sm")
 const TYPE_XS: bloodyui.Class = bloodyui.css("text-xs")
 const TYPE_MONO: bloodyui.Class = bloodyui.css("text-sm font-mono")
 
+const TYPE_LINE: bloodyui.Class = bloodyui.css("text-sm truncate")
+const TYPE_NUMBER: bloodyui.Class = bloodyui.css("text-sm tabular-nums")
+const NARROW_BOX: bloodyui.Class = bloodyui.css("w-56 gap-2 p-3 rounded-lg border")
+
 fn draw_typography(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     example(mut v, t, "Sizes") { mut v =>
         bloodyui.text(mut v, t, "3xl", "text-3xl font-semibold", TYPE_3XL)
@@ -238,6 +242,17 @@ fn draw_typography(mut v: ui.View<Msg>, t: bloodyui.Theme) {
         bloodyui.text(mut v, t, "sm", "text-sm", TYPE_SM)
         bloodyui.text(mut v, t, "xs", "text-xs", TYPE_XS)
         bloodyui.text(mut v, t, "mono", "text-sm font-mono", TYPE_MONO)
+    }
+    example(mut v, t, "One line") { mut v =>
+        let narrow = NARROW_BOX.frame(mut v, t)
+        v.col("box", narrow) { mut v =>
+            bloodyui.text(mut v, t, "short", "Harbor", TYPE_LINE)
+            bloodyui.text(mut v, t, "long", "Harbor in the morning, second take", TYPE_LINE)
+        }
+    }
+    example(mut v, t, "Numbers of the same width") { mut v =>
+        bloodyui.text(mut v, t, "first", "1,111.17", TYPE_NUMBER)
+        bloodyui.text(mut v, t, "second", "4,080.96", TYPE_NUMBER)
     }
 }
 

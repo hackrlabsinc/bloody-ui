@@ -7,6 +7,7 @@ pub enum MixerMsg {
     /// `index` is the track.
     Volume { index: u64, event: bloodyui.SliderRowEvent }
     Pan { index: u64, event: bloodyui.SliderRowEvent }
+    Turn(bloodyui.SliderRowEvent)
     Clear(u64)
 }
 
@@ -20,6 +21,8 @@ priv const MIXER_FRAME: f32 = 0.016
 pub struct Mixer {
     pub volumes: Vec<f32> = first_volumes()
     pub pans: Vec<f32> = first_pans()
+    /// In degrees, from any number of turns.
+    pub angle: f32 = 30.0
     pub meters: Vec<bloodyui.LevelMeterState> = first_meters()
     pub rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
     pub is_playing: bool = false
@@ -80,6 +83,7 @@ fn Mixer.update(mut s: Mixer, move msg: MixerMsg, mut cmds: ui.Cmds<Msg>) {
         }
         .Volume { index, event } => if s.rows.update(move event, mut cmds) is .Some(change) { s.volumes[index] = change.value }
         .Pan { index, event } => if s.rows.update(move event, mut cmds) is .Some(change) { s.pans[index] = change.value }
+        .Turn(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.angle = change.value }
         .Clear(index) => s.meters[index].clear()
     }
 }
@@ -146,6 +150,11 @@ fn draw_knob_page(s: Mixer, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         for size in [20.0f32, 28.0, 44.0, 64.0] {
             bloodyui.knob(mut v, t, "size-${size}", "Gain", s.volumes[3], options, s.rows, size) { move event => .Mixer(.Volume { index: 3, event: move event }) }
         }
+    }
+    example_row(mut v, t, "Angle, without limits") { mut v =>
+        let options = bloodyui.SliderRowOptions { max: 360.0, unit: "°", is_endless: true }
+        bloodyui.knob(mut v, t, "angle", "Angle", s.angle, options, s.rows, 44.0) { move event => .Mixer(.Turn(move event)) }
+        bloodyui.text(mut v, t, "value", "${options.format(s.angle)}°", MIXER_VALUE)
     }
     example_row(mut v, t, "Disabled") { mut v =>
         let options = bloodyui.SliderRowOptions { is_disabled: true, ..pan_options() }

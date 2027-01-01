@@ -9,7 +9,7 @@ fn new_table() -> bloodyui.TableState {
         bloodyui.TableColumn { title: "Customer", weight: 2.0, filter: .Text }
         bloodyui.TableColumn { title: "Amount", is_right: true, filter: .Range }
     ]
-    let options = bloodyui.TableOptions { height: 320.0, can_select: true, can_move_rows: true }
+    let options = bloodyui.TableOptions { height: 320.0, can_select: true, can_move_rows: true, can_resize_columns: true }
     bloodyui.TableState.new(move columns, move options, CUSTOMERS.len(), value)
 }
 

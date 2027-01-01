@@ -19,6 +19,8 @@ test "a time field is dragged a frame for each point" {
     send(mut scene, mut s, .Move { x: x + 12.0, y })
     send(mut scene, mut s, .Up { x: x + 12.0, y })
     assert s.film.times[0] == start + 12 * FILM_FRAME && !s.film.fields.is_editing()
+    // The keys go to the app again.
+    assert scene.focused().is_none()
 }
 
 test "a time field takes a typed time, and Escape keeps the old one" {

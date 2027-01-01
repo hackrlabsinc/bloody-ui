@@ -4,6 +4,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `slider_row_f64` and `knob_f64`, with `SliderRowState.update_f64`, for values that need all digits of an `f64`.
+- `SliderRowOptions` has a `unit` after the number, a `value_width`, and a `name` for screen readers. A `slider_row` with an empty label starts with its track.
+- `SliderRowOptions.is_endless` lets a `knob` turn around any number of times, for angles.
+- A `color_picker` can have an eyedropper button, with `ColorPickerState.has_eyedropper`. Your app picks the color and passes it to `picked`.
+- `truncate` in `css()` keeps text on one line that ends in an ellipsis, and `tabular-nums` gives all digits the same width.
+- `ClipTimelineState.show_track` scrolls to a track.
+- `layer_thumbnail` and `name_field`, the parts of a `layer_list`, for lists of your own.
+- `CurveOptions.has_diagonal`, which is off for curves that change nothing when they are flat, such as for hues.
+- Several items of a `tree` can be selected and dragged together, with `TreeOptions.is_multiple`.
+- The columns of a `data_table` can be resized, with `TableOptions.can_resize_columns`.
+- `Field.selects_all` selects all of the value once the field gets keyboard focus from a key or from your app.
+
+### Changed
+
+- A slider, slider row, fader, knob, number field or time field gives up keyboard focus after a drag, so that the keys of your app work again. It keeps focus from Tab and from a click that changes nothing, except for `slider`.
+- Choosing a hue in a `color_picker` while the color is white or black shows that hue.
+
 ## [1.14.0] - 2026-12-31
 
 ### Added

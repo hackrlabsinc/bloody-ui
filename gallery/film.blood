@@ -9,6 +9,8 @@ pub enum FilmMsg {
     ZoomIn
     ZoomOut
     ShowAll
+    /// Scrolls to a track.
+    ShowTrack(u64)
     ToggleMute(u64)
     /// `index` is a place in `Film.times`.
     Time { index: u64, event: bloodyui.TimeFieldEvent }
@@ -189,6 +191,7 @@ fn Film.update(mut s: Film, move msg: FilmMsg, mut cmds: ui.Cmds<Msg>) {
         .ZoomIn => s.timeline.zoom_by(1.5, s.marks.playhead)
         .ZoomOut => s.timeline.zoom_by(1.0 / 1.5, s.marks.playhead)
         .ShowAll => s.timeline.show_all()
+        .ShowTrack(index) => s.timeline.show_track(index)
         .ToggleMute(track) => { s.tracks[track].is_muted = !s.tracks[track].is_muted; s.touch(track) }
         .ToggleLock(track) => { s.tracks[track].is_locked = !s.tracks[track].is_locked; s.touch(track) }
     }
@@ -412,6 +415,8 @@ fn draw_clip_timeline_page(s: Film, mut v: ui.View<Msg>, t: bloodyui.Theme) {
         bloodyui.button(mut v, t, "in", "Zoom in", options, .Film(.ZoomIn))
         bloodyui.button(mut v, t, "out", "Zoom out", options, .Film(.ZoomOut))
         bloodyui.button(mut v, t, "all", "Show all", options, .Film(.ShowAll))
+        bloodyui.button(mut v, t, "top", "Show V4", options, .Film(.ShowTrack(0)))
+        bloodyui.button(mut v, t, "bottom", "Show A3", options, .Film(.ShowTrack(6)))
     }
     let frame = FILM_FRAME_BOX.frame(mut v, t)
     v.col("frame", frame) { mut v =>

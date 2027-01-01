@@ -2,7 +2,7 @@
 ///
 /// `blood run gallery.shot.main -- shot.png --page "Slider rows" --light --down 300,200 --move 340,200`
 ///
-/// `--scale` sets how many pixels are in a point, which is 2 otherwise. `--move`, `--down`, `--up` and `--double` take a point, `--key` a key such as `Right`, and `--type` text.
+/// `--scale` sets how many pixels are in a point, which is 2 otherwise. `--move`, `--down`, `--up` and `--double` take a point, `--key` a key such as `Right` or `Shift+Right`, and `--type` text.
 /// `--focus` gives keyboard focus to a control, from the keys that lead to it on its page, such as
 /// `Stars/preview/stars`, or in the window with a slash at the start. They happen in order.
 namespace gallery.shot
@@ -90,7 +90,11 @@ pub fn main() -> u8 {
                     for _ in 0..2 { s.send(.Down { x, y }); s.send(.Up { x, y }) }
                 }
                 "--up" => s.send(.Up { x, y })
-                "--key" => s.send(.Key { key: read_key(args[i]) })
+                "--key" => {
+                    let has_shift = args[i].starts_with("Shift+")
+                    let name = if has_shift { args[i].replace("Shift+", "") } else { args[i].clone() }
+                    s.send(.Key { key: read_key(name), mods: ui.Mods { shift: has_shift } })
+                }
                 "--focus" => s.send(.Focus { id: read_id(args[i], s.state.page) })
                 "--type" => s.send(.Commit { text: args[i].clone() })
                 _ => continue

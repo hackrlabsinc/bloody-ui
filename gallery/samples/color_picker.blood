@@ -2,10 +2,16 @@ namespace gallery.samples.color_picker
 
 pub struct State {
     ink: u32 = 0x4a72c9
-    picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState {}
+    picker: bloodyui.ColorPickerState = bloodyui.ColorPickerState { has_eyedropper: true }
+    is_taking: bool = false
 }
 
-pub enum Msg { Open(ui.Rect), Picker(bloodyui.ColorPickerEvent) }
+pub enum Msg {
+    Open(ui.Rect)
+    Picker(bloodyui.ColorPickerEvent)
+    /// From a click on a picture while `is_taking`, or `None` for Escape.
+    Took(Option<u32>)
+}
 
 pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
@@ -18,6 +24,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
 pub fn on(mut s: State, move msg: Msg) {
     match move msg {
         .Open(rect) => s.picker.open_under(rect, s.ink)
-        .Picker(event) => if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+        .Picker(event) => {
+            if event is .Eyedropper { s.is_taking = true }
+            if s.picker.update(move event) is .Some(pick) { s.ink = pick.rgb }
+        }
+        .Took(rgb) => {
+            s.is_taking = false
+            if s.picker.picked(rgb) is .Some(pick) { s.ink = pick.rgb }
+        }
     }
 }

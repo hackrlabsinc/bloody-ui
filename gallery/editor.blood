@@ -17,6 +17,9 @@ pub enum EditorMsg {
     Tool { strip: u64, event: bloodyui.ToolStripEvent }
     Number { index: u64, event: bloodyui.NumberFieldEvent }
     Layers { is_compact: bool, event: bloodyui.LayerEvent, list: ui.Id }
+    /// Starts to edit the name of the picture in `name`.
+    OpenName { name: ui.Id }
+    Name(bloodyui.NameEvent)
 }
 
 /// What the pages in this file keep.
@@ -50,6 +53,9 @@ pub struct Editor {
     pub layers: Vec<bloodyui.LayerItem> = sample_layers(Pictures {})
     pub layer_list: bloodyui.LayerListState = open_layers()
     pub compact_list: bloodyui.LayerListState = open_layers()
+    pub picture_name: str = "Sky at dusk"
+    pub name_edit: ui.TextField = ui.TextField {}
+    pub is_naming: bool = false
 }
 
 /// A label, a value, and how a `number_field` shows them.
@@ -139,6 +145,16 @@ fn Editor.update(mut s: Editor, move msg: EditorMsg, mut cmds: ui.Cmds<Msg>) {
                 s.steps += 1
             }
             .None => ()
+        }
+        .OpenName { name } => {
+            s.name_edit = bloodyui.name_to_edit(s.picture_name)
+            s.is_naming = true
+            cmds.focus(name)
+        }
+        .Name(event) => match move event {
+            .Edit(change) => { let _ = s.name_edit.apply_change(change) }
+            .Renamed(name) => { s.picture_name = move name; s.is_naming = false }
+            .Closed { .. } => s.is_naming = false
         }
         .Layers { is_compact, event, list } => {
             match event {
@@ -240,6 +256,31 @@ fn draw_layer_list_page(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     v.row("lists", row) { mut v =>
         draw_layers(mut v, t, "normal", s.layers, false, s.layer_list)
         draw_layers(mut v, t, "compact", s.layers, true, s.compact_list)
+    }
+    example(mut v, t, "Its parts on their own") { mut v => draw_layer_parts(s, mut v, t) }
+}
+
+const PART_ROW: bloodyui.Class = bloodyui.css("w-72 h-10 gap-3 items-center")
+const PICTURE_NAME: bloodyui.Class = bloodyui.css("text-[13px] w-full truncate")
+
+fn draw_layer_parts(s: Editor, mut v: ui.View<Msg>, t: bloodyui.Theme) {
+    let row = PART_ROW.frame(mut v, t)
+    v.row("pictures", row) { mut v =>
+        bloodyui.layer_thumbnail(mut v, t, "sky", .Some(s.pictures.sky), .None, bloodyui.LayerThumbnailOptions { is_active: true })
+        bloodyui.layer_thumbnail(mut v, t, "sun", .Some(s.pictures.sun), .None, bloodyui.LayerThumbnailOptions {})
+        bloodyui.layer_thumbnail(mut v, t, "faded", .Some(s.pictures.sky), .None, bloodyui.LayerThumbnailOptions { is_faded: true })
+        bloodyui.layer_thumbnail(mut v, t, "icon", .None, .Some(.Type), bloodyui.LayerThumbnailOptions {})
+        let wide = ui.Size { w: 64.0, h: 36.0 }
+        bloodyui.layer_thumbnail(mut v, t, "wide", .Some(s.pictures.sky), .None, bloodyui.LayerThumbnailOptions { size: wide })
+    }
+    v.row("name", row) { mut v =>
+        let field = v.scope_id().child("field")
+        if s.is_naming {
+            bloodyui.name_field(mut v, t, "field", s.picture_name, s.name_edit) { move event => .Editor(.Name(move event)) }
+        } else {
+            bloodyui.text(mut v, t, "text", s.picture_name, PICTURE_NAME)
+            bloodyui.button(mut v, t, "rename", "Rename", bloodyui.ButtonOptions { variant: .Outline, size: .Small }, .Editor(.OpenName { name: field }))
+        }
     }
 }
 

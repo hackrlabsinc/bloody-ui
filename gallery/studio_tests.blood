@@ -527,3 +527,72 @@ test "controls have a ring while they have keyboard focus" {
         assert has_focus_ring(scene)
     }
 }
+
+test "a drag of a slider row gives up keyboard focus, and a click and keys don't" {
+    let s = State {}
+    let scene = open_measured(mut s, .SliderRow)
+    let label = row_part(3, "label")
+    let (x, y) = middle_of(scene, label)
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Up { x, y })
+    assert scene.focused() == label
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    assert scene.focused() == label && s.studio.adjustments[3] == -17.0
+    // Too far from the first press for a double-click.
+    send(mut scene, mut s, .Down { x: x - 20.0, y })
+    send(mut scene, mut s, .Move { x: x + 10.0, y })
+    assert s.studio.adjustments[3] > -17.0
+    send(mut scene, mut s, .Up { x: x + 10.0, y })
+    assert scene.focused().is_none()
+}
+
+test "a slider row can have precise numbers, a unit and no label" {
+    let s = State {}
+    let scene = open_measured(mut s, .SliderRow)
+    let position = on_page(.SliderRow, ["Units and precise numbers", "preview", "panel", "Position"])
+    focus(mut scene, mut s, position.child("track"))
+    press_key(mut scene, mut s, .Right, ui.Mods {})
+    assert s.studio.measures[0] == 48_213_077.126
+    let plain = on_page(.SliderRow, ["Without a label", "preview", "panel", "plain"])
+    assert scene.rect_of(plain.child("label")) is .None
+    let (.Some(row), .Some(track)) = (scene.rect_of(plain), scene.rect_of(plain.child("track"))) else { assert false; return }
+    assert track.x - row.x < 8.0
+}
+
+test "an eyedropper takes a color from the page" {
+    let s = State {}
+    let scene = open_measured(mut s, .ColorPicker)
+    click(mut scene, mut s, on_page(.ColorPicker, ["Swatch", "preview", "row", "ink", "color"]))
+    step(mut scene, s)
+    assert s.studio.picker.is_open()
+    click(mut scene, mut s, ui.key("root").child("picker").child("place").child("panel").child("number").child("eyedropper"))
+    assert !s.studio.picker.is_open() && s.studio.is_taking
+    click(mut scene, mut s, on_page(.ColorPicker, ["Colors for the eyedropper", "preview", "row", "Green"]))
+    assert !s.studio.is_taking
+    assert s.studio.ink == 0x57a65f
+    assert s.studio.picker.is_open()
+}
+
+test "several albums are picked and dragged together" {
+    let s = State {}
+    let scene = open_tree(mut s)
+    let (x, kyoto) = album_row(scene, 2.0)
+    let (_, naoshima) = album_row(scene, 3.0)
+    let (_, family) = album_row(scene, 5.0)
+    send(mut scene, mut s, .Down { x, y: kyoto })
+    send(mut scene, mut s, .Up { x, y: kyoto })
+    press_key(mut scene, mut s, .Down, ui.Mods { shift: true })
+    assert s.studio.album_tree.is_selected(3) && s.studio.album_tree.selected == .Some(4)
+    send(mut scene, mut s, .Down { x, y: naoshima })
+    assert s.studio.album_tree.is_selected(3)
+    send(mut scene, mut s, .Move { x, y: naoshima + 10.0 })
+    send(mut scene, mut s, .Move { x, y: family })
+    send(mut scene, mut s, .Up { x, y: family })
+    assert s.studio.album_tree.is_selected(3) && s.studio.album_tree.is_selected(4)
+    let .Some(at) = bloodyui.index_of(s.studio.albums, 6) else { assert false; return }
+    assert s.studio.albums[at + 1].id == 3 && s.studio.albums[at + 2].id == 4 && s.studio.albums[at + 2].depth == 1
+    let (_, row) = album_row(scene, 4.0)
+    send(mut scene, mut s, .Down { x, y: row })
+    send(mut scene, mut s, .Up { x, y: row })
+    assert s.studio.album_tree.others.is_empty()
+}

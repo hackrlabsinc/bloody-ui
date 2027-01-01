@@ -15,6 +15,7 @@ test "a fader is dragged, reset and nudged" {
     send(mut scene, mut s, .Move { x, y })
     assert s.mixer.volumes[3] == -6.0
     send(mut scene, mut s, .Up { x, y })
+    focus(mut scene, mut s, fader)
     press_key(mut scene, mut s, .Delete, ui.Mods {})
     assert s.mixer.volumes[3] == 0.0
     press_key(mut scene, mut s, .Down, ui.Mods {})
@@ -47,4 +48,16 @@ test "a click on a meter turns off its lights" {
     let scene = open_measured(mut s, .LevelMeter)
     click(mut scene, mut s, on_page(.LevelMeter, ["Vertical", "preview", "meters", "gradient"]))
     assert !s.mixer.meters[5].channels[0].is_clipped && s.mixer.meters[0].channels[0].is_clipped
+}
+
+test "a knob for angles turns around more than once" {
+    let s = State {}
+    let scene = open_measured(mut s, .Knob)
+    let (x, y) = middle_of(scene, on_page(.Knob, ["Angle, without limits", "preview", "angle"]))
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + 480.0, y })
+    assert s.mixer.angle == 750.0
+    send(mut scene, mut s, .Move { x: x - 120.0, y })
+    send(mut scene, mut s, .Up { x: x - 120.0, y })
+    assert s.mixer.angle == -150.0
 }

@@ -27,6 +27,7 @@ v.col("panel", panel) { mut v => bloodyui.text(mut v, theme, "title", "Hello", T
 ```
 
 - Later classes win.
+- `truncate` keeps text on one line that ends in an ellipsis, and `tabular-nums` gives all digits the same width.
 - Color names such as `card` come from `Theme`. Change its fields to restyle every component.
 - `Class.with_utilities` takes a function that adds your app's own classes.
 
@@ -60,7 +61,7 @@ bloodyui.icon(mut v, "bell", .Bell, 16.0, t.foreground)
 
 ## Text fields
 
-`input`, `search_input`, `password_input`, `number_input` and `phone_input` all take a `Field`: a label, placeholder, description, error, icon, and a prefix or suffix such as `$` or `%`.
+`input`, `search_input`, `password_input`, `number_input` and `phone_input` all take a `Field`: a label, placeholder, description, error, icon, and a prefix or suffix such as `$` or `%`. With `selects_all`, all of the value is selected once Tab or your app puts keyboard focus on the field. That needs `bloodyui.run`.
 
 `input` and `search_input` send you the new text. The others need more than text, so keep their state in your app and pass each event to its `update`:
 
@@ -96,7 +97,11 @@ The image shows whatever the texture has in it, so draw on it again at any time 
 
 ## Slider rows
 
-`slider_row` is a slider on one line, with its label on the left and its number on the right, for panels with many of them. Drag the track, or scrub the label or the number sideways. Hold Shift for a finer drag. Click the number to type one, and double-click the label or the thumb to go back to `default_value`.
+`slider_row` is a slider on one line, with its label on the left and its number on the right, for panels with many of them. Drag the track, or scrub the label or the number sideways. Hold Shift for a finer drag. Click the number to type one, and double-click the label or the thumb to go back to `default_value`. A row without a label starts with its track, so give it a `name` for screen readers. `unit` shows after the number.
+
+For values that need all digits of an `f64`, use `slider_row_f64` or `knob_f64` with `SliderRowState.update_f64`.
+
+A drag that changed the value gives up keyboard focus at its end, so that the keys of your app work again. The same goes for `slider`, `fader`, `knob`, `number_field` and `time_field`. Someone who got there with Tab keeps it.
 
 All rows in a window can share one `SliderRowState`. Its `update` returns the new value, and `is_final` says when to add an undo step, so a whole drag is one. During a drag, `mods` returns the keys that are held:
 
@@ -127,7 +132,7 @@ All fields in a window can share one `NumberFieldsState`. Its `update` returns a
 
 ## Clip timeline
 
-`clip_timeline` is the timeline of a video editor: tracks with clips, transitions and gaps, with pictures above a divider and sound below it. It draws only what is in view, so it stays quick with tens of thousands of clips. Times are whole ticks, and `ticks_per_second` says how long one is.
+`clip_timeline` is the timeline of a video editor: tracks with clips, transitions and gaps, with pictures above a divider and sound below it. It draws only what is in view, so it stays quick with tens of thousands of clips. Times are whole ticks, and `ticks_per_second` says how long one is. `ClipTimelineState.show_track` scrolls to a track.
 
 It changes none of the clips. `ClipTimelineState.update` returns a `TimelineAction`, and the app does the edit:
 
@@ -166,7 +171,7 @@ A drag adds `step` for each point, and ten times that with Shift. All fields in 
 .Volume(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.volume = change.value }
 ```
 
-Hold Shift for a finer drag, and double-click to go back to `default_value`. A fader also takes the wheel. `SILENCE` is the bottom of its usual scale, and `gain_of` turns a level into what to multiply samples with.
+Hold Shift for a finer drag, and double-click to go back to `default_value`. A fader also takes the wheel. `SILENCE` is the bottom of its usual scale, and `gain_of` turns a level into what to multiply samples with. For angles, make a knob `is_endless`, with `min` and `max` one turn apart.
 
 `level_meter` shows how loud each channel is. Give `LevelMeterState.feed` the loudest level of each channel for every frame, and how many seconds that was. It lets the bars fall slowly, holds their peaks and turns on a light when a channel is too loud, until someone clicks the meter:
 
@@ -325,7 +330,7 @@ Read a slow folder in the background and call `show` when it is there; until the
 
 ## Tree
 
-`tree` shows folders or collections, and draws only the rows in view. Pass all of its `TreeItem`s in the order they show when everything is open, with a `depth` for each. Keep a `TreeState` and pass each `TreeEvent` to its `update` with the same items.
+`tree` shows folders or collections, and draws only the rows in view. Pass all of its `TreeItem`s in the order they show when everything is open, with a `depth` for each. Keep a `TreeState` and pass each `TreeEvent` to its `update` with the same items. With `is_multiple`, Shift, Ctrl and Command select several items. `TreeState.moving` says which ones move in a drop.
 
 The app owns the items, so it applies `Renamed` and `Dropped` itself. Set `can_rename`, `can_drag` and `can_drop` on the items that allow it. F2 or `start_rename` edits a name in place.
 
@@ -333,7 +338,7 @@ When something else is dragged over the tree, such as photos, `item_at` returns 
 
 ## Layer list
 
-`layer_list` shows the layers of a document, and draws only the rows in view, so hundreds of them stay quick. Pass its `LayerItem`s from front to back, with a group before what is in it and a `depth` for each. Set `is_compact` for low rows without thumbnails. Keep a `LayerListState` and pass each `LayerEvent` to its `update`, which returns whether the selection changed.
+`layer_list` shows the layers of a document, and draws only the rows in view, so hundreds of them stay quick. Pass its `LayerItem`s from front to back, with a group before what is in it and a `depth` for each. Set `is_compact` for low rows without thumbnails. Keep a `LayerListState` and pass each `LayerEvent` to its `update`, which returns whether the selection changed. `layer_thumbnail` and `name_field` are its parts, for lists of your own.
 
 The app owns the layers, so it applies `SetVisible`, `Solo`, `Renamed` and `Moved` itself. `Moved` has the layers and a `LayerPlace`: the group they go to, and the item that comes right after them.
 
@@ -372,11 +377,11 @@ For an editor, set `is_free`. The picture can then go anywhere, as long as a str
 
 `histogram` draws the tones of a picture. Make its `HistogramBins` once per picture with `HistogramBins.of`, not in every frame. It reports where the pointer is, drags as a share of its width, and clicks on the buttons for clipped tones.
 
-`curve_editor` edits points between 0 and 1. Your app passes the heights of the curve, because only it knows how it connects the points; `curve_samples` makes a smooth one. Click to add a point, and double-click it or drag it out to remove it. With `splits`, handles below the curve divide it into regions.
+`curve_editor` edits points between 0 and 1. Your app passes the heights of the curve, because only it knows how it connects the points; `curve_samples` makes a smooth one. Click to add a point, and double-click it or drag it out to remove it. With `splits`, handles below the curve divide it into regions. Turn `has_diagonal` off where a flat curve changes nothing, such as for hues.
 
 `color_wheel` picks a hue and a saturation, or only a hue with `is_hue_only`. Hold Shift to change only the saturation, and Ctrl or ⌘ for only the hue. A double-click resets it.
 
-`color_picker` is a panel for any color. Open it from a `color_swatch` with `s.picker.open_under(rect, rgb)`, and draw it last, in a stack that fills the window. Its colors are numbers like `0x3366FF`.
+`color_picker` is a panel for any color. Open it from a `color_swatch` with `s.picker.open_under(rect, rgb)`, and draw it last, in a stack that fills the window. Its colors are numbers like `0x3366FF`. With `has_eyedropper`, it has a button that sends `Eyedropper` and hides the panel. Pick a color in your app and pass it to `picked`, which shows the panel again.
 
 A curve, a wheel and a picker return a change with `is_final`, which is false during a drag. Add an undo step when it is true.
 
@@ -420,7 +425,7 @@ Only Wayland is tested so far. On X11, the see-through window is tested, but not
 
 ## Data tables
 
-`data_table` sorts, filters, selects, pages and expands rows, picks columns, and reorders rows and columns by dragging or with Alt and the arrow keys. Only the rows in view are drawn, so its frame time doesn't grow with the number of rows.
+`data_table` sorts, filters, selects, pages and expands rows, picks columns, and reorders rows and columns by dragging or with Alt and the arrow keys. Only the rows in view are drawn, so its frame time doesn't grow with the number of rows. With `can_resize_columns`, people drag the edges between titles, and a double-click there goes back to the first widths.
 
 Keep a `TableState` and pass each `TableEvent` to its `update`:
 

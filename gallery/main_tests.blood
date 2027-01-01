@@ -965,3 +965,21 @@ test "the scrollbar of the command menu can be dragged, and typing goes on after
     type_text(mut scene, mut s, "table")
     assert s.command.query == "table"
 }
+
+test "the edge between two titles makes a column wider" {
+    let s = State {}
+    let scene = open_page(mut s, .DataTable)
+    bloodyui.measure_rects(mut scene)
+    step(mut scene, s)
+    let .Some(before) = scene.rect_of(table_title(0)) else { assert false; return }
+    let (x, y) = (before.x + before.w + 8.0, before.y + before.h * 0.5)
+    send(mut scene, mut s, .Move { x, y })
+    assert bloodyui.cursor(scene) == .Resize
+    send(mut scene, mut s, .Down { x, y })
+    send(mut scene, mut s, .Move { x: x + 10.0, y })
+    send(mut scene, mut s, .Move { x: x + 40.0, y })
+    send(mut scene, mut s, .Up { x: x + 40.0, y })
+    let .Some(after) = scene.rect_of(table_title(0)) else { assert false; return }
+    assert std.f32.abs(after.w - before.w - 40.0) < 1.5
+    assert s.invoices.sort is .None
+}

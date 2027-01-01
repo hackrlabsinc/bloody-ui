@@ -3,11 +3,14 @@ namespace gallery.samples.typography
 const TITLE: bloodyui.Class = bloodyui.css("text-2xl font-semibold")
 // `w-full` wraps the text at the width of its parent.
 const BODY: bloodyui.Class = bloodyui.css("w-full text-sm leading-6 text-muted-foreground")
+// Ends in an ellipsis where there is no more room.
+const LINE: bloodyui.Class = bloodyui.css("text-sm truncate")
 const CODE: bloodyui.Class = bloodyui.css("text-sm font-mono")
 
 pub fn draw<Msg>(mut v: ui.View<Msg>, t: bloodyui.Theme) {
     bloodyui.text(mut v, t, "title", "Payouts", TITLE)
     v.describe_heading()
     bloodyui.text(mut v, t, "body", "Payouts arrive within two business days.", BODY)
+    bloodyui.text(mut v, t, "line", "Payouts to the account ending in 4242", LINE)
     bloodyui.text(mut v, t, "id", "po_1Nq8Zx", CODE)
 }

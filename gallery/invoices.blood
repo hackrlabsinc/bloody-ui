@@ -18,7 +18,7 @@ fn new_invoice_table() -> bloodyui.TableState {
     ]
     let options = bloodyui.TableOptions {
         page_size: 100, page_sizes: [10, 100, 1000, 0], height: 480.0, detail_height: 104.0
-        can_select: true, can_move_rows: true, can_move_columns: true, can_pick_columns: true
+        can_select: true, can_move_rows: true, can_move_columns: true, can_pick_columns: true, can_resize_columns: true
     }
     bloodyui.TableState.new(move columns, move options, INVOICE_COUNT, invoice_value)
 }
@@ -63,21 +63,23 @@ fn draw_data_table_page(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     )
 }
 
+const CELL: bloodyui.Class = bloodyui.css("text-[13px] truncate")
+
 fn draw_invoice_cell(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme, row: u64, column: u64) {
     match column {
         0 => {
             let customer = pick(row, 1, 8)
             let logo = if customer < s.logos.len() { s.logos[customer] } else { ui.ImageId.none() }
             bloodyui.picture_avatar(mut v, t, "logo", CUSTOMERS[customer], INITIALS[customer], logo, 24.0)
-            bloodyui.text(mut v, t, "name", CUSTOMERS[customer], BODY)
+            bloodyui.text(mut v, t, "name", CUSTOMERS[customer], CELL)
         }
-        1 => bloodyui.text(mut v, t, "number", invoice_number(row), BODY)
+        1 => bloodyui.text(mut v, t, "number", invoice_number(row), CELL)
         2 => {
             let status = pick(row, 2, 4)
             bloodyui.badge(mut v, t, "status", STATUSES[status], TONES[status])
         }
-        3 => bloodyui.text(mut v, t, "country", COUNTRIES[pick(row, 3, 5)], BODY)
-        _ => bloodyui.text(mut v, t, "amount", money(cents(row)), BODY)
+        3 => bloodyui.text(mut v, t, "country", COUNTRIES[pick(row, 3, 5)], CELL)
+        _ => bloodyui.text(mut v, t, "amount", money(cents(row)), CELL)
     }
 }
 

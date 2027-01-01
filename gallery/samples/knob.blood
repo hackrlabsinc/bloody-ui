@@ -3,18 +3,24 @@ namespace gallery.samples.knob
 pub struct State {
     /// From -100 for the left to 100 for the right.
     pan: f32 = 0.0
+    /// In degrees.
+    angle: f32 = 0.0
     rows: bloodyui.SliderRowState = bloodyui.SliderRowState {}
 }
 
-pub enum Msg { Pan(bloodyui.SliderRowEvent) }
+pub enum Msg { Pan(bloodyui.SliderRowEvent), Angle(bloodyui.SliderRowEvent) }
 
 pub fn draw(s: State, mut v: ui.View<Msg>, t: bloodyui.Theme) {
     let options = bloodyui.SliderRowOptions { min: -100.0, max: 100.0 }
     bloodyui.knob(mut v, t, "pan", "Pan", s.pan, options, s.rows, 36.0) { move event => .Pan(move event) }
+    // Goes around any number of times.
+    let turn = bloodyui.SliderRowOptions { max: 360.0, unit: "°", is_endless: true }
+    bloodyui.knob(mut v, t, "angle", "Angle", s.angle, turn, s.rows, 36.0) { move event => .Angle(move event) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Pan(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.pan = change.value }
+        .Angle(event) => if s.rows.update(move event, mut cmds) is .Some(change) { s.angle = change.value }
     }
 }
