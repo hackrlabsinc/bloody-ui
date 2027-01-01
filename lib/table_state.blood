@@ -46,6 +46,9 @@ pub struct TableOptions {
     pub can_move_rows: bool = false
     pub can_move_columns: bool = false
     pub can_pick_columns: bool = false
+    /// Whether the edges between titles can be dragged. What one column gets, the next one gives, and the
+    /// result is in `TableColumn.weight`.
+    pub can_resize_columns: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -80,6 +83,8 @@ enum TableDrag {
     /// A row with its corner at `left` and `top` of the visible rows, held `grab_x` and `grab_y`
     /// from that corner. It would drop before the row at `target`.
     Row { position: u64, width: f32, grab_x: f32, grab_y: f32, left: f32, top: f32, target: u64, is_scrolling: bool }
+    /// The edge between two columns, which had these weights at the start.
+    Edge { column: u64, next: u64, weight: f32, next_weight: f32 }
     /// The scrollbar's thumb, held `grab` points below its top.
     Thumb { grab: f32 }
 }
@@ -104,6 +109,13 @@ pub enum TableEvent {
     ToggleColumn(u64)
     MoveColumn { column: u64, is_right: bool }
     MoveRow { row: u64, is_down: bool }
+    /// The edge after a column moved by this many points since it was grabbed. A weight of 1 is `unit`
+    /// wide.
+    DragEdge { column: u64, by: f32, unit: f32 }
+    /// Makes a column a bit wider or narrower.
+    GrowColumn { column: u64, is_wider: bool }
+    /// Gives a column and the next one the weights that they had at first.
+    ResetEdge(u64)
     Select(u64)
     /// Selects every row that passes the filters, or clears them if all are selected.
     SelectAll
@@ -139,6 +151,8 @@ pub struct TableState {
     pub is_selected: Vec<bool>
     pub is_expanded: Vec<bool>
     filters: Vec<FilterValue>
+    /// The weights of the columns at first.
+    weights: Vec<f32>
     /// The rows that pass the filters, sorted.
     matches: Vec<u64>
     /// The positions in `matches` of expanded rows.
@@ -164,6 +178,7 @@ priv const EDGE_MS: i64 = 16
 pub fn TableState.new(move columns: Vec<TableColumn>, move options: TableOptions, rows: u64, value: (u64, u64) -> TableValue) -> TableState {
     let count = columns.len()
     let filters: Vec<FilterValue> = [FilterValue {} for _ in 0..count]
+    let weights: Vec<f32> = [column.weight for column in columns]
     let s = TableState {
         columns: move columns
         options: move options
@@ -173,6 +188,7 @@ pub fn TableState.new(move columns: Vec<TableColumn>, move options: TableOptions
         is_selected: []
         is_expanded: []
         filters: move filters
+        weights: move weights
         matches: []
     }
     s.set_rows(rows, value)
@@ -293,6 +309,25 @@ pub fn TableState.update<Msg>(
             s.motion = .Columns
             s.menu = .None
         }
+        .DragEdge { column, by, unit } => {
+            if !(s.drag is .Edge { .. }) {
+                let .Some(next) = s.column_after(column) else { return }
+                s.drag = .Edge { column, next, weight: s.columns[column].weight, next_weight: s.columns[next].weight }
+            }
+            if s.drag is .Edge { column: held, next, weight, next_weight } && unit > 0.0 { s.share_width(held, next, weight + by / unit, weight + next_weight, LEAST_COLUMN / unit) }
+            s.menu = .None
+        }
+        .GrowColumn { column, is_wider } => {
+            let .Some(next) = s.column_after(column) else { return }
+            let (weight, both) = (s.columns[column].weight, s.columns[column].weight + s.columns[next].weight)
+            s.share_width(column, next, weight + (if is_wider { 0.05 } else { -0.05 }) * both, both, 0.1 * both)
+        }
+        .ResetEdge(column) => {
+            s.drag = .None
+            let .Some(next) = s.column_after(column) else { return }
+            let both = s.columns[column].weight + s.columns[next].weight
+            s.share_width(column, next, both * s.weights[column] / (s.weights[column] + s.weights[next]), both, 0.0)
+        }
         .GrabRow { x, y, width } => {
             let position = s.position_at(y + s.scroll)
             if s.can_move_rows() && position < s.matches.len() {
@@ -329,6 +364,11 @@ pub fn TableState.update<Msg>(
             .Row { position, width, grab_x, grab_y, left, top, .. } => {
                 s.land(.Row { position, width, grab_x, grab_y, left, top, target: position, is_scrolling: false }, value)
             }
+            .Edge { column, next, weight, next_weight } => {
+                s.columns[column].weight = weight
+                s.columns[next].weight = next_weight
+                s.drag = .None
+            }
             _ => s.drag = .None
         }
     }
@@ -340,6 +380,26 @@ priv fn TableState.filter_again(mut s: TableState, value: (u64, u64) -> TableVal
     s.scroll = 0.0
     s.motion = .None
     s.find_matches(value)
+}
+
+/// No edge makes a column narrower than this, in points.
+priv const LEAST_COLUMN: f32 = 48.0
+
+/// Gives `column` a new weight, and `next` the rest of what they have together.
+priv fn TableState.share_width(mut s: TableState, column: u64, next: u64, weight: f32, both: f32, least: f32) {
+    let floor = if least * 2.0 > both { both * 0.5 } else { least }
+    let now = if weight < floor { floor } else if weight > both - floor { both - floor } else { weight }
+    s.columns[column].weight = now
+    s.columns[next].weight = both - now
+    // The cells follow the pointer right away.
+    s.motion = .None
+}
+
+/// The shown column to the right of another one.
+fn TableState.column_after(s: TableState, column: u64) -> Option<u64> {
+    let shown = s.shown_columns()
+    for i in 1..shown.len() { if shown[i - 1] == column { return .Some(shown[i]) } }
+    .None
 }
 
 /// Ends `drag` where it is, and lets its copy snap into place.

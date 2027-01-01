@@ -43,7 +43,8 @@ priv const DETAIL: Class = css("w-full bg-muted/30 overflow-hidden")
 ///
 /// Dragging a title moves its column, and dragging a grip moves its row. From the keyboard,
 /// Alt+Left and Alt+Right on a title, and Alt+Up and Alt+Down on a row's checkbox or expander, do
-/// the same.
+/// the same. With `can_resize_columns`, so do the edges between titles and Shift+Alt+Left and Right, and
+/// a double-click on an edge goes back to the widths from the start.
 pub fn data_table<Msg: std.Storable>(
     mut v: ui.View<Msg>, t: Theme, key: str, state: TableState, cell: (mut ui.View<Msg>, u64, u64) -> (),
     detail: (mut ui.View<Msg>, u64) -> (), send: (move TableEvent) -> Msg,
@@ -55,6 +56,7 @@ pub fn data_table<Msg: std.Storable>(
             if has_toolbar(state) { draw_toolbar(mut v, t, state, send) }
             v.col("frame", frame) { mut v =>
                 draw_head(mut v, t, state, look, send)
+                if state.options.can_resize_columns { draw_edges(mut v, t, state, look, send) }
                 separator(mut v, t, "line")
                 if state.matches.is_empty() { draw_empty(mut v, t, state, send) } else {
                     draw_body(mut v, t, state, look, cell, detail, send)
@@ -158,6 +160,52 @@ priv fn draw_head<Msg: std.Storable>(
     }
 }
 
+priv const EDGE_GRIP: f32 = 8.0
+
+/// What resizes the columns, over the middle of each gap between two titles.
+priv fn draw_edges<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, send: (move TableEvent) -> Msg) {
+    // The tracks of the titles, moved to the right so that a grip at the end of one is over its gap.
+    let by = (TABLE_GAP + EDGE_GRIP) * 0.5
+    let pad = ui.Insets { left: TABLE_PAD + by, top: 0.0, right: TABLE_PAD - by, bottom: 0.0 }
+    v.stack("edges", ui.Box { h: .Fixed { pt: 0.0 } }) { mut v =>
+        let count = look.columns.len()
+        let room = measured_rect(mut v).w - 2.0 * TABLE_PAD - (tool_count(s).to_f32() * (TOOL_WIDTH + TABLE_GAP)) - TABLE_GAP * (count.to_f32() - 1.0)
+        let weights: f32 = 0.0
+        for column in look.columns { weights += s.columns[column].weight }
+        let unit = room / weights
+        // Content taller than its parent sticks out at the top, which is over the titles.
+        v.col("up", ui.Box { h: .Fixed { pt: 0.0 }, justify: .End }) { mut v =>
+            v.grid("tracks", ui.Box { h: .Fixed { pt: HEAD_HEIGHT }, pad, gap: TABLE_GAP }, look.tracks) { mut v =>
+                for _ in 0..tool_count(s) { v.space() }
+                for i in 0..count {
+                    let column = look.columns[i]
+                    v.row_ix(column, ui.Box { h: .Fill, justify: .End }) { mut v => if i + 1 < count { draw_edge(mut v, t, s, column, unit, send) } }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_edge<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, column: u64, unit: f32, send: (move TableEvent) -> Msg) {
+    let is_held = s.drag is .Edge { column: held, .. } && held == column
+    let is_lit = is_held || s.drag is .None && v.hover_within(v.scope_id().child("edge"))
+    v.row("edge", ui.Box { w: .Fixed { pt: EDGE_GRIP }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        let line = v.style(ui.Style { bg: .Some(if is_lit { t.foreground } else { t.input }), radius: 1.0 })
+        v.rect("line", ui.Box { style: line, w: .Fixed { pt: if is_lit { 2.0 } else { 1.0 } }, h: .Fixed { pt: 16.0 } })
+        scrub_marker(mut v, is_held)
+    }
+    v.on_input_masked(ui.InputMask.of(.Down)) { move event => if event.kind is .Down { button: .Left, clicks: 2 } { .Send(send(.ResetEdge(column))) } else { .Pass } }
+    v.on_drag { event =>
+        match event.kind {
+            .Start => .None
+            .Move => .Some(send(.DragEdge { column, by: event.dx, unit }))
+            .End => .Some(send(.Drop))
+            .Cancel => .Some(send(.CancelDrag))
+        }
+    }
+    v.decorative()
+}
+
 /// A column's title. Its whole cell sorts when clicked and moves the column when dragged, so the
 /// drag knows how wide the column is.
 priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableState, look: TableLook, column: u64, send: (move TableEvent) -> Msg) {
@@ -183,6 +231,10 @@ priv fn draw_title<Msg: std.Storable>(mut v: ui.View<Msg>, t: Theme, s: TableSta
             }
             v.on_key(.Left, ui.Mods { opt: true }, send(.MoveColumn { column, is_right: false }))
             v.on_key(.Right, ui.Mods { opt: true }, send(.MoveColumn { column, is_right: true }))
+        }
+        if s.options.can_resize_columns {
+            v.on_key(.Left, ui.Mods { opt: true, shift: true }, send(.GrowColumn { column, is_wider: false }))
+            v.on_key(.Right, ui.Mods { opt: true, shift: true }, send(.GrowColumn { column, is_wider: true }))
         }
         v.describe_label(title)
         v.describe(0, match sorted { .Some(true) => "sorted descending", .Some(false) => "sorted ascending", .None => "" })

@@ -228,3 +228,23 @@ test "a canceled drag puts everything back" {
     let _ = apply(mut s, .CancelDrag)
     assert s.shown_columns() == [0, 1, 2]
 }
+
+test "an edge between titles takes from one column what it gives to the other" {
+    let s = sample_table(TableOptions { can_resize_columns: true })
+    let _ = apply(mut s, .DragEdge { column: 0, by: 20.0, unit: 100.0 })
+    let _ = apply(mut s, .DragEdge { column: 0, by: -50.0, unit: 100.0 })
+    let _ = apply(mut s, .Drop)
+    assert s.columns[0].weight == 1.5 && s.columns[1].weight == 1.5 && s.columns[2].weight == 1.0
+    // No column gets too narrow.
+    let _ = apply(mut s, .DragEdge { column: 1, by: 500.0, unit: 100.0 })
+    assert std.f32.abs(s.columns[2].weight - 0.48) < 0.001
+    let _ = apply(mut s, .CancelDrag)
+    assert s.columns[1].weight == 1.5 && s.columns[2].weight == 1.0
+    let _ = apply(mut s, .GrowColumn { column: 0, is_wider: true })
+    assert s.columns[0].weight > 1.5
+    let _ = apply(mut s, .ResetEdge(0))
+    assert std.f32.abs(s.columns[0].weight - 2.0) < 0.001 && std.f32.abs(s.columns[1].weight - 1.0) < 0.001
+    // The last column has no edge.
+    let _ = apply(mut s, .DragEdge { column: 2, by: 20.0, unit: 100.0 })
+    assert s.drag == .None
+}
